@@ -19,6 +19,10 @@ GPUI 0.3 does not offer these, so they are approximated:
 - Images have no mipmaps, so each cover ships in several sizes.
 - At fractional display scales, spacing snaps to whole pixels. Long lists can end a few pixels off.
 
+Dragging is different on purpose: queue and sidebar rows move aside live instead of showing a line,
+Escape cancels, lists scroll at their edges, and widening the sidebar narrows a pinned queue
+instead of unpinning it.
+
 Not followed: Windows' "Transparency effects" setting, which makes Cherry's expanded player denser.
 
 ## Next

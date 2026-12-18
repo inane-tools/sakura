@@ -9,6 +9,9 @@ use std::time::Instant;
 /// Cherry renders its desktop layout 10% larger than the browser's.
 const ZOOM_BASE: f32 = 1.1;
 pub const BAR_H: f32 = 48.;
+/// The least room the page keeps beside a pinned queue.
+const PAGE_MIN: f32 = 540.;
+const QUEUE_MIN: f32 = 260.;
 
 /// What the held mouse button is moving.
 #[derive(Clone)]
@@ -17,9 +20,20 @@ pub enum Drag {
     Volume(Bounds<Pixels>),
     Zoom(Bounds<Pixels>),
     Scrobble(Bounds<Pixels>),
-    Sidebar,
-    Queue,
-    Scroll { handle: ScrollHandle, from: f32, mouse: f32, ratio: f32 },
+    /// `grab` is how far from the edge it was pressed; `queue` is a pinned queue's width then.
+    Sidebar {
+        grab: f32,
+        queue: Option<f32>,
+    },
+    Queue {
+        grab: f32,
+    },
+    Scroll {
+        handle: ScrollHandle,
+        from: f32,
+        mouse: f32,
+        ratio: f32,
+    },
 }
 
 /// A scroller easing to a position.
@@ -88,6 +102,20 @@ impl Sakura {
             cx.notify();
         })
     }
+    /// Starts resizing the queue or the sidebar from its edge.
+    pub fn start_resize(cx: &Cx, queue: bool) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+            let (l, x) = (this.lay, f32::from(e.position.x) * 16. / f32::from(window.rem_size()));
+            this.drag = Some(if queue {
+                Drag::Queue { grab: x - (l.w - l.right - l.queue) }
+            } else {
+                let edge = if this.settings.sidebar_right { l.w - l.side } else { l.side };
+                Drag::Sidebar { grab: x - edge, queue: (l.queue > 0.).then_some(l.queue) }
+            });
+            cx.stop_propagation();
+            cx.notify();
+        })
+    }
     fn drag_to(&mut self, at: Point<Pixels>, window: &Window) {
         let unit = f32::from(window.rem_size()) / 16.;
         let x = f32::from(at.x) / unit;
@@ -98,13 +126,21 @@ impl Sakura {
             // Applied on release: the slider would move under the pointer while zooming.
             Some(Drag::Zoom(b)) => self.zoom_draft = Some(((0.5 + across(&b) * 1.5) * 10.).round() / 10.),
             Some(Drag::Scrobble(b)) => self.settings.scrobble = (1. + across(&b) * 99.).round(),
-            Some(Drag::Sidebar) => {
+            Some(Drag::Sidebar { grab, queue }) => {
+                let x = x - grab;
                 let w = if self.settings.sidebar_right { self.lay.w - x } else { x };
-                self.settings.sidebar_width = w.clamp(176., 440.);
+                // A pinned queue narrows to make room, and is never pushed off the window.
+                let room = self.lay.w - PAGE_MIN;
+                let max = if queue.is_some() { (room - QUEUE_MIN).min(440.) } else { 440. };
+                self.settings.sidebar_width = w.min(max).max(176.);
+                if let Some(q) = queue {
+                    self.settings.queue_width = q.min(room - self.settings.sidebar_width).max(QUEUE_MIN);
+                }
             }
-            Some(Drag::Queue) => {
-                let right = if self.settings.sidebar_right { self.lay.side } else { 0. };
-                self.settings.queue_width = (self.lay.w - right - x).clamp(260., 480.);
+            Some(Drag::Queue { grab }) => {
+                // Any wider and it would no longer fit, and vanish while being dragged.
+                let max = (self.lay.w - self.lay.side - PAGE_MIN).min(480.);
+                self.settings.queue_width = (self.lay.w - self.lay.right - (x - grab)).min(max).max(QUEUE_MIN);
             }
             Some(Drag::Scroll { handle, from, mouse, ratio }) => {
                 let y = from - (f32::from(at.y) - mouse) * ratio;
@@ -176,7 +212,7 @@ impl Sakura {
             (_, true) => 56.,
             _ => s.sidebar_width,
         };
-        let queue_fits = w >= (side + s.queue_width + 540.).max(820.);
+        let queue_fits = w >= (side + s.queue_width + PAGE_MIN).max(820.);
         let queue = if queue_fits && !s.queue_hidden { s.queue_width } else { 0. };
         let (left, right) = if s.sidebar_right { (0., side) } else { (side, 0.) };
         self.lay = Lay { w, h, narrow, side, queue, queue_fits, player_h: if w < 720. { 120. } else { 72. }, left, right };
@@ -207,6 +243,7 @@ impl Render for Sakura {
         self.update_theme(window);
         self.measure_layout(window);
         self.step_smooth(window);
+        self.step_rows(window);
         let (th, l) = (t(), self.lay);
 
         let mut root = div()
@@ -249,20 +286,24 @@ impl Render for Sakura {
                 .child(self.compact_player(cx))
                 .children(self.up_next(cx));
         }
-        root.children(self.search_view(cx)).children(self.dialog_view(cx)).children(self.menu_view(cx)).children(self.toast_view())
+        root.children(self.search_view(cx))
+            .children(self.dialog_view(cx))
+            .children(self.menu_view(cx))
+            .children(self.toast_view())
+            .children(self.drag_sheet(cx))
+            .children(self.floating_row())
     }
 }
 
 impl Sakura {
     /// Follows a drag across the whole window. Listeners on an element only fire while nothing covers it,
     /// and the player, sidebars and dialogs all cover the root, so these are registered on the window.
-    /// It is the first child: in the bubble phase the drop targets run before it clears `drop_at`.
     fn drag_tracker(cx: &Cx) -> impl IntoElement + use<> {
         let view = cx.entity();
         let paint = move |_, _, window: &mut Window, _: &mut App| {
             let this = view.clone();
             window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                if phase != DispatchPhase::Capture || this.read(cx).drag.is_none() {
+                if phase != DispatchPhase::Capture || !this.read(cx).dragging() {
                     return;
                 }
                 this.update(cx, |this, cx| {
@@ -271,30 +312,35 @@ impl Sakura {
                         this.end_drag();
                     } else {
                         this.drag_to(e.position, window);
+                        this.move_row(e.position);
                     }
                     cx.notify();
                 });
             });
-            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
-                if e.button != MouseButton::Left {
-                    return;
+            let this = view.clone();
+            window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    this.update(cx, |this, _| this.row_dragged = false);
                 }
-                view.update(cx, |this, cx| {
-                    let done = match phase {
-                        DispatchPhase::Capture => this.drag.is_some(),
-                        DispatchPhase::Bubble => this.drop_at.take().is_some(),
-                    };
-                    if done {
+            });
+            let this = view.clone();
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && e.button == MouseButton::Left && this.read(cx).dragging() {
+                    this.update(cx, |this, cx| {
                         this.end_drag();
                         cx.notify();
-                    }
-                });
+                    });
+                }
             });
         };
         canvas(|_, _, _| {}, paint).absolute().size_0()
     }
+    fn dragging(&self) -> bool {
+        self.drag.is_some() || self.row_drag.is_some()
+    }
     fn end_drag(&mut self) {
         self.drag = None;
+        self.drop_row();
         if let Some(z) = self.zoom_draft.take() {
             self.settings.zoom = z;
         }
@@ -360,11 +406,35 @@ mod tests {
         cx.simulate_resize(size(px(1400.), px(900.)));
         app.update(cx, |s, cx| {
             s.settings.sidebar_width = 300.;
-            s.drag = Some(Drag::Sidebar);
+            s.drag = Some(Drag::Sidebar { grab: 0., queue: None });
             cx.notify();
         });
         cx.run_until_parked();
         cx.simulate_mouse_move(point(px(220.), px(400.)), MouseButton::Left, Modifiers::default());
         assert!(app.read_with(cx, |s, _| s.settings.sidebar_width) < 300.);
+    }
+    /// Widening either one used to push the pinned queue off the window mid-drag.
+    #[gpui::test]
+    fn resizing_keeps_the_queue(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1300.), px(900.)));
+        cx.run_until_parked();
+        let lay = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| s.lay);
+        let at = |cx: &mut VisualTestContext, x: f32| app.read_with(cx, |s, _| point(s.rem * (x / 16.), px(400.)));
+        let start = lay(cx);
+        assert!(start.queue > 0.);
+        // Pressed off-centre: nothing jumps.
+        let edge = start.w - start.queue + 3.;
+        let (from, near, far) = (at(cx, edge), at(cx, edge - 10.), at(cx, 100.));
+        drag(cx, from, near);
+        assert!((lay(cx).queue - start.queue - 10.).abs() < 0.5, "{} then {}", start.queue, lay(cx).queue);
+        cx.simulate_mouse_move(far, MouseButton::Left, Modifiers::default());
+        assert!(lay(cx).queue > start.queue, "the queue vanished");
+        cx.simulate_mouse_up(far, MouseButton::Left, Modifiers::default());
+        // The sidebar takes room from the queue, but never all of it.
+        let (from, far) = (at(cx, start.side), at(cx, 900.));
+        drag(cx, from, far);
+        let end = lay(cx);
+        assert!(end.side > start.side && end.queue >= 259.9, "side {} queue {}", end.side, end.queue);
     }
 }
