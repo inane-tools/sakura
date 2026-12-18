@@ -28,7 +28,14 @@ impl Sakura {
             div().flex_none().rounded(u(16.)).shadow(drop_shadow(20., 60., 0.35)).child(art(&art_id, side, 16.))
         };
         let beside = |panel: AnyElement| {
-            row().flex_1().min_h_0().w_full().items_stretch().gap(u(24.)).child(centre().flex_none().w(u(400.)).child(cover(352.))).child(col().flex_1().min_w_0().min_h_0().child(panel))
+            row()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .items_stretch()
+                .gap(u(24.))
+                .child(centre().flex_none().w(u(400.)).child(cover(352.)))
+                .child(col().flex_1().min_w_0().min_h_0().child(panel))
         };
         let covers = self.panel != Panel::Art && !wide;
         let body = match self.panel {
@@ -62,13 +69,21 @@ impl Sakura {
             .overflow_hidden()
             .bg(th.surface.solid())
             .when(!self.video, |d| {
-                d.child(img(SharedString::from(format!("art/blur/{art_id}.jpg"))).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)).object_fit(ObjectFit::Cover))
-                    // Surface shade: clear, 75% halfway down, solid at the bottom.
-                    .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
-                    .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
-                    // Glass: a flat tint that turns to the accent from `flat` down.
-                    .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
-                    .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
+                d.child(
+                    img(SharedString::from(format!("art/blur/{art_id}.jpg")))
+                        .absolute()
+                        .top(relative(-0.05))
+                        .left(relative(-0.05))
+                        .w(relative(1.1))
+                        .h(relative(1.1))
+                        .object_fit(ObjectFit::Cover),
+                )
+                // Surface shade: clear, 75% halfway down, solid at the bottom.
+                .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
+                .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
+                // Glass: a flat tint that turns to the accent from `flat` down.
+                .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
+                .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
             })
             .when(covers, |d| d.child(div().absolute().inset_0().bg(th.black(0.55))))
             .child(Self::top_shade().when(self.video, |d| d.bg(BLACK.a(0.))));
@@ -107,13 +122,8 @@ impl Sakura {
                 .child(div().flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!("{} / {}", fmt_time(self.now()), fmt_time(self.duration()))));
         }
         let full = window.is_fullscreen();
-        let extras = row()
-            .flex_none()
-            .gap(u(4.))
-            .mr(u(-8.))
-            .when(self.settings.buttons[button::SLEEP], |d| d.child(self.sleep_button(true, cx)))
-            .child(self.volume_control(cx))
-            .child(
+        let extras =
+            row().flex_none().gap(u(4.)).mr(u(-8.)).when(self.settings.buttons[button::SLEEP], |d| d.child(self.sleep_button(true, cx))).child(self.volume_control(cx)).child(
                 player_button("fullscreen", ph(if full { "corners-in" } else { "corners-out" }, 20.), th.z(200), true)
                     .tooltip(tip(if full { "Exit fullscreen" } else { "Fullscreen" }))
                     .on_click(act(cx, |_, w, _| w.toggle_fullscreen())),

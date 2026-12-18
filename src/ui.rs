@@ -52,7 +52,13 @@ pub fn phd(name: &str, size: f32) -> Div {
 }
 
 fn art_path(id: &str, px: f32) -> SharedString {
-    let dir = if px <= 56. { "s/" } else if px <= 190. { "m/" } else { "" };
+    let dir = if px <= 56. {
+        "s/"
+    } else if px <= 190. {
+        "m/"
+    } else {
+        ""
+    };
     format!("art/{dir}{id}.jpg").into()
 }
 /// Square artwork of a fixed size. Picks the copy closest to the size, as GPUI has no mipmaps.
@@ -130,16 +136,7 @@ pub fn glass(d: Div, radius: f32) -> Div {
 /// A round title-bar style button.
 pub fn nav_button(id: impl Into<ElementId>, size: f32, icon: Div) -> Stateful<Div> {
     let th = t();
-    centre()
-        .id(id)
-        .flex_none()
-        .size(u(size))
-        .rounded_full()
-        .bg(th.control())
-        .text_color(th.z(200))
-        .cursor_pointer()
-        .hover(|s| s.bg(th.control_hover()))
-        .child(icon)
+    centre().id(id).flex_none().size(u(size)).rounded_full().bg(th.control()).text_color(th.z(200)).cursor_pointer().hover(|s| s.bg(th.control_hover())).child(icon)
 }
 /// A 36px player button: plain icon that brightens on hover.
 pub fn player_button(id: impl Into<ElementId>, icon: Div, color: Hsla, hover: bool) -> Stateful<Div> {
@@ -156,13 +153,7 @@ pub fn spinner(size: f32) -> AnimationElement<Div> {
             let a = std::f32::consts::TAU * i as f32 / dots as f32;
             let age = (k - i as f32 / dots as f32).rem_euclid(1.);
             let (r, s) = (size * 0.38, size * 0.14);
-            div()
-                .absolute()
-                .left(u(size / 2. + r * a.cos() - s / 2.))
-                .top(u(size / 2. + r * a.sin() - s / 2.))
-                .size(u(s))
-                .rounded_full()
-                .bg(t().white(1. - age * 0.85))
+            div().absolute().left(u(size / 2. + r * a.cos() - s / 2.)).top(u(size / 2. + r * a.sin() - s / 2.)).size(u(s)).rounded_full().bg(t().white(1. - age * 0.85))
         }))
     })
 }

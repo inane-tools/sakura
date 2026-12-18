@@ -137,7 +137,12 @@ impl Sakura {
         let th = t();
         let current = options.get(on).cloned().unwrap_or_default();
         let open = self.popup == Some(Popup::Dropdown(id));
-        let button = pill_button(id, "", None, Tone::Plain).max_w(u(288.)).when(id == "save-to" && on == 0, |d| d.child(centre().size(u(20.)).rounded(u(4.)).bg(th.white(0.05)).child(ph("question", 12.)))).child(div().min_w_0().truncate().child(current)).child(ph("caret-down", 12.).text_color(th.z(400))).on_click(act(cx, move |s, _, _| s.toggle_popup(Popup::Dropdown(id))));
+        let button = pill_button(id, "", None, Tone::Plain)
+            .max_w(u(288.))
+            .when(id == "save-to" && on == 0, |d| d.child(centre().size(u(20.)).rounded(u(4.)).bg(th.white(0.05)).child(ph("question", 12.))))
+            .child(div().min_w_0().truncate().child(current))
+            .child(ph("caret-down", 12.).text_color(th.z(400)))
+            .on_click(act(cx, move |s, _, _| s.toggle_popup(Popup::Dropdown(id))));
         let menu = open.then(|| {
             let rows = options.into_iter().enumerate().map(|(i, text)| {
                 row()
@@ -215,24 +220,18 @@ impl Sakura {
             )
             .child(ph("caret-right", 16.).text_color(th.z(500)))
             .on_click(act(cx, |s, _, _| s.go(Page::About)));
-        col()
-            .mx_auto()
-            .w_full()
-            .max_w(u(896.))
-            .pt(u(24.))
-            .child(Self::page_title("Settings").mb(u(20.)))
-            .child(
-                col()
-                    .gap(u(12.))
-                    .child(self.account_settings(cx))
-                    .child(self.integration_settings(cx))
-                    .child(self.appearance_settings(cx))
-                    .child(self.player_settings(cx))
-                    .child(self.data_settings(cx))
-                    .child(self.experimental_settings(cx))
-                    .child(self.update_settings(cx))
-                    .child(about),
-            )
+        col().mx_auto().w_full().max_w(u(896.)).pt(u(24.)).child(Self::page_title("Settings").mb(u(20.))).child(
+            col()
+                .gap(u(12.))
+                .child(self.account_settings(cx))
+                .child(self.integration_settings(cx))
+                .child(self.appearance_settings(cx))
+                .child(self.player_settings(cx))
+                .child(self.data_settings(cx))
+                .child(self.experimental_settings(cx))
+                .child(self.update_settings(cx))
+                .child(about),
+        )
     }
 
     fn account_settings(&self, cx: &Cx) -> Div {
@@ -247,7 +246,12 @@ impl Sakura {
                 col()
                     .flex_1()
                     .min_w_0()
-                    .child(row().gap(u(6.)).child(heading(me.name.clone(), 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25))).child(ph(if open { "caret-up" } else { "caret-down" }, 14.).text_color(th.z(500))))
+                    .child(
+                        row()
+                            .gap(u(6.))
+                            .child(heading(me.name.clone(), 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25)))
+                            .child(ph(if open { "caret-up" } else { "caret-down" }, 14.).text_color(th.z(500))),
+                    )
                     .child(div().mt(u(2.)).text_size(u(11.)).text_color(th.z(500)).child(format!("{} · {} playlists", me.handle, self.lib.playlists.len()))),
             )
             .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Playlists refreshed."))))
@@ -276,16 +280,13 @@ impl Sakura {
         let mut names = vec!["Always ask".to_owned()];
         names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| p.title.clone()));
         let rule = || col().mt(u(16.)).border_t_1().border_color(th.white(0.06));
-        card()
-            .child(header)
-            .when(open, |d| d.child(rule().pt(u(12.)).gap(u(2.)).children(channels)))
-            .child(
-                rule()
-                    .pt(u(16.))
-                    .gap(u(12.))
-                    .child(line(small("Show YouTube playlists"), toggle("yt-playlists", self.settings.yt_playlists).on_click(act(cx, |s, _, _| s.settings.yt_playlists ^= true))))
-                    .child(line(small("Default save playlist"), self.dropdown("save-to", names, self.settings.save_to, |s, i| s.settings.save_to = i, cx))),
-            )
+        card().child(header).when(open, |d| d.child(rule().pt(u(12.)).gap(u(2.)).children(channels))).child(
+            rule()
+                .pt(u(16.))
+                .gap(u(12.))
+                .child(line(small("Show YouTube playlists"), toggle("yt-playlists", self.settings.yt_playlists).on_click(act(cx, |s, _, _| s.settings.yt_playlists ^= true))))
+                .child(line(small("Default save playlist"), self.dropdown("save-to", names, self.settings.save_to, |s, i| s.settings.save_to = i, cx))),
+        )
     }
 
     fn integration_settings(&self, cx: &Cx) -> Div {
@@ -302,7 +303,10 @@ impl Sakura {
                 let percent = s.scrobble.round();
                 lastfm = lastfm
                     .child(line(name("lastfm", "Last.fm"), toggle("lastfm", true).on_click(act(cx, |s, _, _| s.settings.lastfm = false))))
-                    .child(div().mt(u(12.)).child(line(row().gap(u(4.)).child(small("Connected as")).child(small("miosato").font_weight(FontWeight::SEMIBOLD).text_color(th.accent2())), pill_button("lastfm-off", "Disconnect", None, Tone::Plain).on_click(act(cx, |s, _, _| s.settings.lastfm = false)))))
+                    .child(div().mt(u(12.)).child(line(
+                        row().gap(u(4.)).child(small("Connected as")).child(small("miosato").font_weight(FontWeight::SEMIBOLD).text_color(th.accent2())),
+                        pill_button("lastfm-off", "Disconnect", None, Tone::Plain).on_click(act(cx, |s, _, _| s.settings.lastfm = false)),
+                    )))
                     .child(
                         col()
                             .mt(u(16.))
@@ -314,23 +318,49 @@ impl Sakura {
                                     .child(self.range("scrobble", (s.scrobble - 1.) / 99., Drag::Scrobble, cx))
                                     .child(Self::marks(21, (s.scrobble / 5.).round() as usize)),
                             )
-                            .child(line(small("Skip tracks under"), self.dropdown("lastfm-min", ["No minimum", "30 seconds", "60 seconds", "90 seconds"].map(String::from).to_vec(), s.lastfm_min, |s, i| s.settings.lastfm_min = i, cx))),
+                            .child(line(
+                                small("Skip tracks under"),
+                                self.dropdown(
+                                    "lastfm-min",
+                                    ["No minimum", "30 seconds", "60 seconds", "90 seconds"].map(String::from).to_vec(),
+                                    s.lastfm_min,
+                                    |s, i| s.settings.lastfm_min = i,
+                                    cx,
+                                ),
+                            )),
                     );
             } else {
                 let field = |id: &'static str, hint: &'static str| Self::field_box().id(id).flex_1().px(u(12.)).py(u(8.)).text_size(u(11.)).text_color(th.z(600)).child(hint);
                 lastfm = lastfm
                     .child(name("lastfm", "Last.fm"))
-                    .child(div().mt(u(12.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(400)).child("Scrobbling uses your own Last.fm API key. Create one at last.fm/api/account/create."))
+                    .child(
+                        div()
+                            .mt(u(12.))
+                            .text_size(u(11.))
+                            .line_height(relative(1.625))
+                            .text_color(th.z(400))
+                            .child("Scrobbling uses your own Last.fm API key. Create one at last.fm/api/account/create."),
+                    )
                     .child(row().mt(u(12.)).gap(u(8.)).child(field("lastfm-key", "API key")).child(field("lastfm-secret", "Shared secret")))
-                    .child(row().mt(u(12.)).child(pill_button("lastfm-connect", "Connect Last.fm", Some("arrow-square-out"), Tone::Accent).on_click(act(cx, |s, _, _| s.settings.lastfm = true))));
+                    .child(
+                        row()
+                            .mt(u(12.))
+                            .child(pill_button("lastfm-connect", "Connect Last.fm", Some("arrow-square-out"), Tone::Accent).on_click(act(cx, |s, _, _| s.settings.lastfm = true))),
+                    );
             }
             col()
-                .child(
-                    col()
-                        .pb(u(20.))
-                        .child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.settings.discord ^= true))))
-                        .child(div().mt(u(12.)).child(line(small("Show next to your name"), self.dropdown("discord-status", ["Song title", "Artist", "App name"].map(String::from).to_vec(), s.discord_status, |s, i| s.settings.discord_status = i, cx)))),
-                )
+                .child(col().pb(u(20.)).child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.settings.discord ^= true)))).child(
+                    div().mt(u(12.)).child(line(
+                        small("Show next to your name"),
+                        self.dropdown(
+                            "discord-status",
+                            ["Song title", "Artist", "App name"].map(String::from).to_vec(),
+                            s.discord_status,
+                            |s, i| s.settings.discord_status = i,
+                            cx,
+                        ),
+                    )),
+                ))
                 .child(lastfm)
                 .into_any_element()
         };
@@ -351,14 +381,14 @@ impl Sakura {
         let rich = surface.mix(th.accent, if th.light { 0.13 } else { 0.1 }).solid();
         let intensity = if s.tinted { 2 } else { usize::from(s.gradients) };
         let song = self.queue.track().and_then(|id| self.lib.track(id)).map(|t| t.art.clone()).unwrap_or_default();
-        let song_circle = div()
-            .relative()
-            .flex_none()
-            .size(u(16.))
-            .child(art(&song, 16., 8.))
-            .child(half_disc(false, th.accent()))
-            .into_any_element();
-        let mut accent = self.segmented("Accent colour", vec![(song_circle, "Song art"), (rainbow(), "Custom")], usize::from(s.accent.is_some()), |s, i| s.settings.accent = (i == 1).then(|| hex(ACCENTS[0]).to_hex()), cx);
+        let song_circle = div().relative().flex_none().size(u(16.)).child(art(&song, 16., 8.)).child(half_disc(false, th.accent())).into_any_element();
+        let mut accent = self.segmented(
+            "Accent colour",
+            vec![(song_circle, "Song art"), (rainbow(), "Custom")],
+            usize::from(s.accent.is_some()),
+            |s, i| s.settings.accent = (i == 1).then(|| hex(ACCENTS[0]).to_hex()),
+            cx,
+        );
         if let Some(now) = &s.accent {
             let swatch = crate::theme::Rgb::parse(now).unwrap_or(hex(ACCENTS[0]));
             accent = accent.child(
@@ -369,7 +399,17 @@ impl Sakura {
                     .child(Self::field_box().w(u(88.)).px(u(8.)).py(u(6.)).text_size(u(11.)).text_color(th.z(100)).child(self.accent_input.clone()))
                     .child(row().gap(u(6.)).children(ACCENTS.iter().map(|c| {
                         let c = hex(*c);
-                        div().id(SharedString::from(c.to_hex())).size(u(24.)).rounded_full().border_1().border_color(th.white(0.15)).bg(c.solid()).cursor_pointer().hover(|s| s.border_color(th.white(0.6))).tooltip(tip(c.to_hex())).on_click(act(cx, move |s, _, _| s.settings.accent = Some(c.to_hex())))
+                        div()
+                            .id(SharedString::from(c.to_hex()))
+                            .size(u(24.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(th.white(0.15))
+                            .bg(c.solid())
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(th.white(0.6)))
+                            .tooltip(tip(c.to_hex()))
+                            .on_click(act(cx, move |s, _, _| s.settings.accent = Some(c.to_hex())))
                     }))),
             );
         }
@@ -407,15 +447,30 @@ impl Sakura {
                 )
                 .child(
                     wrap()
-                        .child(self.segmented("Playlist bar", vec![(icon("sidebar-simple"), "Full"), (icon("squares-four"), "Compact")], usize::from(s.compact_sidebar), |s, i| s.settings.compact_sidebar = i == 1, cx))
+                        .child(self.segmented(
+                            "Playlist bar",
+                            vec![(icon("sidebar-simple"), "Full"), (icon("squares-four"), "Compact")],
+                            usize::from(s.compact_sidebar),
+                            |s, i| s.settings.compact_sidebar = i == 1,
+                            cx,
+                        ))
                         .child(self.segmented(
                             "Playlist bar alignment",
-                            vec![(icon("sidebar-simple"), "Left side"), (mirrored.text_color(if s.sidebar_right { th.black(1.) } else { th.z(400) }).into_any_element(), "Right side")],
+                            vec![
+                                (icon("sidebar-simple"), "Left side"),
+                                (mirrored.text_color(if s.sidebar_right { th.black(1.) } else { th.z(400) }).into_any_element(), "Right side"),
+                            ],
                             usize::from(s.sidebar_right),
                             |s, i| s.settings.sidebar_right = i == 1,
                             cx,
                         ))
-                        .child(self.segmented("Window buttons", vec![(icon("app-window"), "Show"), (icon("rectangle"), "Hide")], usize::from(!s.window_controls), |s, i| s.settings.window_controls = i == 0, cx)),
+                        .child(self.segmented(
+                            "Window buttons",
+                            vec![(icon("app-window"), "Show"), (icon("rectangle"), "Hide")],
+                            usize::from(!s.window_controls),
+                            |s, i| s.settings.window_controls = i == 0,
+                            cx,
+                        )),
                 )
                 .child(
                     col()
@@ -424,7 +479,15 @@ impl Sakura {
                                 label("Zoom"),
                                 row()
                                     .gap(u(8.))
-                                    .when((zoom - 1.).abs() > 0.001, |d| d.child(pill_button("zoom-reset", "Reset", Some("arrow-counter-clockwise"), Tone::Plain).h(u(24.)).px(u(10.)).text_size(u(11.)).on_click(act(cx, |s, _, _| s.settings.zoom = 1.))))
+                                    .when((zoom - 1.).abs() > 0.001, |d| {
+                                        d.child(
+                                            pill_button("zoom-reset", "Reset", Some("arrow-counter-clockwise"), Tone::Plain)
+                                                .h(u(24.))
+                                                .px(u(10.))
+                                                .text_size(u(11.))
+                                                .on_click(act(cx, |s, _, _| s.settings.zoom = 1.)),
+                                        )
+                                    })
                                     .child(div().text_size(u(11.)).text_color(th.z(500)).child(format!("{}%", (zoom * 100.).round()))),
                             )
                             .mb(u(8.)),
@@ -474,13 +537,37 @@ impl Sakura {
                 .gap(u(24.))
                 .child(
                     wrap()
-                        .child(self.segmented("Video fit", vec![(icon("rectangle"), "Fit"), (icon("corners-out"), "Fill")], usize::from(!s.video_fit), |s, i| s.settings.video_fit = i == 0, cx))
-                        .child(self.segmented("Controls in video mode", vec![(icon("eye-slash"), "Auto hide"), (icon("eye"), "Always Show")], usize::from(!s.auto_hide), |s, i| s.settings.auto_hide = i == 0, cx)),
+                        .child(self.segmented(
+                            "Video fit",
+                            vec![(icon("rectangle"), "Fit"), (icon("corners-out"), "Fill")],
+                            usize::from(!s.video_fit),
+                            |s, i| s.settings.video_fit = i == 0,
+                            cx,
+                        ))
+                        .child(self.segmented(
+                            "Controls in video mode",
+                            vec![(icon("eye-slash"), "Auto hide"), (icon("eye"), "Always Show")],
+                            usize::from(!s.auto_hide),
+                            |s, i| s.settings.auto_hide = i == 0,
+                            cx,
+                        )),
                 )
                 .child(
                     wrap()
-                        .child(self.segmented("Word-by-word lyrics", vec![(icon("text-aa"), "On"), (icon("text-align-center"), "Off")], usize::from(!s.word_timing), |s, i| s.settings.word_timing = i == 0, cx))
-                        .child(self.segmented("Romanized lyrics", vec![(icon("translate"), "Show"), (icon("eye-slash"), "Hide")], usize::from(!s.romanized), |s, i| s.settings.romanized = i == 0, cx)),
+                        .child(self.segmented(
+                            "Word-by-word lyrics",
+                            vec![(icon("text-aa"), "On"), (icon("text-align-center"), "Off")],
+                            usize::from(!s.word_timing),
+                            |s, i| s.settings.word_timing = i == 0,
+                            cx,
+                        ))
+                        .child(self.segmented(
+                            "Romanized lyrics",
+                            vec![(icon("translate"), "Show"), (icon("eye-slash"), "Hide")],
+                            usize::from(!s.romanized),
+                            |s, i| s.settings.romanized = i == 0,
+                            cx,
+                        )),
                 )
                 .child(col().child(label("Player bar buttons").mb(u(8.))).child(bar).child(div().mt(u(12.)).flex().flex_wrap().gap(u(8.)).children(chips))),
         )
@@ -489,31 +576,51 @@ impl Sakura {
     fn data_settings(&self, cx: &Cx) -> Div {
         let th = t();
         self.card_section("Data & Cache", "Everything Cherry keeps on this device.")
-            .child(div().mt(u(16.)).child(line(small("Local data: settings, sign-in, playlists and browser caches"), div().flex_none().text_size(u(11.)).text_color(th.z(500)).child("86.4 MB"))))
+            .child(
+                div()
+                    .mt(u(16.))
+                    .child(line(small("Local data: settings, sign-in, playlists and browser caches"), div().flex_none().text_size(u(11.)).text_color(th.z(500)).child("86.4 MB"))),
+            )
             .child(
                 row()
                     .mt(u(12.))
                     .gap(u(8.))
                     .child(pill_button("clear-cache", "Clear cache", Some("arrow-counter-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Cache cleared."))))
-                    .child(pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger).on_click(act(cx, |s, _, _| s.notice("Nothing is stored yet, so there is nothing to clear.")))),
+                    .child(
+                        pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger)
+                            .on_click(act(cx, |s, _, _| s.notice("Nothing is stored yet, so there is nothing to clear."))),
+                    ),
             )
     }
 
     fn experimental_settings(&self, cx: &Cx) -> Div {
         let (th, s) = (t(), &self.settings);
-        let name = |icon: Div, text: &'static str, note: &'static str| row().gap(u(8.)).child(icon.text_color(th.z(500))).child(small(text)).when(!note.is_empty(), |d| d.child(small(note).text_color(th.z(600))));
+        let name = |icon: Div, text: &'static str, note: &'static str| {
+            row().gap(u(8.)).child(icon.text_color(th.z(500))).child(small(text)).when(!note.is_empty(), |d| d.child(small(note).text_color(th.z(600))))
+        };
         let spoofed = s.update_stage != UP_TO_DATE;
         let body = || {
             let stages = STAGES.iter().enumerate().map(|(i, (text, _))| {
-                pill_button(("stage", i), *text, None, Tone::Plain).h(u(24.)).px(u(10.)).text_size(u(11.)).when(i == s.update_stage, |d| d.bg(th.white(1.)).text_color(th.black(1.))).on_click(act(cx, move |s, _, _| s.settings.update_stage = i))
+                pill_button(("stage", i), *text, None, Tone::Plain)
+                    .h(u(24.))
+                    .px(u(10.))
+                    .text_size(u(11.))
+                    .when(i == s.update_stage, |d| d.bg(th.white(1.)).text_color(th.black(1.)))
+                    .on_click(act(cx, move |s, _, _| s.settings.update_stage = i))
             });
             col()
                 .gap(u(12.))
-                .child(line(name(phd("waveform", 14.), "Music visualizer in the background", ""), toggle("visualizer", s.visualizer).on_click(act(cx, |s, _, _| s.settings.visualizer ^= true))))
+                .child(line(
+                    name(phd("waveform", 14.), "Music visualizer in the background", ""),
+                    toggle("visualizer", s.visualizer).on_click(act(cx, |s, _, _| s.settings.visualizer ^= true)),
+                ))
                 .child(line(name(phd("play-circle", 14.), "Redesigned player bar", ""), toggle("redesign", s.redesign).on_click(act(cx, |s, _, _| s.settings.redesign ^= true))))
                 .child(label("DevTools").mt(u(12.)).mb(u(-4.)))
                 .child(line(name(ph("code", 14.), "Enable developer tools", ""), toggle("devtools", s.devtools).on_click(act(cx, |s, _, _| s.settings.devtools ^= true))))
-                .child(line(name(phd("sign-in", 14.), "Sign-in flow", "(stays signed in)"), pill_button("gate-preview", "Preview", None, Tone::Plain).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer)))))
+                .child(line(
+                    name(phd("sign-in", 14.), "Sign-in flow", "(stays signed in)"),
+                    pill_button("gate-preview", "Preview", None, Tone::Plain).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))),
+                ))
                 .child(line(
                     name(phd("arrow-circle-up", 14.), "Spoof an update", ""),
                     toggle("spoof", spoofed).on_click(act(cx, |s, _, _| s.settings.update_stage = if s.settings.update_stage == UP_TO_DATE { 2 } else { UP_TO_DATE })),
@@ -529,7 +636,8 @@ impl Sakura {
         let stage = self.settings.update_stage;
         let incoming = stage >= 2;
         let (version, codename) = if incoming { ("2.5.0", "Abashiri") } else { (VERSION, CODENAME) };
-        let mark = div().relative().flex_none().child(logo(40.)).when(incoming, |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
+        let mark =
+            div().relative().flex_none().child(logo(40.)).when(incoming, |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
         let next = match stage {
             2 => Some(("Download", 3)),
             3 => Some(("Finish", 4)),
@@ -550,7 +658,15 @@ impl Sakura {
                         col()
                             .flex_1()
                             .min_w_0()
-                            .child(row().gap(u(4.)).text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(format!("Cherry {version}")).child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(codename)))
+                            .child(
+                                row()
+                                    .gap(u(4.))
+                                    .text_size(u(14.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(th.white(1.))
+                                    .child(format!("Cherry {version}"))
+                                    .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(codename)),
+                            )
                             .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(STAGES[stage].1)),
                     )
                     .child(action),

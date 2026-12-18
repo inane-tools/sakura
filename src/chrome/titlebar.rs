@@ -59,14 +59,18 @@ impl Sakura {
                 .absolute()
                 .inset_0()
                 .window_control_area(WindowControlArea::Drag)
-                .when(!gated && !over, |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
+                .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 
         let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. }));
         if !gated {
             if l.narrow && !over {
                 left = left.child(
-                    nav_button("menu", 32., ph("list", 18.)).text_color(white).occlude().tooltip(tip(if self.drawer { "Close menu" } else { "Open menu" })).on_click(act(cx, |s, _, _| s.drawer = !s.drawer)),
+                    nav_button("menu", 32., ph("list", 18.))
+                        .text_color(white)
+                        .occlude()
+                        .tooltip(tip(if self.drawer { "Close menu" } else { "Open menu" }))
+                        .on_click(act(cx, |s, _, _| s.drawer = !s.drawer)),
                 );
             }
             if !over {
@@ -172,7 +176,9 @@ impl Sakura {
                     let owned = kind == "playlist" && self.lib.playlist(id).is_some_and(|p| p.owned);
                     let (key, id) = (key.clone(), id.to_owned());
                     actions = actions.child(if owned {
-                        nav_button("bar-edit", 32., ph("pencil-simple", 16.)).tooltip(tip("Edit details")).on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(id.clone()), w, cx)))
+                        nav_button("bar-edit", 32., ph("pencil-simple", 16.))
+                            .tooltip(tip("Edit details"))
+                            .on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(id.clone()), w, cx)))
                     } else {
                         nav_button("bar-save", 32., phx("bookmark-simple", 16., pinned))
                             .when(pinned, |d| d.text_color(th.accent2()))
@@ -186,10 +192,18 @@ impl Sakura {
                 let shown = l.queue > 0.;
                 right = right.child(
                     // Mirrored sidebar icon: the panel it stands for is on the right.
-                    nav_button("queue-toggle", 32., div().flex_none().size(u(16.)).child(svg().path(if shown { "brand/queue-on.svg" } else { "brand/queue-off.svg" }).size_full().text_color(if shown { white } else { th.z(300) })))
-                        .occlude()
-                        .tooltip(tip(if shown { "Hide queue" } else { "Show queue" }))
-                        .on_click(act(cx, move |s, _, _| s.settings.queue_hidden = shown)),
+                    nav_button(
+                        "queue-toggle",
+                        32.,
+                        div().flex_none().size(u(16.)).child(svg().path(if shown { "brand/queue-on.svg" } else { "brand/queue-off.svg" }).size_full().text_color(if shown {
+                            white
+                        } else {
+                            th.z(300)
+                        })),
+                    )
+                    .occlude()
+                    .tooltip(tip(if shown { "Hide queue" } else { "Show queue" }))
+                    .on_click(act(cx, move |s, _, _| s.settings.queue_hidden = shown)),
                 );
             }
             right = right.child(self.account_button(cx));
