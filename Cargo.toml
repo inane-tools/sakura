@@ -11,6 +11,11 @@ description = "Cherry's interface rebuilt natively in Rust with GPUI"
 # GPUI is pre-1.0 and changes often: keep it pinned and upgrade on purpose.
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+rust-embed = { version = "8", features = ["include-exclude"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
 
 [profile.release]
 lto = "thin"

@@ -1,0 +1,142 @@
+//! The expanded player: the cover over its own blur, with the queue or lyrics beside it.
+use crate::app::*;
+use crate::shell::BAR_H;
+use crate::state::{Panel, button};
+use crate::theme::{BLACK, Shift, fade, shifted, t};
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+
+impl Sakura {
+    pub fn big_player(&self, window: &Window, cx: &Cx) -> AnyElement {
+        shifted(Shift::Player, || self.big_player_inner(window, cx))
+    }
+
+    fn big_player_inner(&self, window: &Window, cx: &Cx) -> AnyElement {
+        let (th, l) = (t(), self.lay);
+        let track = self.queue.track().and_then(|id| self.lib.track(id));
+        let art_id = track.map_or_else(String::new, |t| t.art.clone());
+        let wide = l.w >= 960.;
+        let one_row = l.w >= 760. + 32.;
+        let top = if l.w < 640. { 88. } else { BAR_H };
+        let bar_h = if one_row { 60. } else { 60. + 12. + 44. };
+        // What's left for the panel between the bars, for sizing the square art.
+        let room = l.h - top - 12. - 32. - bar_h - 16.;
+
+        let cover = |limit: f32| {
+            let side = limit.min(room - 32.).clamp(80., 352.);
+            div().flex_none().rounded(u(16.)).shadow(drop_shadow(20., 60., 0.35)).child(art(&art_id, side, 16.))
+        };
+        let beside = |panel: AnyElement| {
+            row().flex_1().min_h_0().w_full().items_stretch().gap(u(24.)).child(centre().flex_none().w(u(400.)).child(cover(352.))).child(col().flex_1().min_w_0().min_h_0().child(panel))
+        };
+        let covers = self.panel != Panel::Art && !wide;
+        let body = match self.panel {
+            Panel::Art if self.video => {
+                // Stand-in for the video: the artist banner in a 16:9 frame.
+                let w = (l.w - 48.).min((room - 8.) * 16. / 9.).min(1100.);
+                let banner = track.and_then(|t| t.artists.first()).and_then(|a| self.lib.artist(a)).map(|a| a.banner.clone()).unwrap_or_default();
+                centre().flex_1().child(img(SharedString::from(format!("art/{banner}.jpg"))).w(u(w)).h(u(w * 9. / 16.)).object_fit(ObjectFit::Cover).rounded(u(12.)))
+            }
+            Panel::Art => centre().flex_1().child(cover(l.w - 48.)),
+            Panel::Queue if wide => beside(self.big_queue(cx).into_any_element()),
+            Panel::Queue => col().flex_1().min_h_0().w_full().child(self.big_queue(cx)),
+            Panel::Lyrics if wide => beside(self.lyrics_view("big-lyrics", false, window, cx)),
+            Panel::Lyrics => col().flex_1().min_h_0().w_full().child(self.lyrics_view("big-lyrics", false, window, cx)),
+        };
+        let max_w = match self.panel {
+            Panel::Art if self.video => l.w,
+            Panel::Queue | Panel::Lyrics if wide => 1088.,
+            _ => 672.,
+        };
+        let panel_id = ("panel", self.panel as usize);
+        let body = fade_in(body, panel_id, 160);
+
+        // The cover's blur, shaded toward the surface at the bottom, under the player's glass.
+        let grad = th.gradients;
+        let tint = if grad { th.popover.mix(th.accent, if th.light { 0.05 } else { 0.12 }) } else { th.popover };
+        let backdrop = div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .bg(th.surface.solid())
+            .when(!self.video, |d| {
+                d.child(img(SharedString::from(format!("art/blur/{art_id}.jpg"))).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)).object_fit(ObjectFit::Cover))
+                    .child(div().absolute().inset_0().bg(th.popover.a(0.30)))
+                    .child(div().absolute().left_0().right_0().bottom_0().top(relative(0.15)).bg(fade(0., th.surface.a(0.96), th.surface.a(0.))))
+                    .child(div().absolute().left_0().right_0().bottom_0().top(relative(0.35)).bg(fade(0., tint.a(0.72), tint.a(0.))))
+            })
+            .when(covers, |d| d.child(div().absolute().inset_0().bg(th.black(0.55))))
+            .child(Self::top_shade().when(self.video, |d| d.bg(BLACK.a(0.))));
+
+        let mut info = row()
+            .relative()
+            .min_w_0()
+            .h(u(60.))
+            .gap(u(12.))
+            .px(u(16.))
+            .rounded(u(12.))
+            .bg(th.glass())
+            .shadow(vec![inset_line(0., 0., 1., th.white(0.06))])
+            .children(self.seek_layers("big-seek", 12., cx));
+        if let Some(tr) = track {
+            let album = self.lib.album(&tr.album).map(|a| a.title.clone()).unwrap_or_default();
+            info = info
+                .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{}", tr.id)))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().text_size(u(15.)).line_height(u(18.75)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(tr.title.clone()))
+                        .child(
+                            row()
+                                .mt(u(2.))
+                                .min_w_0()
+                                .text_size(u(12.))
+                                .line_height(u(15.))
+                                .whitespace_nowrap()
+                                .text_color(th.z(200))
+                                .child(div().flex_none().child(self.lib.artists_of(tr)))
+                                .child(div().min_w_0().truncate().text_color(th.z(400)).child(format!(" · {album}"))),
+                        ),
+                )
+                .child(div().flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!("{} / {}", fmt_time(self.now()), fmt_time(self.duration()))));
+        }
+        let full = window.is_fullscreen();
+        let extras = row()
+            .flex_none()
+            .gap(u(4.))
+            .mr(u(-8.))
+            .when(self.settings.buttons[button::SLEEP], |d| d.child(self.sleep_button(true, cx)))
+            .child(self.volume_control(cx))
+            .child(
+                player_button("fullscreen", ph(if full { "corners-in" } else { "corners-out" }, 20.), th.z(200), true)
+                    .tooltip(tip(if full { "Exit fullscreen" } else { "Fullscreen" }))
+                    .on_click(act(cx, |_, w, _| w.toggle_fullscreen())),
+            );
+        let transport = self.transport(true, cx);
+        let bar = if one_row {
+            row().w_full().gap(u(12.)).child(transport).child(info.flex_1()).child(extras)
+        } else {
+            col().w_full().gap(u(12.)).child(info).child(row().justify_between().child(transport).child(extras))
+        };
+        col()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(backdrop)
+            .child(
+                col()
+                    .relative()
+                    .size_full()
+                    .pt(u(top + 12.))
+                    .child(div().flex().flex_col().mx_auto().mb(u(32.)).min_h_0().w_full().max_w(u(max_w)).flex_1().child(body))
+                    .child(div().flex_none().w_full().px(u(16.)).pb(u(16.)).child(div().mx_auto().w_full().max_w(u(896.)).child(bar))),
+            )
+            .with_animation(("expand", self.expand_count), Animation::new(std::time::Duration::from_millis(280)).with_easing(ease_out_quint()), |d, k| {
+                let y = u(36. * (1. - k));
+                d.top(y).bottom(-y).opacity(k.min(1.))
+            })
+            .into_any_element()
+    }
+}

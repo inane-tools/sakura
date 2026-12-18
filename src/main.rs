@@ -1,4 +1,66 @@
-use gpui::*;
-struct V;
-impl Render for V { fn render(&mut self,_:&mut Window,_:&mut Context<Self>)->impl IntoElement{ div().size_full().bg(rgb(0x202020)).child("hi") } }
-fn main(){ gpui_platform::application().run(|cx:&mut App|{ cx.open_window(WindowOptions::default(),|_,cx|cx.new(|_|V)).unwrap(); }); }
+//! Sakura: Cherry's interface in native Rust. Everything shown is made-up data for now.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod chrome;
+mod glyphs;
+mod input;
+mod mock;
+mod overlays;
+mod shell;
+mod show;
+mod state;
+mod theme;
+mod ui;
+mod views;
+
+use gpui::{App, AppContext, AssetSource, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use std::borrow::Cow;
+
+#[derive(rust_embed::RustEmbed)]
+#[folder = "assets"]
+#[exclude = "mock/*"]
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
+        Ok(Assets::get(path).map(|f| f.data))
+    }
+    fn list(&self, path: &str) -> gpui::Result<Vec<SharedString>> {
+        Ok(Assets::iter().filter(|p| p.starts_with(path)).map(|p| p.to_string().into()).collect())
+    }
+}
+
+fn main() {
+    gpui_platform::application().with_assets(Assets).run(|cx: &mut App| {
+        let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone"];
+        let fonts = fonts.iter().filter_map(|f| Assets::get(&format!("fonts/{f}.ttf"))).map(|f| f.data).collect();
+        if let Err(e) = cx.text_system().add_fonts(fonts) {
+            eprintln!("could not load the bundled fonts: {e:#}");
+        }
+        input::TextInput::bind_keys(cx);
+        let (w, h) = show::window_size();
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::centered(None, size(px(w), px(h)), cx)),
+            window_min_size: Some(size(px(460.), px(540.))),
+            titlebar: Some(TitlebarOptions { title: Some("Sakura".into()), appears_transparent: true, traffic_light_position: None }),
+            app_id: Some("tools.inane.sakura".into()),
+            ..Default::default()
+        };
+        let opening = cx.open_window(options, |window, cx| cx.new(|cx| app::Sakura::new(window, cx)));
+        cx.spawn(async move |cx| {
+            if let Err(e) = opening.await {
+                eprintln!("could not open the window: {e:#}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
+}

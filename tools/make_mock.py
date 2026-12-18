@@ -245,3 +245,16 @@ for i, n in enumerate(names):
     sheet.paste(Image.open(root / f"art/{n}.jpg").resize((160, 160)), (i % 10 * 160, i // 10 * 160))
 (root.parent / "logs").mkdir(exist_ok=True); sheet.save(root.parent / "logs/covers.png")
 print(len(tracks), "tracks,", len(names), "covers")
+
+# GPUI has no mipmaps: small and medium copies keep covers sharp in rows and cards,
+# and a blurred one stands in for the expanded player's backdrop blur.
+from PIL import ImageFilter
+for sub in ("s", "m", "blur"):
+    (root / f"art/{sub}").mkdir(exist_ok=True)
+for f in sorted((root / "art").glob("*.jpg")):
+    if f.name.startswith("banner"):
+        continue
+    im = Image.open(f)
+    im.resize((96, 96), Image.LANCZOS).save(root / f"art/s/{f.name}", quality=88)
+    im.resize((256, 256), Image.LANCZOS).save(root / f"art/m/{f.name}", quality=87)
+    im.resize((160, 160), Image.LANCZOS).filter(ImageFilter.GaussianBlur(14)).save(root / f"art/blur/{f.name}", quality=90)

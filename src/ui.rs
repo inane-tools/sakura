@@ -1,0 +1,225 @@
+//! Small building blocks shared by every view.
+use crate::glyphs::GLYPHS;
+use crate::theme::t;
+use gpui::*;
+use std::time::Duration;
+
+/// Cherry's layout pixels. The window's rem size carries the app zoom, so everything scales.
+pub fn u(n: f32) -> Rems {
+    rems(n / 16.)
+}
+
+pub fn row() -> Div {
+    div().flex().items_center()
+}
+pub fn col() -> Div {
+    div().flex().flex_col()
+}
+pub fn centre() -> Div {
+    row().justify_center()
+}
+
+fn glyph(name: &str) -> (char, char, char) {
+    match GLYPHS.binary_search_by_key(&name, |g| g.0) {
+        Ok(i) => (GLYPHS[i].1, GLYPHS[i].2, GLYPHS[i].3),
+        Err(_) => {
+            debug_assert!(false, "icon {name} is missing: run tools/make_fonts.py");
+            ('?', '?', '?')
+        }
+    }
+}
+
+fn glyph_box(size: f32, font: &'static str) -> Div {
+    centre().flex_none().size(u(size)).text_size(u(size)).line_height(u(size)).font_family(font).font_weight(FontWeight::NORMAL)
+}
+/// A regular Phosphor icon in the surrounding text colour.
+pub fn ph(name: &str, size: f32) -> Div {
+    glyph_box(size, "Phosphor").child(glyph(name).0.to_string())
+}
+pub fn phf(name: &str, size: f32) -> Div {
+    glyph_box(size, "Phosphor-Fill").child(glyph(name).0.to_string())
+}
+/// Regular, or filled when `on`.
+pub fn phx(name: &str, size: f32, on: bool) -> Div {
+    if on { phf(name, size) } else { ph(name, size) }
+}
+/// Duotone icons are two glyphs: a faint shape under the outline.
+pub fn phd(name: &str, size: f32) -> Div {
+    let (_, back, front) = glyph(name);
+    let layer = |c: char| glyph_box(size, "Phosphor-Duotone").absolute().inset_0().child(c.to_string());
+    div().relative().flex_none().size(u(size)).child(layer(back).opacity(0.2)).child(layer(front))
+}
+
+fn art_path(id: &str, px: f32) -> SharedString {
+    let dir = if px <= 56. { "s/" } else if px <= 190. { "m/" } else { "" };
+    format!("art/{dir}{id}.jpg").into()
+}
+/// Square artwork of a fixed size. Picks the copy closest to the size, as GPUI has no mipmaps.
+pub fn art(id: &str, px: f32, radius: f32) -> Img {
+    art_fill(id, px, radius).flex_none().size(u(px))
+}
+/// Artwork filling its parent; `px` only chooses which copy to load.
+pub fn art_fill(id: &str, px: f32, radius: f32) -> Img {
+    img(art_path(id, px)).size_full().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
+}
+
+pub fn fmt_time(s: f32) -> String {
+    let s = s.max(0.) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// Heading in Cherry's tighter tracking.
+pub fn heading(text: impl Into<SharedString>, size: f32, weight: FontWeight) -> Div {
+    div().font_family("Onest Tight").text_size(u(size)).font_weight(weight).text_color(t().white(1.)).child(text.into())
+}
+
+struct Tip(SharedString);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let th = t();
+        div()
+            .ml(u(10.))
+            .mt(u(14.))
+            .max_w(u(320.))
+            .px(u(10.))
+            .py(u(5.))
+            .rounded(u(8.))
+            .bg(th.chrome())
+            .border_1()
+            .border_color(th.chrome_edge())
+            .shadow(drop_shadow(10., 28., 0.4))
+            .font_family("Onest")
+            .text_size(u(12.))
+            .line_height(u(17.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(th.white(1.))
+            .child(self.0.clone())
+    }
+}
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| {
+        let text = text.clone();
+        cx.new(|_| Tip(text)).into()
+    }
+}
+
+pub fn drop_shadow(y: f32, blur: f32, alpha: f32) -> Vec<BoxShadow> {
+    vec![BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.), inset: false }]
+}
+/// A hairline drawn inside the element, so it keeps its size.
+pub fn inset_line(x: f32, y: f32, spread: f32, color: Hsla) -> BoxShadow {
+    BoxShadow { color, offset: point(px(x), px(y)), blur_radius: px(0.), spread_radius: px(spread), inset: true }
+}
+
+/// The solid chrome of menus, popovers and dialogs.
+pub fn glass(d: Div, radius: f32) -> Div {
+    let th = t();
+    d.rounded(u(radius)).bg(th.chrome()).border_1().border_color(th.chrome_edge()).occlude()
+}
+
+/// A round title-bar style button.
+pub fn nav_button(id: impl Into<ElementId>, size: f32, icon: Div) -> Stateful<Div> {
+    let th = t();
+    centre()
+        .id(id)
+        .flex_none()
+        .size(u(size))
+        .rounded_full()
+        .bg(th.control())
+        .text_color(th.z(200))
+        .cursor_pointer()
+        .hover(|s| s.bg(th.control_hover()))
+        .child(icon)
+}
+/// A 36px player button: plain icon that brightens on hover.
+pub fn player_button(id: impl Into<ElementId>, icon: Div, color: Hsla, hover: bool) -> Stateful<Div> {
+    let white = t().white(1.);
+    let b = centre().id(id).flex_none().size(u(36.)).rounded_full().text_color(color).cursor_pointer().child(icon);
+    if hover { b.hover(move |s| s.text_color(white)) } else { b }
+}
+
+pub fn spinner(size: f32) -> AnimationElement<Div> {
+    // Text can't be rotated, so a comet of dots stands in for the turning icon.
+    let dots = 8;
+    div().relative().flex_none().size(u(size)).with_animation("spin", Animation::new(Duration::from_millis(900)).repeat(), move |d, k| {
+        d.children((0..dots).map(|i| {
+            let a = std::f32::consts::TAU * i as f32 / dots as f32;
+            let age = (k - i as f32 / dots as f32).rem_euclid(1.);
+            let (r, s) = (size * 0.38, size * 0.14);
+            div()
+                .absolute()
+                .left(u(size / 2. + r * a.cos() - s / 2.))
+                .top(u(size / 2. + r * a.sin() - s / 2.))
+                .size(u(s))
+                .rounded_full()
+                .bg(t().white(1. - age * 0.85))
+        }))
+    })
+}
+
+/// The on/off switch (36×20 track in a 32px tall hit area).
+pub fn toggle(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
+    let th = t();
+    row().id(id).flex_none().h(u(32.)).cursor_pointer().child(
+        div()
+            .relative()
+            .w(u(36.))
+            .h(u(20.))
+            .rounded_full()
+            .bg(if on { th.accent() } else { th.white(0.12) })
+            .when_hover(!on, th.white(0.2))
+            .child(div().absolute().top(u(2.)).left(u(if on { 18. } else { 2. })).size(u(16.)).rounded_full().bg(th.white(1.))),
+    )
+}
+trait HoverIf: Sized {
+    fn when_hover(self, on: bool, bg: Hsla) -> Self;
+}
+impl HoverIf for Div {
+    fn when_hover(self, on: bool, bg: Hsla) -> Self {
+        if on { self.hover(move |s| s.bg(bg)) } else { self }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Plain,
+    Accent,
+    Danger,
+}
+/// Settings' flat, bold pill buttons.
+pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: Option<&str>, tone: Tone) -> Stateful<Div> {
+    let th = t();
+    let white = crate::theme::WHITE.solid();
+    let (bg, over, ink, ink_over) = match tone {
+        Tone::Plain => (th.on_card(0.1), th.on_card(0.17), th.z(100), th.white(1.)),
+        Tone::Accent => (th.accent_button(), th.accent2.mix(crate::theme::BLACK, 0.18).solid(), white, white),
+        Tone::Danger => (th.danger(0.16), th.danger(0.24), th.rose(), th.rose()),
+    };
+    centre()
+        .id(id)
+        .flex_none()
+        .gap(u(6.))
+        .h(u(32.))
+        .px(u(14.))
+        .rounded_full()
+        .whitespace_nowrap()
+        .text_size(u(12.))
+        .font_weight(FontWeight::BOLD)
+        .line_height(u(12.))
+        .bg(bg)
+        .text_color(ink)
+        .cursor_pointer()
+        .hover(move |s| s.bg(over).text_color(ink_over))
+        .children(icon.map(|i| ph(i, 16.)))
+        .child(label.into())
+}
+
+/// Fades an element in once, keyed by `id`.
+pub fn fade_in<E: IntoElement + Styled + 'static>(e: E, id: impl Into<ElementId>, ms: u64) -> AnimationElement<E> {
+    e.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(ease_in_out), |e, k| e.opacity(k))
+}
+/// Slides up `y` units into place while fading in.
+pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationElement<Div> {
+    e.relative().with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint()), move |e, k| e.top(u(y * (1. - k))).opacity(k.min(1.)))
+}
