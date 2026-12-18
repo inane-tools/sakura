@@ -480,8 +480,7 @@ impl Sakura {
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
         let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input].iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
-            if self.cancel_row() {
-            } else if self.menu.take().is_some() || self.popup.take().is_some() {
+            if self.cancel_row() || self.menu.take().is_some() || self.popup.take().is_some() {
             } else if self.dialog.is_some() || self.search_open {
                 self.close_dialog(window, cx);
             } else if self.drawer {
