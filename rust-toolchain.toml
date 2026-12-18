@@ -1,0 +1,5 @@
+# gpui 0.3 follows the latest stable Rust; pinned here so the global default is untouched.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

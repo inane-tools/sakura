@@ -1,0 +1,2446 @@
+{
+ "account": {
+  "name": "Mio Sato",
+  "handle": "@miosato",
+  "art": "me"
+ },
+ "channels": [
+  {
+   "name": "Mio Sato",
+   "handle": "@miosato",
+   "art": "me"
+  },
+  {
+   "name": "Platform Nine Tapes",
+   "handle": "@platformnine",
+   "art": "p8"
+  }
+ ],
+ "artists": [
+  {
+   "id": "hana",
+   "name": "Hana Mizuki",
+   "subtitle": "1.2M monthly audience",
+   "description": "Hana Mizuki writes small, bright songs about trains, weather and the people who almost stay.",
+   "art": "artist-hana",
+   "banner": "banner-hana"
+  },
+  {
+   "id": "glass",
+   "name": "Glass Harbour",
+   "subtitle": "684K monthly audience",
+   "description": "A four-piece from a town with one pier and three rehearsal rooms.",
+   "art": "artist-glass",
+   "banner": "banner-glass"
+  },
+  {
+   "id": "fern",
+   "name": "Fern & Hollow",
+   "subtitle": "412K monthly audience",
+   "description": "Acoustic duo. Two guitars, one microphone, plenty of birds.",
+   "art": "artist-fern",
+   "banner": "banner-fern"
+  },
+  {
+   "id": "neon",
+   "name": "Neon Orchard",
+   "subtitle": "2.4M monthly audience",
+   "description": "Synth-pop for the last train home.",
+   "art": "artist-neon",
+   "banner": "banner-neon"
+  },
+  {
+   "id": "rosso",
+   "name": "Rosso Vale",
+   "subtitle": "930K monthly audience",
+   "description": "Desert guitars and a very patient drummer.",
+   "art": "artist-rosso",
+   "banner": "banner-rosso"
+  },
+  {
+   "id": "tide",
+   "name": "Tidewater Club",
+   "subtitle": "517K monthly audience",
+   "description": "House music with the windows open.",
+   "art": "artist-tide",
+   "banner": "banner-tide"
+  },
+  {
+   "id": "quiet",
+   "name": "The Quiet Hours",
+   "subtitle": "288K monthly audience",
+   "description": "Piano, tape hiss and a room at the end of the corridor.",
+   "art": "artist-quiet",
+   "banner": "banner-quiet"
+  },
+  {
+   "id": "amber",
+   "name": "Amber Kessler",
+   "subtitle": "1.8M monthly audience",
+   "description": "Soul singer, bandleader, collector of broken organs.",
+   "art": "artist-amber",
+   "banner": "banner-amber"
+  },
+  {
+   "id": "orbit",
+   "name": "Low Orbit",
+   "subtitle": "746K monthly audience",
+   "description": "Instrumental music for long distances.",
+   "art": "artist-orbit",
+   "banner": "banner-orbit"
+  },
+  {
+   "id": "sorbet",
+   "name": "Sorbet",
+   "subtitle": "365K monthly audience",
+   "description": "Bedroom pop, made in an actual kitchen.",
+   "art": "artist-sorbet",
+   "banner": "banner-sorbet"
+  }
+ ],
+ "albums": [
+  {
+   "id": "a1",
+   "title": "Petal Weather",
+   "artist": "hana",
+   "year": "2026",
+   "art": "a1",
+   "tracks": [
+    "a1-1",
+    "a1-2",
+    "a1-3",
+    "a1-4",
+    "a1-5",
+    "a1-6",
+    "a1-7",
+    "a1-8",
+    "a1-9"
+   ]
+  },
+  {
+   "id": "a2",
+   "title": "Pier Lights",
+   "artist": "glass",
+   "year": "2025",
+   "art": "a2",
+   "tracks": [
+    "a2-1",
+    "a2-2",
+    "a2-3",
+    "a2-4",
+    "a2-5",
+    "a2-6",
+    "a2-7",
+    "a2-8"
+   ]
+  },
+  {
+   "id": "a3",
+   "title": "Moss and Timber",
+   "artist": "fern",
+   "year": "2024",
+   "art": "a3",
+   "tracks": [
+    "a3-1",
+    "a3-2",
+    "a3-3",
+    "a3-4",
+    "a3-5",
+    "a3-6",
+    "a3-7",
+    "a3-8"
+   ]
+  },
+  {
+   "id": "a4",
+   "title": "Afterglow Arcade",
+   "artist": "neon",
+   "year": "2026",
+   "art": "a4",
+   "tracks": [
+    "a4-1",
+    "a4-2",
+    "a4-3",
+    "a4-4",
+    "a4-5",
+    "a4-6",
+    "a4-7",
+    "a4-8",
+    "a4-9"
+   ]
+  },
+  {
+   "id": "a5",
+   "title": "Dry Season",
+   "artist": "rosso",
+   "year": "2023",
+   "art": "a5",
+   "tracks": [
+    "a5-1",
+    "a5-2",
+    "a5-3",
+    "a5-4",
+    "a5-5",
+    "a5-6",
+    "a5-7",
+    "a5-8"
+   ]
+  },
+  {
+   "id": "a6",
+   "title": "Open Windows",
+   "artist": "tide",
+   "year": "2025",
+   "art": "a6",
+   "tracks": [
+    "a6-1",
+    "a6-2",
+    "a6-3",
+    "a6-4",
+    "a6-5",
+    "a6-6",
+    "a6-7",
+    "a6-8"
+   ]
+  },
+  {
+   "id": "a7",
+   "title": "Room 12",
+   "artist": "quiet",
+   "year": "2022",
+   "art": "a7",
+   "tracks": [
+    "a7-1",
+    "a7-2",
+    "a7-3",
+    "a7-4",
+    "a7-5",
+    "a7-6",
+    "a7-7",
+    "a7-8"
+   ]
+  },
+  {
+   "id": "a8",
+   "title": "Golden Hour Revue",
+   "artist": "amber",
+   "year": "2024",
+   "art": "a8",
+   "tracks": [
+    "a8-1",
+    "a8-2",
+    "a8-3",
+    "a8-4",
+    "a8-5",
+    "a8-6",
+    "a8-7",
+    "a8-8"
+   ]
+  },
+  {
+   "id": "a9",
+   "title": "Apogee",
+   "artist": "orbit",
+   "year": "2025",
+   "art": "a9",
+   "tracks": [
+    "a9-1",
+    "a9-2",
+    "a9-3",
+    "a9-4",
+    "a9-5",
+    "a9-6",
+    "a9-7",
+    "a9-8"
+   ]
+  },
+  {
+   "id": "a10",
+   "title": "Two Scoops",
+   "artist": "sorbet",
+   "year": "2026",
+   "art": "a10",
+   "tracks": [
+    "a10-1",
+    "a10-2",
+    "a10-3",
+    "a10-4",
+    "a10-5",
+    "a10-6",
+    "a10-7",
+    "a10-8"
+   ]
+  },
+  {
+   "id": "a11",
+   "title": "Winter Timetable",
+   "artist": "hana",
+   "year": "2024",
+   "art": "a11",
+   "tracks": [
+    "a11-1",
+    "a11-2",
+    "a11-3",
+    "a11-4",
+    "a11-5",
+    "a11-6"
+   ]
+  },
+  {
+   "id": "a12",
+   "title": "Night Market",
+   "artist": "neon",
+   "year": "2023",
+   "art": "a12",
+   "tracks": [
+    "a12-1",
+    "a12-2",
+    "a12-3",
+    "a12-4",
+    "a12-5",
+    "a12-6"
+   ]
+  }
+ ],
+ "tracks": [
+  {
+   "id": "a1-1",
+   "title": "Petal Weather",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 214,
+   "plays": 5358068
+  },
+  {
+   "id": "a1-2",
+   "title": "Platform Nine",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 197,
+   "plays": 4486975
+  },
+  {
+   "id": "a1-3",
+   "title": "Umbrella Season",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 157,
+   "plays": 2672259
+  },
+  {
+   "id": "a1-4",
+   "title": "Paper Lanterns",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 221,
+   "plays": 2721418
+  },
+  {
+   "id": "a1-5",
+   "title": "Soft Forecast",
+   "artists": [
+    "hana",
+    "sorbet"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 266,
+   "plays": 2030762
+  },
+  {
+   "id": "a1-6",
+   "title": "Last Stop, Kitahama",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 302,
+   "plays": 2633931
+  },
+  {
+   "id": "a1-7",
+   "title": "Window Seat",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 187,
+   "plays": 1181428
+  },
+  {
+   "id": "a1-8",
+   "title": "Slow Bloom",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 203,
+   "plays": 1929984
+  },
+  {
+   "id": "a1-9",
+   "title": "Letters in April",
+   "artists": [
+    "hana"
+   ],
+   "album": "a1",
+   "art": "a1",
+   "seconds": 222,
+   "plays": 1055513
+  },
+  {
+   "id": "a2-1",
+   "title": "Pier Lights",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 263,
+   "plays": 11154206
+  },
+  {
+   "id": "a2-2",
+   "title": "Saltwater Radio",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 260,
+   "plays": 4787304
+  },
+  {
+   "id": "a2-3",
+   "title": "Harbour Town",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 158,
+   "plays": 4885834
+  },
+  {
+   "id": "a2-4",
+   "title": "Undertow",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 288,
+   "plays": 1863821
+  },
+  {
+   "id": "a2-5",
+   "title": "Forty Fathoms",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 172,
+   "plays": 2806600
+  },
+  {
+   "id": "a2-6",
+   "title": "The Ferryman's Daughter",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 254,
+   "plays": 2049253
+  },
+  {
+   "id": "a2-7",
+   "title": "Low Tide",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 172,
+   "plays": 1529447
+  },
+  {
+   "id": "a2-8",
+   "title": "Signal Flags",
+   "artists": [
+    "glass"
+   ],
+   "album": "a2",
+   "art": "a2",
+   "seconds": 266,
+   "plays": 1737504
+  },
+  {
+   "id": "a3-1",
+   "title": "Moss and Timber",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 189,
+   "plays": 11536123
+  },
+  {
+   "id": "a3-2",
+   "title": "Kindling",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 235,
+   "plays": 5031692
+  },
+  {
+   "id": "a3-3",
+   "title": "Fox on the Road",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 293,
+   "plays": 2112138
+  },
+  {
+   "id": "a3-4",
+   "title": "Old Growth",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 267,
+   "plays": 2009319
+  },
+  {
+   "id": "a3-5",
+   "title": "Creek Song",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 253,
+   "plays": 1549187
+  },
+  {
+   "id": "a3-6",
+   "title": "Lantern Hill",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 248,
+   "plays": 2145496
+  },
+  {
+   "id": "a3-7",
+   "title": "Nightjar",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 205,
+   "plays": 1970139
+  },
+  {
+   "id": "a3-8",
+   "title": "First Frost",
+   "artists": [
+    "fern"
+   ],
+   "album": "a3",
+   "art": "a3",
+   "seconds": 276,
+   "plays": 1433019
+  },
+  {
+   "id": "a4-1",
+   "title": "Afterglow Arcade",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 241,
+   "plays": 10144795
+  },
+  {
+   "id": "a4-2",
+   "title": "Midnight Vending",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 285,
+   "plays": 4930011
+  },
+  {
+   "id": "a4-3",
+   "title": "Cassette Heart",
+   "artists": [
+    "neon",
+    "sorbet"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 247,
+   "plays": 3884516
+  },
+  {
+   "id": "a4-4",
+   "title": "Laser Garden",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 248,
+   "plays": 2081615
+  },
+  {
+   "id": "a4-5",
+   "title": "Hologram Summer",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 188,
+   "plays": 2214228
+  },
+  {
+   "id": "a4-6",
+   "title": "Pixel Rain",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 247,
+   "plays": 2441675
+  },
+  {
+   "id": "a4-7",
+   "title": "Last Train Neon",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 198,
+   "plays": 2412471
+  },
+  {
+   "id": "a4-8",
+   "title": "Credits Roll",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 185,
+   "plays": 1665955
+  },
+  {
+   "id": "a4-9",
+   "title": "Insert Coin",
+   "artists": [
+    "neon"
+   ],
+   "album": "a4",
+   "art": "a4",
+   "seconds": 277,
+   "plays": 1730805
+  },
+  {
+   "id": "a5-1",
+   "title": "Dry Season",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 218,
+   "plays": 9838015
+  },
+  {
+   "id": "a5-2",
+   "title": "Copper Sky",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 159,
+   "plays": 2780232
+  },
+  {
+   "id": "a5-3",
+   "title": "Long Way to Alma",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 149,
+   "plays": 4089587
+  },
+  {
+   "id": "a5-4",
+   "title": "Dust Devils",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 204,
+   "plays": 3362861
+  },
+  {
+   "id": "a5-5",
+   "title": "Rattlesnake Waltz",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 268,
+   "plays": 1886420
+  },
+  {
+   "id": "a5-6",
+   "title": "Ghost Motel",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 172,
+   "plays": 1010607
+  },
+  {
+   "id": "a5-7",
+   "title": "Red Clay",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 157,
+   "plays": 1843209
+  },
+  {
+   "id": "a5-8",
+   "title": "Sundown Service",
+   "artists": [
+    "rosso"
+   ],
+   "album": "a5",
+   "art": "a5",
+   "seconds": 271,
+   "plays": 1489761
+  },
+  {
+   "id": "a6-1",
+   "title": "Open Windows",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 186,
+   "plays": 4763756
+  },
+  {
+   "id": "a6-2",
+   "title": "Balcony",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 274,
+   "plays": 4213714
+  },
+  {
+   "id": "a6-3",
+   "title": "Blue Parasol",
+   "artists": [
+    "tide",
+    "hana"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 165,
+   "plays": 3446198
+  },
+  {
+   "id": "a6-4",
+   "title": "Sea Level",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 258,
+   "plays": 2690833
+  },
+  {
+   "id": "a6-5",
+   "title": "Warm Current",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 249,
+   "plays": 1298024
+  },
+  {
+   "id": "a6-6",
+   "title": "Night Swim",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 259,
+   "plays": 1873050
+  },
+  {
+   "id": "a6-7",
+   "title": "Terrace Dub",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 291,
+   "plays": 1697963
+  },
+  {
+   "id": "a6-8",
+   "title": "Salt on the Glass",
+   "artists": [
+    "tide"
+   ],
+   "album": "a6",
+   "art": "a6",
+   "seconds": 259,
+   "plays": 1868429
+  },
+  {
+   "id": "a7-1",
+   "title": "Room 12",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 302,
+   "plays": 12520324
+  },
+  {
+   "id": "a7-2",
+   "title": "Dust in the Light",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 310,
+   "plays": 3146406
+  },
+  {
+   "id": "a7-3",
+   "title": "Radiator",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 209,
+   "plays": 4147085
+  },
+  {
+   "id": "a7-4",
+   "title": "Half Past Three",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 273,
+   "plays": 2231886
+  },
+  {
+   "id": "a7-5",
+   "title": "Snow Against the Window",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 217,
+   "plays": 2887190
+  },
+  {
+   "id": "a7-6",
+   "title": "Letter Unsent",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 236,
+   "plays": 1599497
+  },
+  {
+   "id": "a7-7",
+   "title": "The Lift Is Out",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 293,
+   "plays": 1590746
+  },
+  {
+   "id": "a7-8",
+   "title": "Goodnight, Corridor",
+   "artists": [
+    "quiet"
+   ],
+   "album": "a7",
+   "art": "a7",
+   "seconds": 295,
+   "plays": 1385305
+  },
+  {
+   "id": "a8-1",
+   "title": "Golden Hour Revue",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 188,
+   "plays": 7299328
+  },
+  {
+   "id": "a8-2",
+   "title": "Honey on the Radio",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 277,
+   "plays": 3476402
+  },
+  {
+   "id": "a8-3",
+   "title": "Second Helping",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 198,
+   "plays": 1875098
+  },
+  {
+   "id": "a8-4",
+   "title": "Brass Tacks",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 286,
+   "plays": 1848683
+  },
+  {
+   "id": "a8-5",
+   "title": "Velvet Rope",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 150,
+   "plays": 2048589
+  },
+  {
+   "id": "a8-6",
+   "title": "Sunday Best",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 149,
+   "plays": 1889047
+  },
+  {
+   "id": "a8-7",
+   "title": "Don't Wait Up",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 195,
+   "plays": 1312454
+  },
+  {
+   "id": "a8-8",
+   "title": "Encore, Please",
+   "artists": [
+    "amber"
+   ],
+   "album": "a8",
+   "art": "a8",
+   "seconds": 225,
+   "plays": 1384821
+  },
+  {
+   "id": "a9-1",
+   "title": "Apogee",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 180,
+   "plays": 10958648
+  },
+  {
+   "id": "a9-2",
+   "title": "Solar Wind",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 239,
+   "plays": 3574813
+  },
+  {
+   "id": "a9-3",
+   "title": "Station Keeping",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 243,
+   "plays": 2882988
+  },
+  {
+   "id": "a9-4",
+   "title": "Dark Side Picnic",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 272,
+   "plays": 3537489
+  },
+  {
+   "id": "a9-5",
+   "title": "Re-entry",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 261,
+   "plays": 2807883
+  },
+  {
+   "id": "a9-6",
+   "title": "Telemetry",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 192,
+   "plays": 1853435
+  },
+  {
+   "id": "a9-7",
+   "title": "Quiet Sun",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 264,
+   "plays": 1096479
+  },
+  {
+   "id": "a9-8",
+   "title": "Splashdown",
+   "artists": [
+    "orbit"
+   ],
+   "album": "a9",
+   "art": "a9",
+   "seconds": 282,
+   "plays": 1484661
+  },
+  {
+   "id": "a10-1",
+   "title": "Two Scoops",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 150,
+   "plays": 5902341
+  },
+  {
+   "id": "a10-2",
+   "title": "Freezer Burn",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 213,
+   "plays": 4250143
+  },
+  {
+   "id": "a10-3",
+   "title": "Lemon Days",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 252,
+   "plays": 4003688
+  },
+  {
+   "id": "a10-4",
+   "title": "Sticky Fingers",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 245,
+   "plays": 1825570
+  },
+  {
+   "id": "a10-5",
+   "title": "Corner Shop",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 289,
+   "plays": 1854951
+  },
+  {
+   "id": "a10-6",
+   "title": "Brain Freeze",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 229,
+   "plays": 2083038
+  },
+  {
+   "id": "a10-7",
+   "title": "Waffle Cone",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 262,
+   "plays": 1914538
+  },
+  {
+   "id": "a10-8",
+   "title": "Melt",
+   "artists": [
+    "sorbet"
+   ],
+   "album": "a10",
+   "art": "a10",
+   "seconds": 149,
+   "plays": 994745
+  },
+  {
+   "id": "a11-1",
+   "title": "Winter Timetable",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 251,
+   "plays": 9669151
+  },
+  {
+   "id": "a11-2",
+   "title": "Kotatsu",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 273,
+   "plays": 6360494
+  },
+  {
+   "id": "a11-3",
+   "title": "Breath on Glass",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 232,
+   "plays": 4653780
+  },
+  {
+   "id": "a11-4",
+   "title": "Seven Below",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 152,
+   "plays": 3540819
+  },
+  {
+   "id": "a11-5",
+   "title": "Snow Line",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 177,
+   "plays": 1361774
+  },
+  {
+   "id": "a11-6",
+   "title": "Thaw",
+   "artists": [
+    "hana"
+   ],
+   "album": "a11",
+   "art": "a11",
+   "seconds": 274,
+   "plays": 1854664
+  },
+  {
+   "id": "a12-1",
+   "title": "Night Market",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 274,
+   "plays": 5999466
+  },
+  {
+   "id": "a12-2",
+   "title": "Steam and Signs",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 185,
+   "plays": 4561816
+  },
+  {
+   "id": "a12-3",
+   "title": "Lucky Cat",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 160,
+   "plays": 2010508
+  },
+  {
+   "id": "a12-4",
+   "title": "Rooftop Antenna",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 299,
+   "plays": 1913478
+  },
+  {
+   "id": "a12-5",
+   "title": "Plastic Moon",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 284,
+   "plays": 2673064
+  },
+  {
+   "id": "a12-6",
+   "title": "Closing Time",
+   "artists": [
+    "neon"
+   ],
+   "album": "a12",
+   "art": "a12",
+   "seconds": 273,
+   "plays": 2353935
+  }
+ ],
+ "playlists": [
+  {
+   "id": "p1",
+   "title": "Liked Music",
+   "author": "Auto playlist",
+   "art": "p1",
+   "description": "Music you like in any YouTube app will be shown here.",
+   "owned": false,
+   "kind": "playlist",
+   "tracks": [
+    "a8-2",
+    "a4-6",
+    "a2-2",
+    "a7-1",
+    "a1-5",
+    "a5-3",
+    "a2-8",
+    "a2-1",
+    "a10-3",
+    "a6-6",
+    "a10-5",
+    "a6-3",
+    "a12-4",
+    "a10-1",
+    "a3-8",
+    "a12-1",
+    "a7-3",
+    "a9-4",
+    "a3-4",
+    "a12-6",
+    "a7-4",
+    "a1-6",
+    "a5-6",
+    "a12-5",
+    "a6-5",
+    "a3-7",
+    "a6-1",
+    "a12-2",
+    "a7-2",
+    "a5-4",
+    "a10-8",
+    "a4-1",
+    "a8-1",
+    "a6-4",
+    "a3-3",
+    "a11-1",
+    "a5-5",
+    "a8-8",
+    "a12-3",
+    "a3-5",
+    "a1-8",
+    "a10-6",
+    "a9-6",
+    "a2-3",
+    "a1-7",
+    "a5-8",
+    "a10-2",
+    "a11-4",
+    "a9-2",
+    "a3-2",
+    "a9-8",
+    "a11-5",
+    "a8-7",
+    "a6-2",
+    "a7-7",
+    "a3-6",
+    "a8-4",
+    "a5-2",
+    "a4-7",
+    "a4-4",
+    "a9-1",
+    "a2-6",
+    "a4-9",
+    "a9-3"
+   ]
+  },
+  {
+   "id": "p2",
+   "title": "Morning platform",
+   "author": "Mio",
+   "art": "p2",
+   "description": "For the 7:42, standing.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a1-4",
+    "a10-6",
+    "a10-1",
+    "a3-7",
+    "a1-1",
+    "a11-1",
+    "a1-5",
+    "a1-8",
+    "a3-6",
+    "a3-8",
+    "a10-4",
+    "a10-8",
+    "a3-4",
+    "a10-2",
+    "a3-2",
+    "a3-5",
+    "a10-7",
+    "a11-4"
+   ]
+  },
+  {
+   "id": "p3",
+   "title": "Rain on the skylight",
+   "author": "Mio",
+   "art": "p3",
+   "description": "Grey days, warm drinks.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a3-7",
+    "a9-1",
+    "a9-6",
+    "a7-7",
+    "a3-2",
+    "a3-6",
+    "a9-4",
+    "a7-3",
+    "a7-2",
+    "a7-6",
+    "a9-8",
+    "a7-5",
+    "a3-4",
+    "a7-1",
+    "a9-5",
+    "a9-7",
+    "a3-1",
+    "a3-3",
+    "a7-8",
+    "a7-4",
+    "a3-5",
+    "a9-2",
+    "a9-3",
+    "a3-8"
+   ]
+  },
+  {
+   "id": "p4",
+   "title": "Last train neon",
+   "author": "Mio",
+   "art": "p4",
+   "description": "Everything after 23:00.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a4-9",
+    "a4-6",
+    "a9-2",
+    "a6-8",
+    "a12-1",
+    "a6-5",
+    "a4-7",
+    "a6-2",
+    "a9-5",
+    "a12-4",
+    "a6-6",
+    "a9-3",
+    "a9-6",
+    "a9-4",
+    "a9-8",
+    "a6-3",
+    "a12-6",
+    "a4-2",
+    "a12-5",
+    "a9-1",
+    "a12-2",
+    "a4-1"
+   ]
+  },
+  {
+   "id": "p5",
+   "title": "Kitchen disco",
+   "author": "Mio",
+   "art": "p5",
+   "description": "Dishes get done. Eventually.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a8-7",
+    "a8-8",
+    "a4-5",
+    "a8-3",
+    "a12-6",
+    "a8-4",
+    "a12-2",
+    "a10-7",
+    "a8-5",
+    "a6-1",
+    "a6-6",
+    "a12-3",
+    "a12-5",
+    "a10-4",
+    "a4-3",
+    "a10-1",
+    "a4-6",
+    "a4-9",
+    "a6-5",
+    "a4-7"
+   ]
+  },
+  {
+   "id": "p6",
+   "title": "Long drive, no map",
+   "author": "Mio",
+   "art": "p6",
+   "description": "Windows down, volume up.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a8-5",
+    "a5-6",
+    "a5-2",
+    "a8-7",
+    "a5-7",
+    "a8-1",
+    "a5-3",
+    "a8-4",
+    "a2-7",
+    "a2-4",
+    "a2-8",
+    "a8-2",
+    "a8-8",
+    "a5-5",
+    "a2-6",
+    "a5-4",
+    "a8-6",
+    "a2-5",
+    "a2-1",
+    "a2-2",
+    "a5-1",
+    "a5-8",
+    "a2-3",
+    "a8-3"
+   ]
+  },
+  {
+   "id": "p7",
+   "title": "Deep work",
+   "author": "Mio",
+   "art": "p7",
+   "description": "No words, mostly.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a6-6",
+    "a9-3",
+    "a9-7",
+    "a7-8",
+    "a6-8",
+    "a7-7",
+    "a9-8",
+    "a9-6",
+    "a6-7",
+    "a9-4",
+    "a7-6",
+    "a9-1",
+    "a7-1",
+    "a6-1",
+    "a7-2",
+    "a7-4",
+    "a6-4",
+    "a9-2",
+    "a6-3",
+    "a6-2",
+    "a9-5",
+    "a7-5",
+    "a6-5",
+    "a7-3"
+   ]
+  },
+  {
+   "id": "p8",
+   "title": "Petals",
+   "author": "Mio",
+   "art": "p8",
+   "description": "Spring, whatever the month.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a1-6",
+    "a11-1",
+    "a11-5",
+    "a3-2",
+    "a10-7",
+    "a10-1",
+    "a1-9",
+    "a10-2",
+    "a10-8",
+    "a3-5",
+    "a1-4",
+    "a3-1",
+    "a10-4",
+    "a10-3",
+    "a10-5",
+    "a3-7"
+   ]
+  },
+  {
+   "id": "p9",
+   "title": "Songs to finish a book to",
+   "author": "Jun",
+   "art": "p9",
+   "description": "Nothing louder than a page turning.",
+   "owned": false,
+   "kind": "playlist",
+   "tracks": [
+    "a3-4",
+    "a3-2",
+    "a3-7",
+    "a7-1",
+    "a7-3",
+    "a7-8",
+    "a7-5",
+    "a3-8",
+    "a7-6",
+    "a3-1",
+    "a7-4",
+    "a3-3",
+    "a3-5",
+    "a3-6",
+    "a7-2"
+   ]
+  },
+  {
+   "id": "p10",
+   "title": "Harbour nights",
+   "author": "Glass Harbour",
+   "art": "p10",
+   "description": "Picked by the band.",
+   "owned": false,
+   "kind": "playlist",
+   "tracks": [
+    "a6-1",
+    "a2-4",
+    "a5-2",
+    "a6-2",
+    "a5-4",
+    "a6-7",
+    "a5-5",
+    "a2-6",
+    "a2-8",
+    "a5-1",
+    "a6-4",
+    "a2-3",
+    "a5-3",
+    "a2-5"
+   ]
+  },
+  {
+   "id": "p11",
+   "title": "Sunday best",
+   "author": "Mio",
+   "art": "p11",
+   "description": "Slow coffee.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a8-3",
+    "a3-1",
+    "a3-5",
+    "a3-4",
+    "a8-6",
+    "a3-3",
+    "a11-4",
+    "a1-8",
+    "a8-5",
+    "a1-1",
+    "a3-2",
+    "a1-9",
+    "a1-2",
+    "a1-3",
+    "a1-5",
+    "a11-2",
+    "a1-4"
+   ]
+  },
+  {
+   "id": "p12",
+   "title": "Gym, allegedly",
+   "author": "Mio",
+   "art": "p12",
+   "description": "It counts if you own the shoes.",
+   "owned": true,
+   "kind": "playlist",
+   "tracks": [
+    "a8-2",
+    "a4-7",
+    "a5-1",
+    "a8-3",
+    "a8-7",
+    "a12-2",
+    "a8-4",
+    "a4-2",
+    "a5-2",
+    "a12-3",
+    "a4-4",
+    "a5-5",
+    "a4-3",
+    "a4-6",
+    "a8-1",
+    "a8-8",
+    "a8-6",
+    "a4-8",
+    "a5-6",
+    "a12-5",
+    "a12-6"
+   ]
+  },
+  {
+   "id": "m1",
+   "title": "My Supermix",
+   "author": "Hana Mizuki, Neon Orchard, Low Orbit and more",
+   "art": "m1",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a11-5",
+    "a10-2",
+    "a6-4",
+    "a3-4",
+    "a8-2",
+    "a1-7",
+    "a4-4",
+    "a1-4",
+    "a9-4",
+    "a9-8",
+    "a3-6",
+    "a5-1",
+    "a4-2",
+    "a4-8",
+    "a3-3",
+    "a8-5",
+    "a10-6",
+    "a10-3",
+    "a12-2",
+    "a5-6",
+    "a4-9",
+    "a6-3",
+    "a2-8",
+    "a11-1",
+    "a11-3"
+   ]
+  },
+  {
+   "id": "m2",
+   "title": "My Mix 1",
+   "author": "Glass Harbour, Rosso Vale and more",
+   "art": "m2",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a4-4",
+    "a1-6",
+    "a11-3",
+    "a1-5",
+    "a12-5",
+    "a4-6",
+    "a9-1",
+    "a11-5",
+    "a11-6",
+    "a5-4",
+    "a1-9",
+    "a12-3",
+    "a1-1",
+    "a10-2",
+    "a2-4",
+    "a5-5",
+    "a6-5",
+    "a5-2",
+    "a9-2",
+    "a3-4",
+    "a6-2",
+    "a9-4",
+    "a10-7",
+    "a6-4",
+    "a2-5"
+   ]
+  },
+  {
+   "id": "m3",
+   "title": "My Mix 2",
+   "author": "The Quiet Hours, Fern & Hollow and more",
+   "art": "m3",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a11-2",
+    "a8-7",
+    "a11-3",
+    "a5-2",
+    "a1-1",
+    "a9-1",
+    "a2-7",
+    "a4-1",
+    "a7-2",
+    "a10-8",
+    "a5-5",
+    "a10-3",
+    "a3-3",
+    "a6-5",
+    "a9-7",
+    "a11-5",
+    "a4-8",
+    "a8-4",
+    "a2-6",
+    "a3-5",
+    "a3-1",
+    "a2-1",
+    "a12-2",
+    "a10-4",
+    "a9-8"
+   ]
+  },
+  {
+   "id": "m4",
+   "title": "My Mix 3",
+   "author": "Tidewater Club, Sorbet and more",
+   "art": "m4",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a12-3",
+    "a8-4",
+    "a10-4",
+    "a1-1",
+    "a4-9",
+    "a9-2",
+    "a11-6",
+    "a11-3",
+    "a12-6",
+    "a12-2",
+    "a4-5",
+    "a7-4",
+    "a6-2",
+    "a7-6",
+    "a10-8",
+    "a6-7",
+    "a10-3",
+    "a7-5",
+    "a7-3",
+    "a4-4",
+    "a3-6",
+    "a5-1",
+    "a4-2",
+    "a9-5",
+    "a8-7"
+   ]
+  },
+  {
+   "id": "m5",
+   "title": "Discover Mix",
+   "author": "New music, every Wednesday",
+   "art": "m5",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a8-6",
+    "a7-2",
+    "a11-6",
+    "a2-8",
+    "a7-7",
+    "a3-6",
+    "a1-7",
+    "a2-1",
+    "a3-5",
+    "a7-6",
+    "a7-3",
+    "a3-1",
+    "a5-5",
+    "a10-1",
+    "a12-5",
+    "a12-6",
+    "a7-1",
+    "a6-8",
+    "a6-6",
+    "a4-9",
+    "a3-3",
+    "a8-7",
+    "a1-8",
+    "a10-6",
+    "a1-1"
+   ]
+  },
+  {
+   "id": "m6",
+   "title": "Replay Mix",
+   "author": "The songs you keep coming back to",
+   "art": "m6",
+   "description": "",
+   "owned": false,
+   "kind": "mix",
+   "tracks": [
+    "a6-6",
+    "a9-6",
+    "a11-6",
+    "a5-3",
+    "a10-8",
+    "a5-7",
+    "a10-7",
+    "a7-4",
+    "a8-6",
+    "a8-8",
+    "a8-3",
+    "a4-8",
+    "a12-1",
+    "a11-1",
+    "a10-4",
+    "a10-2",
+    "a4-6",
+    "a3-6",
+    "a6-2",
+    "a10-1",
+    "a2-6",
+    "a3-7",
+    "a1-2",
+    "a9-3",
+    "a8-5"
+   ]
+  }
+ ],
+ "folders": [
+  {
+   "id": "f1",
+   "name": "Moods",
+   "playlists": [
+    "p3",
+    "p5",
+    "p8",
+    "p11"
+   ]
+  },
+  {
+   "id": "f2",
+   "name": "Getting things done",
+   "playlists": [
+    "p7",
+    "p12"
+   ]
+  }
+ ],
+ "pins": [
+  "playlist:p1",
+  "album:a1",
+  "artist:neon"
+ ],
+ "sidebar": [
+  "f1",
+  "p2",
+  "p4",
+  "p6",
+  "f2",
+  "p9",
+  "p10"
+ ],
+ "filters": [
+  "Relax",
+  "Energise",
+  "Feel good",
+  "Workout",
+  "Commute",
+  "Focus",
+  "Party",
+  "Romance",
+  "Sad",
+  "Sleep"
+ ],
+ "home": [
+  {
+   "title": "Listen again",
+   "layout": "cards",
+   "items": [
+    "album:a1",
+    "playlist:p4",
+    "album:a9",
+    "artist:neon",
+    "album:a6",
+    "playlist:p8",
+    "album:a8",
+    "album:a2",
+    "playlist:p3",
+    "album:a10",
+    "album:a5",
+    "album:a4"
+   ]
+  },
+  {
+   "title": "Quick picks",
+   "layout": "songs",
+   "rows": 4,
+   "subtitle": "Start radio from a song",
+   "items": [
+    "song:a6-7",
+    "song:a5-6",
+    "song:a10-6",
+    "song:a7-7",
+    "song:a8-6",
+    "song:a6-8",
+    "song:a5-1",
+    "song:a10-7",
+    "song:a7-4",
+    "song:a6-3",
+    "song:a8-4",
+    "song:a4-7",
+    "song:a1-1",
+    "song:a7-6",
+    "song:a9-1",
+    "song:a4-8",
+    "song:a3-3",
+    "song:a10-5",
+    "song:a10-1",
+    "song:a10-4"
+   ]
+  },
+  {
+   "title": "Mixed for you",
+   "layout": "cards",
+   "more": true,
+   "items": [
+    "playlist:m1",
+    "playlist:m2",
+    "playlist:m3",
+    "playlist:m4",
+    "playlist:m5",
+    "playlist:m6"
+   ]
+  },
+  {
+   "title": "Hana Mizuki",
+   "layout": "cards",
+   "more": true,
+   "subtitle": "Similar to",
+   "art": "artist-hana",
+   "round": true,
+   "items": [
+    "artist:sorbet",
+    "artist:fern",
+    "artist:quiet",
+    "artist:amber",
+    "album:a3",
+    "album:a10",
+    "album:a7",
+    "album:a11",
+    "playlist:p9"
+   ]
+  },
+  {
+   "title": "New releases",
+   "layout": "cards",
+   "more": true,
+   "items": [
+    "album:a4",
+    "album:a1",
+    "album:a10",
+    "album:a9",
+    "album:a2",
+    "album:a6",
+    "album:a8",
+    "album:a3",
+    "album:a12"
+   ]
+  },
+  {
+   "title": "Forgotten favourites",
+   "layout": "songs",
+   "rows": 4,
+   "items": [
+    "song:a8-7",
+    "song:a6-3",
+    "song:a3-1",
+    "song:a2-3",
+    "song:a6-7",
+    "song:a10-5",
+    "song:a10-6",
+    "song:a7-6",
+    "song:a7-5",
+    "song:a3-4",
+    "song:a1-7",
+    "song:a6-2",
+    "song:a9-8",
+    "song:a3-7",
+    "song:a9-7",
+    "song:a1-9"
+   ]
+  },
+  {
+   "title": "From the community",
+   "layout": "cards",
+   "items": [
+    "playlist:p10",
+    "playlist:p9",
+    "playlist:p5",
+    "playlist:p6",
+    "playlist:p11",
+    "playlist:p12",
+    "playlist:p7",
+    "playlist:p2"
+   ]
+  }
+ ],
+ "explore": [
+  {
+   "title": "New albums & singles",
+   "layout": "cards",
+   "more": true,
+   "items": [
+    "album:a4",
+    "album:a1",
+    "album:a10",
+    "album:a9",
+    "album:a6",
+    "album:a2",
+    "album:a8",
+    "album:a3",
+    "album:a11",
+    "album:a12",
+    "album:a5",
+    "album:a7"
+   ]
+  },
+  {
+   "title": "Moods & genres",
+   "layout": "buttons",
+   "more": true,
+   "buttons": [
+    "Chill",
+    "Commute",
+    "Energise",
+    "Feel good",
+    "Focus",
+    "Party",
+    "Romance",
+    "Sleep",
+    "Workout",
+    "Indie & alternative",
+    "J-Pop",
+    "Jazz"
+   ],
+   "items": []
+  },
+  {
+   "title": "Trending",
+   "layout": "songs",
+   "rows": 4,
+   "items": [
+    "song:a8-8",
+    "song:a9-7",
+    "song:a6-7",
+    "song:a4-4",
+    "song:a7-2",
+    "song:a10-3",
+    "song:a4-6",
+    "song:a12-5",
+    "song:a2-8",
+    "song:a4-3",
+    "song:a4-2",
+    "song:a5-1",
+    "song:a6-3",
+    "song:a12-3",
+    "song:a6-2",
+    "song:a8-3",
+    "song:a7-4",
+    "song:a7-1",
+    "song:a2-6",
+    "song:a2-4"
+   ]
+  },
+  {
+   "title": "New music videos",
+   "layout": "cards",
+   "items": [
+    "song:a10-7",
+    "song:a4-6",
+    "song:a5-7",
+    "song:a4-7",
+    "song:a1-7",
+    "song:a2-2",
+    "song:a12-1",
+    "song:a10-3",
+    "song:a3-6",
+    "song:a4-9"
+   ]
+  }
+ ],
+ "queue": {
+  "source": "album:a1",
+  "tracks": [
+   "a1-1",
+   "a1-2",
+   "a1-3",
+   "a1-4",
+   "a1-5",
+   "a1-6",
+   "a1-7",
+   "a1-8",
+   "a1-9",
+   "a8-5",
+   "a12-5",
+   "a12-6",
+   "a9-1",
+   "a6-4",
+   "a3-8",
+   "a8-7",
+   "a4-4",
+   "a5-8",
+   "a9-7",
+   "a5-1",
+   "a3-2",
+   "a8-8",
+   "a10-2"
+  ]
+ },
+ "lyrics": {
+  "a1-1": [
+   {
+    "t": 6,
+    "text": "The forecast said petals by noon"
+   },
+   {
+    "t": 11.5,
+    "text": "I packed an umbrella for you"
+   },
+   {
+    "t": 17,
+    "text": "Platform empty, kettle on"
+   },
+   {
+    "t": 22.5,
+    "text": "The seven forty-two is gone"
+   },
+   {
+    "t": 28.5,
+    "text": ""
+   },
+   {
+    "t": 33,
+    "text": "And it's petal weather"
+   },
+   {
+    "t": 37,
+    "text": "Falling slow on the rails"
+   },
+   {
+    "t": 41.5,
+    "text": "We said we'd go together"
+   },
+   {
+    "t": 46,
+    "text": "When the wind turns pale"
+   },
+   {
+    "t": 51,
+    "text": "Petal weather"
+   },
+   {
+    "t": 54.5,
+    "text": "Stay a little while"
+   },
+   {
+    "t": 60,
+    "text": ""
+   },
+   {
+    "t": 66,
+    "text": "You wrote your name on fogged-up glass"
+   },
+   {
+    "t": 71.5,
+    "text": "It faded as the stations passed"
+   },
+   {
+    "t": 77,
+    "text": "I kept the ticket, kept the seat"
+   },
+   {
+    "t": 82.5,
+    "text": "Pink confetti at my feet"
+   },
+   {
+    "t": 89,
+    "text": "And it's petal weather"
+   },
+   {
+    "t": 93,
+    "text": "Falling slow on the rails"
+   },
+   {
+    "t": 97.5,
+    "text": "We said we'd go together"
+   },
+   {
+    "t": 102,
+    "text": "When the wind turns pale"
+   },
+   {
+    "t": 108,
+    "text": "Petal weather"
+   },
+   {
+    "t": 112,
+    "text": "Stay a little while"
+   },
+   {
+    "t": 118,
+    "text": ""
+   },
+   {
+    "t": 126,
+    "text": "Let it snow in April"
+   },
+   {
+    "t": 131,
+    "text": "Let the timetable lie"
+   },
+   {
+    "t": 136.5,
+    "text": "Every train is early"
+   },
+   {
+    "t": 142,
+    "text": "When you're saying goodbye"
+   },
+   {
+    "t": 149,
+    "text": ""
+   },
+   {
+    "t": 156,
+    "text": "And it's petal weather"
+   },
+   {
+    "t": 160,
+    "text": "Falling slow on the rails"
+   },
+   {
+    "t": 164.5,
+    "text": "We'll get there together"
+   },
+   {
+    "t": 169,
+    "text": "Or we'll learn to fail"
+   },
+   {
+    "t": 175,
+    "text": "Petal weather"
+   },
+   {
+    "t": 179,
+    "text": "Stay a little while"
+   },
+   {
+    "t": 186,
+    "text": "Stay a little while"
+   },
+   {
+    "t": 195,
+    "text": ""
+   }
+  ]
+ },
+ "credits": [
+  [
+   "Performed by",
+   [
+    "Hana Mizuki"
+   ]
+  ],
+  [
+   "Written by",
+   [
+    "Hana Mizuki",
+    "Tomo Arai"
+   ]
+  ],
+  [
+   "Produced by",
+   [
+    "Tomo Arai",
+    "Wren Castellan"
+   ]
+  ],
+  [
+   "Mixed by",
+   [
+    "Ida Lindqvist"
+   ]
+  ],
+  [
+   "Mastered by",
+   [
+    "Paper Crane Audio"
+   ]
+  ]
+ ]
+}
