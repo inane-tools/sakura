@@ -6,4 +6,5 @@ pub mod model;
 pub mod parse;
 pub mod player_js;
 pub mod resample;
+pub mod store;
 pub mod streams;

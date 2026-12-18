@@ -10,7 +10,7 @@ use gpui::*;
 
 /// A shelf made up on the spot, for pages the mock data has no sections for.
 fn section(title: &str, layout: &str, items: Vec<String>) -> Section {
-    Section { title: title.into(), layout: layout.into(), rows: 4, more: false, subtitle: String::new(), art: String::new(), round: false, buttons: vec![], items }
+    Section { title: title.into(), layout: layout.into(), rows: 4, items, ..Default::default() }
 }
 fn count(n: usize) -> String {
     format!("{n} {}", if n == 1 { "playlist" } else { "playlists" })
@@ -57,34 +57,49 @@ impl Sakura {
             .when(max > 1., |d| d.child(arrow("filters-left", "caret-left", x < 1., -1.)))
             .child(div().id("filters").flex().flex_1().min_w_0().overflow_hidden().track_scroll(&handle).child(strip))
             .when(max > 1., |d| d.child(arrow("filters-right", "caret-right", x > max - 1., 1.)))
-            .child(nav_button("refresh", 32., ph("arrow-clockwise", 20.)).tooltip(tip("Refresh recommendations")).on_click(act(cx, |s, _, _| s.visit += 1)))
+            .child(nav_button("refresh", 32., ph("arrow-clockwise", 20.)).tooltip(tip("Refresh recommendations")).on_click(act(cx, |s, _, _| s.reload_page())))
     }
 
     pub(super) fn home_page(&self, cx: &Cx) -> Div {
+        let live = self.live.is_some();
+        let waiting = self.waiting(self.lib.home.is_empty(), || Self::shelf_skeleton(true, false), cx);
         let shift = self.home_filter.map_or(0, |f| f + 1);
         let shelves = self.lib.home.iter().enumerate().map(|(i, s)| {
             let mut s = s.clone();
-            if !s.items.is_empty() {
+            if !live && !s.items.is_empty() {
                 // Another filter is the same feed in another order.
                 let by = shift * 3 % s.items.len();
                 s.items.rotate_left(by);
             }
             let hero = i == 0;
-            div().mb(u(32.)).child(self.shelf_heading(&s, hero, cx)).child(self.shelf("home", &s, hero, cx))
+            self.shelf_block("home", &s, i, hero, 32., cx)
         });
-        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(self.filters(cx)).children(shelves)
+        let shelves: Vec<_> = if waiting.is_some() { vec![] } else { shelves.collect() };
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(self.filters(cx)).children(waiting).children(shelves)
     }
 
     pub(super) fn explore_page(&self, cx: &Cx) -> Div {
-        let shelves = self.lib.explore.iter().map(|s| div().mb(u(36.)).child(self.shelf_heading(s, false, cx)).child(self.shelf("explore", s, false, cx)));
-        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title("Explore").my(u(24.))).children(shelves)
+        let shelves = self.lib.explore.iter().enumerate().map(|(i, s)| self.shelf_block("explore", s, i, false, 36., cx));
+        let waiting = self.waiting(self.lib.explore.is_empty(), || Self::shelf_skeleton(false, false), cx);
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title("Explore").my(u(24.))).children(waiting).children(shelves)
     }
 
     /// Everything behind a shelf's title, or a mood.
     pub(super) fn browse_page(&self, title: &str, cx: &Cx) -> Div {
+        if title.starts_with('@') {
+            let sections = self.lib.pages.get(title).map_or(&[][..], Vec::as_slice);
+            let waiting = self.waiting(sections.is_empty(), || Self::shelf_skeleton(false, true), cx);
+            let body = match sections {
+                // A single list is the page itself.
+                [only] => self.whole_section(only, cx),
+                many => col().children(many.iter().enumerate().map(|(i, s)| self.shelf_block("browse", s, i, false, 36., cx))),
+            };
+            let name = self.browse_title(title).to_owned();
+            return col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title(name).my(u(24.))).children(waiting).child(body);
+        }
         let found = self.lib.home.iter().chain(&self.lib.explore).find(|s| s.title == title);
         let body = match found {
-            Some(s) if s.layout == "buttons" => div().flex().flex_wrap().gap(u(12.)).children(s.buttons.iter().map(|b| self.mood_button(b, cx))),
+            Some(s) if s.layout == "buttons" => div().flex().flex_wrap().gap(u(12.)).children(s.buttons.iter().map(|b| self.mood_button(b, "", cx))),
             Some(s) if s.layout == "songs" => {
                 let items: Vec<Item> = s.items.iter().filter_map(|k| self.lib.item(k)).collect();
                 col().mx(u(-8.)).gap(u(2.)).children(items.iter().map(|i| self.song_row("browse", i, cx)))
@@ -99,6 +114,27 @@ impl Sakura {
             }
         };
         col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title(title.to_owned()).my(u(24.))).child(body)
+    }
+
+    /// All of a section at once, for the page behind its title.
+    fn whole_section(&self, s: &Section, cx: &Cx) -> Div {
+        let items: Vec<Item> = s.items.iter().filter_map(|k| self.lib.item(k)).collect();
+        match s.layout.as_str() {
+            "buttons" => {
+                div().flex().flex_wrap().gap(u(12.)).children(s.buttons.iter().enumerate().map(|(i, b)| self.mood_button(b, s.targets.get(i).map_or("", String::as_str), cx)))
+            }
+            "songs" => {
+                let ids: Vec<String> = s.items.iter().filter_map(|k| k.strip_prefix("song:")).map(str::to_owned).collect();
+                self.track_list("browse", &ids, "", false, None, cx)
+            }
+            _ => self.card_grid("browse", &items, self.page_w(1600.), cx),
+        }
+    }
+    /// A shelf with its heading, built only near the screen.
+    fn shelf_block(&self, scope: &str, s: &Section, i: usize, hero: bool, gap: f32, cx: &Cx) -> Div {
+        let guess = if s.layout == "songs" { 300. } else { 280. };
+        let content = || div().child(self.shelf_heading(s, hero, cx)).child(self.shelf(scope, s, hero, cx)).into_any_element();
+        self.lazy(&format!("{scope}:{}", s.title), i < 4, guess, content).mb(u(gap))
     }
 
     pub(super) fn profile_page(&self, cx: &Cx) -> Div {
@@ -135,11 +171,16 @@ impl Sakura {
         let text = self.collection_heading("Profile", &me.name, std::slice::from_ref(&me.handle), None, "", Some(buttons));
         let keys = |kind: &str, ids: Vec<&String>| ids.into_iter().map(|i| format!("{kind}:{i}")).collect::<Vec<_>>();
         let songs: Vec<String> = self.lib.tracks.iter().step_by(6).take(16).map(|t| format!("song:{}", t.id)).collect();
-        let shelves = [
-            section("Songs on repeat", "songs", songs),
-            section("Artists on repeat", "cards", keys("artist", self.lib.artists.iter().map(|a| &a.id).collect())),
-            section("Playlists", "cards", keys("playlist", self.lib.playlists.iter().filter(|p| p.owned).map(|p| &p.id).collect())),
-        ];
+        let made_up = || {
+            [
+                section("Songs on repeat", "songs", songs),
+                section("Artists on repeat", "cards", keys("artist", self.lib.artists.iter().map(|a| &a.id).collect())),
+                section("Playlists", "cards", keys("playlist", self.lib.playlists.iter().filter(|p| p.owned).map(|p| &p.id).collect())),
+            ]
+            .to_vec()
+        };
+        let shelves = if self.live.is_some() { self.lib.pages.get("profile").cloned().unwrap_or_default() } else { made_up() };
+        let waiting = self.waiting(shelves.is_empty(), || Self::shelf_skeleton(false, false), cx);
         col()
             .mx_auto()
             .w_full()
@@ -147,12 +188,15 @@ impl Sakura {
             .pt(u(24.))
             .pb(u(24.))
             .child(self.entity_header(&me.art, None, true, String::new(), text, aside, cx))
-            .children(shelves.iter().map(|s| div().mb(u(36.)).child(self.shelf_heading(s, false, cx)).child(self.shelf("profile", s, false, cx))))
+            .children(waiting)
+            .children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block("profile", s, i, false, 36., cx)))
     }
 
     pub(super) fn playlist_page(&self, id: &str, cx: &Cx) -> Div {
         let th = t();
-        let Some(p) = self.lib.playlist(id) else { return Self::missing("This playlist was deleted.") };
+        let Some(p) = self.lib.playlist(id) else {
+            return self.waiting(true, || Self::list_skeleton(9).pt(u(48.)), cx).unwrap_or_else(|| Self::missing("This playlist was deleted."));
+        };
         let key = format!("playlist:{id}");
         let mut buttons = self.collection_buttons(&key, cx);
         if p.owned {
@@ -173,8 +217,17 @@ impl Sakura {
             );
         }
         let creator = self.creator_chip(p.author.clone(), p.owned.then(|| self.lib.account.art.clone()), if p.owned { Page::Profile } else { Page::Playlist(id.to_owned()) }, cx);
-        let text = self.collection_heading("Playlist", &p.title, &self.totals(&p.tracks), Some(creator), &p.description, Some(buttons));
-        let list = if p.tracks.is_empty() {
+        let text = self.collection_heading(
+            "Playlist",
+            &p.title,
+            &if p.tracks.is_empty() && self.live.is_some() { vec![] } else { self.totals(&p.tracks) },
+            Some(creator),
+            &p.description,
+            Some(buttons),
+        );
+        let list = if let Some(waiting) = self.waiting(p.tracks.is_empty(), || col().child(Self::list_header(false)).child(Self::list_skeleton(9)), cx) {
+            waiting
+        } else if p.tracks.is_empty() {
             div().text_size(u(12.)).text_color(th.z(500)).child("Nothing playable in this playlist.")
         } else {
             let first = self.lib.track(&p.tracks[0]).map(|t| self.lib.artists_of(t)).unwrap_or_default();
@@ -187,12 +240,17 @@ impl Sakura {
     }
 
     pub(super) fn album_page(&self, id: &str, cx: &Cx) -> Div {
-        let Some(a) = self.lib.album(id) else { return Self::missing("No album selected.") };
+        let Some(a) = self.lib.album(id) else {
+            return self.waiting(true, || Self::list_skeleton(8).pt(u(48.)), cx).unwrap_or_else(|| Self::missing("No album selected."));
+        };
+        let waiting = self.waiting(a.tracks.is_empty(), || Self::list_skeleton(8), cx);
         let key = format!("album:{id}");
-        let picture = self.lib.artist(&a.artist).map(|x| x.art.clone());
+        let picture = self.lib.artist(&a.artist).map(|x| x.art.clone()).filter(|p| !p.is_empty());
         let creator = self.creator_chip(self.lib.artist_name(&a.artist), picture, Page::Artist(a.artist.clone()), cx);
-        let mut meta = vec![a.year.clone()];
-        meta.extend(self.totals(&a.tracks));
+        let mut meta: Vec<String> = Some(a.year.clone()).filter(|y| !y.is_empty()).into_iter().collect();
+        if !a.tracks.is_empty() {
+            meta.extend(self.totals(&a.tracks));
+        }
         let text = self.collection_heading("Album", &a.title, &meta, Some(creator), "", Some(self.collection_buttons(&key, cx)));
         col()
             .mx_auto()
@@ -201,12 +259,28 @@ impl Sakura {
             .py(u(24.))
             .child(self.entity_header(&a.art, None, false, key.clone(), text, None, cx))
             .child(Self::list_header(true))
+            .children(waiting)
             .child(self.track_list("album", &a.tracks, &key, true, None, cx))
     }
 
     pub(super) fn artist_page(&self, id: &str, cx: &Cx) -> Div {
-        let Some(a) = self.lib.artist(id) else { return Self::missing("No artist selected.") };
+        let Some(a) = self.lib.artist(id) else {
+            return self.waiting(true, || Self::shelf_skeleton(false, false), cx).unwrap_or_else(|| Self::missing("No artist selected."));
+        };
         let text = self.collection_heading("Artist", &a.name, std::slice::from_ref(&a.subtitle), None, &a.description, None);
+        if self.live.is_some() {
+            let shelves = self.lib.pages.get(&format!("artist:{id}")).map_or(&[][..], Vec::as_slice);
+            let waiting = self.waiting(shelves.is_empty(), || Self::shelf_skeleton(false, false), cx);
+            let banner = Some(a.banner.as_str()).filter(|b| !b.is_empty());
+            return col()
+                .mx_auto()
+                .w_full()
+                .max_w(u(1280.))
+                .py(u(24.))
+                .child(self.entity_header(&a.art, banner, true, format!("artist:{id}"), text, None, cx))
+                .children(waiting)
+                .children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block(id, s, i, false, 32., cx)));
+        }
         let songs = self.lib.top_tracks(id).into_iter().take(16).map(|t| format!("song:{t}")).collect();
         let albums = self.lib.albums.iter().filter(|x| x.artist == id).map(|x| format!("album:{}", x.id)).collect();
         let featured = self.lib.playlists.iter().filter(|p| !p.owned).take(8).map(|p| format!("playlist:{}", p.id)).collect();

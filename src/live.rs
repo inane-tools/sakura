@@ -1,0 +1,1348 @@
+//! Joins the interface to the engine.
+//!
+//! The interface only ever reads and changes the app's state. After each action, and four times a
+//! second, [`Sakura::settle`] looks at that state and starts whatever it calls for: loading the
+//! open page, playing the chosen song, sending edits. Without an engine (tests, screenshots of the
+//! made-up library) it does nothing.
+use crate::app::*;
+use crate::covers;
+use crate::mock::{self, Library, LyricLine, Person, split};
+use crate::state::*;
+use engine::audio::{Phase, Player};
+use engine::client::{Account, Client, Filter, Result};
+use engine::model::{Card, Channel, Collection, Entry, Found, Layout, Link, Section, Target};
+use engine::store;
+use engine::streams::Streams;
+use futures_channel::{mpsc, oneshot};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const STATE: &str = "state.json";
+
+pub enum Load {
+    Busy,
+    Done,
+    Failed(String),
+}
+
+/// A change to send to YouTube Music. The interface already shows it.
+pub enum Edit {
+    Create { title: String, text: String, tracks: Vec<String> },
+    Details { id: String, title: String, text: String },
+    Delete(String),
+    Add { id: String, tracks: Vec<String> },
+    Remove { id: String, track: String, entry: String },
+    Save { id: String, on: bool },
+}
+
+#[derive(Default)]
+pub struct Results {
+    pub query: String,
+    pub filter: usize,
+    pub songs: Vec<String>,
+    pub artists: Vec<String>,
+    pub albums: Vec<String>,
+    pub playlists: Vec<String>,
+    pub error: String,
+}
+
+pub struct Live {
+    pub client: Arc<Client>,
+    streams: Arc<Streams>,
+    player: Player,
+    folder: PathBuf,
+    /// Counts sign-ins and channel switches: answers to questions from before one are dropped.
+    epoch: u64,
+    pub loads: HashMap<String, Load>,
+    home_next: Option<String>,
+    filters: Vec<Target>,
+    home_shown: Option<usize>,
+
+    /// The queue entry the player was given.
+    loaded: Option<(u64, u64)>,
+    prepared: Option<(u64, u64)>,
+    sent_playing: bool,
+    sent_volume: f32,
+    pub seek: Option<f32>,
+    failures: u32,
+    /// Something to play once its songs are known, and whether to shuffle it.
+    pending: Option<(String, bool)>,
+    /// A list whose further songs also go into the queue with this stamp.
+    growing: Option<(String, u64)>,
+    radio_wanted: Option<(u64, String)>,
+    radio_next: Option<(u64, String)>,
+
+    pub edits: Vec<Edit>,
+    search_seen: (String, usize),
+    search_asked: (String, usize),
+    pub results: Option<Results>,
+    pub sign_in: Option<crate::sign_in::Window>,
+    pub channels: Vec<Channel>,
+    dirty: Option<Instant>,
+}
+
+/// What is kept between runs.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    settings: Option<Settings>,
+    accepted: bool,
+    volume: f32,
+    muted: bool,
+    shuffle: bool,
+    repeat: Option<Repeat>,
+    queue: Vec<String>,
+    current: usize,
+    position: f32,
+    source: Option<(String, Page)>,
+    pins: Vec<String>,
+    sidebar: Vec<String>,
+    folders: Vec<mock::Folder>,
+    collapsed: HashSet<String>,
+    channels: Vec<Person>,
+    channel_ids: Vec<Channel>,
+    channel: usize,
+    tracks: Vec<mock::Track>,
+    artists: Vec<mock::Artist>,
+    albums: Vec<mock::Album>,
+    playlists: Vec<mock::Playlist>,
+}
+
+fn guest() -> Person {
+    Person { name: "Guest".into(), handle: String::new(), art: String::new() }
+}
+
+// ---- Engine models → the library ----
+
+impl Library {
+    /// An artist's id in the library. One YouTube gave no page gets its name behind a `~`.
+    fn know_artist(&mut self, link: &Link) -> String {
+        let id = link.id.clone().unwrap_or_else(|| format!("~{}", link.name));
+        if self.artist(&id).is_none() {
+            self.artists.put(mock::Artist { id: id.clone(), name: link.name.clone(), ..Default::default() });
+        }
+        id
+    }
+    pub fn put_track(&mut self, t: engine::model::Track) -> String {
+        let artists: Vec<String> = t.artists.iter().map(|a| self.know_artist(a)).collect();
+        let old = self.track(&t.id).cloned().unwrap_or_default();
+        let album = match t.album.and_then(|a| Some((a.id?, a.name))) {
+            Some((id, title)) => {
+                if self.album(&id).is_none() {
+                    let artist = artists.first().cloned().unwrap_or_default();
+                    self.albums.put(mock::Album { id: id.clone(), title, artist, art: t.art.clone(), ..Default::default() });
+                }
+                id
+            }
+            None => old.album,
+        };
+        // Answers differ in what they leave out, so keep what an earlier one knew.
+        let pick = |new: String, old: String| if new.is_empty() { old } else { new };
+        self.tracks.put(mock::Track {
+            id: t.id.clone(),
+            title: t.title,
+            artists: if artists.is_empty() { old.artists } else { artists },
+            album,
+            art: pick(t.art, old.art),
+            seconds: if t.seconds > 0. { t.seconds } else { old.seconds },
+            plays: if t.plays > 0 { t.plays } else { old.plays },
+            credits: pick(t.credits.unwrap_or_default(), old.credits),
+        });
+        t.id
+    }
+    /// Notes what a card shows, so its page has a heading before it has loaded.
+    pub fn put_card(&mut self, c: Card) -> String {
+        let artist = c.artist.as_ref().map(|a| self.know_artist(a)).unwrap_or_default();
+        let (kind, id) = split(&c.key);
+        let id = id.to_owned();
+        let line = |kind: &str| c.subtitle.strip_prefix(kind).and_then(|s| s.trim_start().strip_prefix('•')).map_or(c.subtitle.clone(), |s| s.trim().to_owned());
+        match kind {
+            "artist" => {
+                let mut a = self.artist(&id).cloned().unwrap_or_default();
+                (a.id, a.name) = (id, c.title.clone());
+                if a.art.is_empty() {
+                    a.art = c.art;
+                }
+                if a.subtitle.is_empty() {
+                    a.subtitle = c.subtitle.strip_prefix("Artist • ").unwrap_or(&c.subtitle).to_owned();
+                }
+                self.artists.put(a);
+            }
+            "album" => {
+                let mut a = self.album(&id).cloned().unwrap_or_default();
+                let year = c.subtitle.rsplit('•').next().map(str::trim).filter(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()));
+                (a.year, a.subtitle) = (year.unwrap_or(&a.year).to_owned(), c.subtitle.clone());
+                (a.id, a.title, a.art) = (id, c.title.clone(), c.art);
+                if a.artist.is_empty() {
+                    a.artist = artist;
+                }
+                self.albums.put(a);
+            }
+            _ => {
+                let mut p = self.playlist(&id).cloned().unwrap_or_default();
+                if p.author.is_empty() {
+                    p.author = c.artist.as_ref().map_or_else(|| line("Playlist"), |a| a.name.clone());
+                }
+                p.subtitle = line("Playlist");
+                (p.id, p.title) = (id, c.title.clone());
+                if !c.art.is_empty() {
+                    p.art = c.art;
+                }
+                self.playlists.put(p);
+            }
+        }
+        c.key
+    }
+    fn put_entry(&mut self, e: Entry) -> String {
+        match e {
+            Entry::Track(t) => format!("song:{}", self.put_track(t)),
+            Entry::Card(c) => self.put_card(c),
+        }
+    }
+    /// What opens a target: a page of its own kind, or one made of shelves.
+    fn put_target(&mut self, t: &Target, title: &str) -> String {
+        let key = format!("{}|{}", t.id, t.params);
+        self.titles.insert(format!("@{key}"), title.to_owned());
+        key
+    }
+    fn put_section(&mut self, s: Section) -> mock::Section {
+        mock::Section {
+            layout: match s.layout {
+                Layout::Songs => "songs",
+                Layout::Buttons => "buttons",
+                Layout::Cards => "cards",
+            }
+            .into(),
+            rows: s.rows,
+            more: s.more.is_some(),
+            target: s.more.map(|t| self.put_target(&t, &s.title)).unwrap_or_default(),
+            targets: s.buttons.iter().map(|(name, t)| self.put_target(t, name)).collect(),
+            buttons: s.buttons.into_iter().map(|b| b.0).collect(),
+            items: s.entries.into_iter().map(|e| self.put_entry(e)).collect(),
+            title: s.title,
+            subtitle: s.subtitle,
+            art: s.art,
+            round: s.round,
+        }
+    }
+    fn put_collection(&mut self, kind: &str, id: &str, c: Collection, first: bool) -> Vec<String> {
+        let h = c.header;
+        let entries: Vec<String> = c.tracks.iter().map(|t| t.entry.clone().unwrap_or_default()).collect();
+        let author = h.author.clone().unwrap_or_default();
+        let mut tracks = vec![];
+        for mut t in c.tracks {
+            if kind == "album" {
+                // Album rows leave out what the page around them says.
+                t.album = Some(Link { name: h.title.clone(), id: Some(id.to_owned()) });
+                if t.art.is_empty() {
+                    t.art.clone_from(&h.art);
+                }
+                if t.artists.is_empty() && !author.name.is_empty() {
+                    t.artists = vec![author.clone()];
+                }
+            }
+            tracks.push(self.put_track(t));
+        }
+        let pick = |new: &str, old: &mut String| {
+            if !new.is_empty() {
+                *old = new.to_owned();
+            }
+        };
+        if kind == "album" {
+            let artist = (!author.name.is_empty()).then(|| self.know_artist(&author));
+            if let Some(a) = artist.as_ref().and_then(|a| self.artists.get_mut(a))
+                && a.art.is_empty()
+            {
+                a.art = h.author_art;
+            }
+            let mut a = self.album(id).cloned().unwrap_or_default();
+            a.id = id.to_owned();
+            if first {
+                a.tracks.clear();
+                a.artist = artist.unwrap_or(a.artist);
+                pick(&h.title, &mut a.title);
+                pick(&h.art, &mut a.art);
+                pick(h.subtitle.split('•').map(str::trim).find(|y| y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit())).unwrap_or(""), &mut a.year);
+            }
+            a.tracks.extend(tracks.iter().cloned());
+            self.albums.put(a);
+        } else {
+            let mut p = self.playlist(id).cloned().unwrap_or_default();
+            p.id = id.to_owned();
+            if first {
+                (p.tracks, p.entries) = (vec![], vec![]);
+                pick(&h.title, &mut p.title);
+                pick(&author.name, &mut p.author);
+                pick(&h.art, &mut p.art);
+                p.description = h.description;
+                p.owned |= h.can_edit;
+            }
+            p.tracks.extend(tracks.iter().cloned());
+            p.entries.extend(entries);
+            self.playlists.put(p);
+        }
+        tracks
+    }
+}
+
+impl Sakura {
+    // ---- Starting up ----
+
+    /// Connects to YouTube Music and picks up where the last run stopped.
+    pub fn go_live(&mut self, cx: &mut Cx) {
+        let folder = store::folder(false);
+        let cache = store::folder(true);
+        let account = store::load_account(&folder).unwrap_or_default();
+        let signed_in = account.signed_in();
+        let client = Arc::new(Client::new(account));
+        let streams = Arc::new(Streams::new(client.clone(), Some(cache.clone())));
+        let (poke, mut pokes) = mpsc::unbounded();
+        let player = Player::new(client.clone(), streams.clone(), move || _ = poke.unbounded_send(()));
+        cx.spawn(async move |this, cx| {
+            while pokes.next().await.is_some() {
+                if this.update(cx, |this, cx| this.poll_player(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        let (done, mut pictures) = mpsc::unbounded();
+        covers::start(&client, &cache, &done);
+        cx.spawn(async move |this, cx| {
+            while let Some(p) = pictures.next().await {
+                covers::store(p);
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        self.lib = Library { account: guest(), channels: vec![guest()], ..Default::default() };
+        self.queue = Queue::new(vec![], 0, None);
+        self.collapsed.clear();
+        self.position = 0.;
+        let mut live = Live {
+            client,
+            streams,
+            player,
+            folder,
+            epoch: 0,
+            loads: HashMap::new(),
+            home_next: None,
+            filters: vec![],
+            home_shown: None,
+            loaded: None,
+            prepared: None,
+            sent_playing: false,
+            sent_volume: -1.,
+            seek: None,
+            failures: 0,
+            pending: None,
+            growing: None,
+            radio_wanted: None,
+            radio_next: None,
+            edits: vec![],
+            search_seen: Default::default(),
+            search_asked: Default::default(),
+            results: None,
+            sign_in: None,
+            channels: vec![],
+            dirty: None,
+        };
+        if let Some(s) = store::load::<Saved>(&live.folder.join(STATE)) {
+            live.channels.clone_from(&s.channel_ids);
+            self.restore(s);
+        }
+        self.live = Some(live);
+        self.gate = (!signed_in).then_some(if self.gate_accepted { Gate::SignIn } else { Gate::Disclaimer });
+        self.greeting = self.make_greeting();
+        self.queue_tab = Tab::Queue;
+        cx.on_app_quit(|this, _| {
+            this.save_state();
+            async {}
+        })
+        .detach();
+        if signed_in {
+            self.load_library(cx);
+            self.refresh_channels(cx);
+        }
+    }
+
+    fn restore(&mut self, s: Saved) {
+        let lib = &mut self.lib;
+        s.tracks.into_iter().for_each(|t| lib.tracks.put(t));
+        s.artists.into_iter().for_each(|t| lib.artists.put(t));
+        s.albums.into_iter().for_each(|t| lib.albums.put(t));
+        s.playlists.into_iter().for_each(|t| lib.playlists.put(t));
+        (lib.pins, lib.sidebar, lib.folders) = (s.pins, s.sidebar, s.folders);
+        if !s.channels.is_empty() {
+            lib.channels = s.channels;
+            self.channel = s.channel.min(lib.channels.len() - 1);
+            lib.account = lib.channels[self.channel].clone();
+        }
+        self.collapsed = s.collapsed;
+        self.settings = s.settings.unwrap_or_default();
+        self.gate_accepted = s.accepted;
+        (self.volume, self.muted, self.shuffle) = (s.volume.clamp(0., 1.), s.muted, s.shuffle);
+        self.repeat = s.repeat.unwrap_or(Repeat::Off);
+        let known: Vec<String> = s.queue.into_iter().filter(|t| self.lib.track(t).is_some()).collect();
+        self.queue = Queue::new(known, s.current, s.source);
+        self.position = s.position.clamp(0., self.duration());
+    }
+
+    pub fn save_state(&mut self) {
+        let Some(live) = &mut self.live else { return };
+        live.dirty = None;
+        let lib = &self.lib;
+        let queue: Vec<String> = self.queue.items.iter().map(|i| i.1.clone()).collect();
+        // Only what the queue, pins and sidebar mention is kept, not all that was ever seen.
+        let mut tracks: HashSet<&str> = queue.iter().map(String::as_str).collect();
+        let (mut artists, mut albums, mut playlists) = (HashSet::new(), HashSet::new(), HashSet::<&str>::new());
+        for pin in &lib.pins {
+            let (kind, id) = split(pin);
+            _ = match kind {
+                "song" => tracks.insert(id),
+                "album" => albums.insert(id),
+                "artist" => artists.insert(id),
+                _ => playlists.insert(id),
+            };
+        }
+        playlists.extend(lib.sidebar.iter().chain(lib.folders.iter().flat_map(|f| &f.playlists)).map(String::as_str));
+        let tracks: Vec<_> = tracks.into_iter().filter_map(|t| lib.track(t)).cloned().collect();
+        for t in &tracks {
+            albums.insert(&t.album);
+            artists.extend(t.artists.iter().map(String::as_str));
+        }
+        let albums: Vec<_> = albums.into_iter().filter_map(|a| lib.album(a)).map(|a| mock::Album { tracks: vec![], ..a.clone() }).collect();
+        artists.extend(albums.iter().map(|a| a.artist.as_str()));
+        let saved = Saved {
+            settings: Some(self.settings.clone()),
+            accepted: self.gate_accepted,
+            volume: self.volume,
+            muted: self.muted,
+            shuffle: self.shuffle,
+            repeat: Some(self.repeat),
+            queue,
+            current: self.queue.current,
+            position: self.position,
+            source: self.queue.source.clone(),
+            pins: lib.pins.clone(),
+            sidebar: lib.sidebar.clone(),
+            folders: lib.folders.clone(),
+            collapsed: self.collapsed.clone(),
+            channels: lib.channels.clone(),
+            channel_ids: live.channels.clone(),
+            channel: self.channel,
+            artists: artists.into_iter().filter_map(|a| lib.artist(a)).map(|a| mock::Artist { description: String::new(), ..a.clone() }).collect(),
+            playlists: playlists.into_iter().filter_map(|p| lib.playlist(p)).map(|p| mock::Playlist { tracks: vec![], entries: vec![], ..p.clone() }).collect(),
+            tracks,
+            albums,
+        };
+        let path = live.folder.join(STATE);
+        if let Err(e) = store::save(&path, &saved) {
+            eprintln!("could not save {}: {e}", path.display());
+        }
+    }
+
+    // ---- Asking ----
+
+    /// Runs `job` on a thread of its own, then `done` here with the answer.
+    fn ask<T: Send + 'static>(&self, cx: &mut Cx, job: impl FnOnce(&Client) -> Result<T> + Send + 'static, done: impl FnOnce(&mut Self, Result<T>, &mut Cx) + 'static) {
+        let Some(live) = &self.live else { return };
+        let (client, epoch) = (live.client.clone(), live.epoch);
+        let (send, answer) = oneshot::channel();
+        std::thread::spawn(move || _ = send.send(job(&client)));
+        cx.spawn(async move |this, cx| {
+            let Ok(answer) = answer.await else { return };
+            this.update(cx, |this, cx| {
+                if this.live.as_ref().is_some_and(|l| l.epoch == epoch) {
+                    done(this, answer, cx);
+                    this.touched(cx);
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+    /// Marks `key` as loading. `false` if it already was, or has been.
+    fn begin(&mut self, key: &str) -> bool {
+        let Some(live) = &mut self.live else { return false };
+        if live.loads.contains_key(key) {
+            return false;
+        }
+        live.loads.insert(key.to_owned(), Load::Busy);
+        true
+    }
+    fn finish(&mut self, key: &str, error: Option<String>) {
+        if let Some(live) = &mut self.live {
+            live.loads.insert(key.to_owned(), error.map_or(Load::Done, Load::Failed));
+        }
+    }
+    pub fn load_state(&self, key: &str) -> Option<&Load> {
+        self.live.as_ref()?.loads.get(key)
+    }
+    /// The name a page's loading goes by; pages that need none have no name.
+    pub fn load_key(&self) -> Option<String> {
+        Some(match &self.page {
+            Page::Home => "home".into(),
+            Page::Explore => "explore".into(),
+            Page::Browse(k) if k.starts_with('@') => k.clone(),
+            Page::Profile => "profile".into(),
+            Page::Artist(id) if !id.starts_with('~') => format!("artist:{id}"),
+            Page::Album(id) => format!("album:{id}"),
+            Page::Playlist(id) => format!("playlist:{id}"),
+            _ => return None,
+        })
+    }
+    /// Asks for the open page again.
+    pub fn reload_page(&mut self) {
+        let key = self.load_key();
+        if let (Some(live), Some(key)) = (&mut self.live, key) {
+            live.client.forget();
+            live.loads.remove(&key);
+        }
+        self.visit += 1;
+    }
+
+    /// Starts whatever the state calls for. Cheap when there is nothing to do.
+    pub fn settle(&mut self, cx: &mut Cx) {
+        if self.live.is_none() || self.gate.is_some() {
+            return;
+        }
+        self.settle_page(cx);
+        self.settle_queue(cx);
+        self.settle_song(cx);
+        self.sync_player();
+        self.send_edits(cx);
+    }
+    /// After anything the user did: starts what it calls for, and saves it soon.
+    pub fn touched(&mut self, cx: &mut Cx) {
+        self.settle(cx);
+        if let Some(live) = &mut self.live {
+            live.dirty.get_or_insert_with(Instant::now);
+        }
+    }
+
+    /// Four times a second.
+    pub fn live_tick(&mut self, cx: &mut Cx) {
+        self.poll_player(cx);
+        self.settle(cx);
+        self.tick_search(cx);
+        self.tick_scroll(cx);
+        let Some(live) = &self.live else { return };
+        // While playing, the position is worth saving now and then too.
+        let wait = if self.playing { 15 } else { 2 };
+        if live.dirty.is_some_and(|d| d.elapsed() > Duration::from_secs(wait)) {
+            self.save_state();
+            if self.playing
+                && let Some(live) = &mut self.live
+            {
+                live.dirty = Some(Instant::now());
+            }
+        }
+    }
+
+    /// A list still loading also feeds the queue that was started from it.
+    pub fn grow_from(&mut self, key: &str) {
+        if let Some(live) = &mut self.live
+            && matches!(live.loads.get(key), Some(Load::Busy))
+        {
+            live.growing = Some((key.to_owned(), self.queue.stamp));
+        }
+    }
+
+    // ---- Pages ----
+
+    fn settle_page(&mut self, cx: &mut Cx) {
+        let Some(key) = self.load_key() else { return };
+        if self.page == Page::Home
+            && let Some(live) = &mut self.live
+            && live.home_shown != self.home_filter
+        {
+            live.home_shown = self.home_filter;
+            live.loads.remove("home");
+        }
+        match self.page.clone() {
+            Page::Album(id) => self.load_collection("album", &id, cx),
+            Page::Playlist(id) => self.load_collection("playlist", &id, cx),
+            Page::Artist(id) => self.load_shelves(key, Target { id, ..Default::default() }, cx),
+            Page::Home => {
+                let filter = self.home_filter.and_then(|i| self.live.as_ref()?.filters.get(i).cloned());
+                self.load_shelves(key, filter.unwrap_or_else(|| Target { id: "FEmusic_home".into(), ..Default::default() }), cx);
+            }
+            Page::Profile => self.load_shelves(key, Target::default(), cx),
+            Page::Explore => self.load_shelves(key, Target { id: "FEmusic_explore".into(), ..Default::default() }, cx),
+            _ => {
+                let (id, params) = key[1..].split_once('|').unwrap_or((&key[1..], ""));
+                let target = Target { id: id.to_owned(), params: params.to_owned() };
+                self.load_shelves(key, target, cx);
+            }
+        }
+    }
+
+    fn load_shelves(&mut self, key: String, target: Target, cx: &mut Cx) {
+        if !self.begin(&key) {
+            return;
+        }
+        let filter = self.home_filter;
+        let ask = target.clone();
+        self.ask(
+            cx,
+            move |c| if ask.id.is_empty() { c.profile() } else { c.page(&ask) },
+            move |this, answer, _| {
+                if key == "home" && filter != this.home_filter {
+                    return;
+                }
+                let page = match answer {
+                    Ok(p) => Arc::unwrap_or_clone(p),
+                    Err(e) => return this.finish(&key, Some(e.to_string())),
+                };
+                let sections: Vec<_> = page.sections.into_iter().map(|s| this.lib.put_section(s)).collect();
+                match key.as_str() {
+                    "home" => {
+                        this.lib.home = sections;
+                        if let Some(live) = &mut this.live {
+                            live.home_next = page.next;
+                            if filter.is_none() {
+                                (this.lib.filters, live.filters) = page.filters.into_iter().unzip();
+                            }
+                        }
+                    }
+                    "explore" => this.lib.explore = sections,
+                    _ => {
+                        if let Some(h) = page.header {
+                            if !h.title.is_empty() {
+                                this.lib.titles.entry(key.clone()).or_insert_with(|| h.title.clone());
+                            }
+                            if let Some(id) = key.strip_prefix("artist:") {
+                                let mut a = this.lib.artist(id).cloned().unwrap_or_default();
+                                a.id = id.to_owned();
+                                a.name = h.title;
+                                (a.subtitle, a.description) = (h.subtitle, h.description);
+                                let cover = if h.art.is_empty() { h.banner.clone() } else { h.art };
+                                if a.art.is_empty() {
+                                    a.art = cover;
+                                }
+                                a.banner = h.banner;
+                                this.lib.artists.put(a);
+                            }
+                        }
+                        this.lib.pages.insert(key.clone(), sections);
+                    }
+                }
+                this.finish(&key, None);
+                this.start_pending(&key);
+            },
+        );
+    }
+
+    /// Loads an album or playlist page by page; each page shows as it arrives.
+    fn load_collection(&mut self, kind: &'static str, id: &str, cx: &mut Cx) {
+        let key = format!("{kind}:{id}");
+        if !self.begin(&key) {
+            return;
+        }
+        let (ask, id) = (id.to_owned(), id.to_owned());
+        self.ask(cx, move |c| c.collection(&ask), move |this, answer, cx| this.take_collection(kind, id, answer, true, cx));
+    }
+    fn take_collection(&mut self, kind: &'static str, id: String, answer: Result<Collection>, first: bool, cx: &mut Cx) {
+        let key = format!("{kind}:{id}");
+        let c = match answer {
+            Ok(c) => c,
+            // The songs that did arrive still play.
+            Err(e) if !first => {
+                self.notice(format!("Some songs could not be loaded. {e}"));
+                return self.finish(&key, None);
+            }
+            Err(e) => return self.finish(&key, Some(e.to_string())),
+        };
+        let next = c.next.clone();
+        let new = self.lib.put_collection(kind, &id, c, first);
+        if first {
+            self.start_pending(&key);
+        }
+        if let Some(live) = &mut self.live
+            && let Some((list, stamp)) = &live.growing
+            && *list == key
+        {
+            if *stamp == self.queue.stamp && !first {
+                self.queue.add(new, false);
+                if self.shuffle {
+                    self.queue.shuffle();
+                }
+            }
+            if next.is_none() {
+                live.growing = None;
+            }
+        }
+        match next {
+            Some(token) => self.ask(cx, move |c| c.more_tracks(&token), move |this, answer, cx| this.take_collection(kind, id, answer, false, cx)),
+            None => self.finish(&key, None),
+        }
+    }
+
+    /// Home goes on as its end comes near.
+    fn tick_scroll(&mut self, cx: &mut Cx) {
+        if self.page != Page::Home || self.gate.is_some() {
+            return;
+        }
+        let handle = self.scroll("main");
+        let left = f32::from(handle.max_offset().y).abs() + f32::from(handle.offset().y);
+        if left > f32::from(handle.bounds().size.height) * 1.5 {
+            return;
+        }
+        let Some(live) = &mut self.live else { return };
+        if !matches!(live.loads.get("home"), Some(Load::Done)) {
+            return;
+        }
+        let Some(token) = live.home_next.take() else { return };
+        let filter = self.home_filter;
+        self.ask(
+            cx,
+            move |c| c.more(&token),
+            move |this, answer, _| {
+                // Home is complete enough without the rest.
+                let Ok(page) = answer else { return };
+                if filter != this.home_filter {
+                    return;
+                }
+                let more: Vec<_> = page.sections.into_iter().map(|s| this.lib.put_section(s)).collect();
+                // Shelves are told apart by title, so a repeated one is left out.
+                for s in more {
+                    if this.lib.home.iter().all(|h| h.title != s.title) {
+                        this.lib.home.push(s);
+                    }
+                }
+                if let Some(live) = &mut this.live {
+                    live.home_next = page.next;
+                }
+            },
+        );
+    }
+
+    // ---- Playing ----
+
+    /// Plays something whose songs may not be known yet. `false` without an engine.
+    pub fn play_live(&mut self, key: &str, shuffle: bool) -> bool {
+        let Some(live) = &mut self.live else { return false };
+        let (kind, id) = split(key);
+        live.pending = None;
+        if kind == "song" {
+            let title = self.lib.track(id).map(|t| t.title.clone()).unwrap_or_default();
+            live.radio_wanted = Some((0, key.to_owned()));
+            self.play(vec![id.to_owned()], 0, Some((format!("{title} radio"), Page::Home)));
+            return true;
+        }
+        // Mixes made on the spot have no page of songs: they play like a radio.
+        let made_up = kind == "playlist" && id.starts_with("VLRD") && !id.starts_with("VLRDCLAK");
+        live.pending = Some((key.to_owned(), shuffle));
+        if made_up {
+            live.radio_wanted = Some((0, key.to_owned()));
+            return true;
+        }
+        if matches!(live.loads.get(key), Some(Load::Failed(_))) {
+            live.loads.remove(key);
+        }
+        self.start_pending(key);
+        true
+    }
+    /// Plays what was waiting for `key`, now that its songs are here.
+    fn start_pending(&mut self, key: &str) {
+        let Some((wanted, shuffle)) = self.live.as_ref().and_then(|l| l.pending.clone()) else { return };
+        if wanted != key {
+            return;
+        }
+        let tracks = match split(key).0 {
+            "artist" => {
+                let shelf = self.lib.pages.get(key).and_then(|p| p.iter().find(|s| s.layout == "songs"));
+                shelf.map(|s| s.items.iter().map(|i| split(i).1.to_owned()).collect()).unwrap_or_default()
+            }
+            _ => self.lib.tracks_of(key),
+        };
+        if tracks.is_empty() {
+            return;
+        }
+        self.shuffle |= shuffle;
+        // A shuffle starts anywhere.
+        let start = if shuffle { Instant::now().elapsed().as_nanos() as usize ^ self.visit as usize ^ (self.queue.stamp as usize * 7919) } else { 0 } % tracks.len();
+        self.play(tracks, start, source_of(&self.lib, key));
+        if let Some(live) = &mut self.live {
+            live.pending = None;
+            live.growing = matches!(live.loads.get(key), Some(Load::Busy)).then(|| (key.to_owned(), self.queue.stamp));
+        }
+    }
+
+    fn settle_queue(&mut self, cx: &mut Cx) {
+        let Some(live) = &mut self.live else { return };
+        if let Some((_, key)) = live.radio_wanted.take() {
+            let (kind, id) = split(&key);
+            let (video, list) = if kind == "song" { (Some(id.to_owned()), None) } else { (None, Some(id.to_owned())) };
+            let stamp = self.queue.stamp;
+            self.ask(
+                cx,
+                move |c| c.radio(video.as_deref(), list.as_deref()),
+                move |this, answer, _| {
+                    let radio = match answer {
+                        Ok(r) => r,
+                        Err(e) => return this.notice(e.to_string()),
+                    };
+                    let tracks: Vec<String> = radio.tracks.into_iter().map(|t| this.lib.put_track(t)).collect();
+                    if split(&key).0 != "song" {
+                        if this.live.as_ref().is_none_or(|l| l.pending.as_ref().is_none_or(|p| p.0 != key)) {
+                            return;
+                        }
+                        this.play(tracks, 0, source_of(&this.lib, &key));
+                    } else if this.queue.stamp == stamp {
+                        let first = this.queue.track().map(str::to_owned);
+                        this.queue.add(tracks.into_iter().filter(|t| Some(t) != first.as_ref()).collect(), false);
+                    } else {
+                        return;
+                    }
+                    let stamp = this.queue.stamp;
+                    if let Some(live) = &mut this.live {
+                        live.pending = None;
+                        live.radio_next = radio.next.map(|n| (stamp, n));
+                    }
+                },
+            );
+        }
+        let Some(live) = &mut self.live else { return };
+        if let Some((stamp, token)) = live.radio_next.take_if(|r| r.0 == self.queue.stamp && self.queue.upcoming().len() < 5) {
+            self.ask(
+                cx,
+                move |c| c.more_radio(&token),
+                move |this, answer, _| {
+                    let Ok(radio) = answer else { return };
+                    if this.queue.stamp != stamp {
+                        return;
+                    }
+                    let known: HashSet<String> = this.queue.items.iter().map(|i| i.1.clone()).collect();
+                    let new = radio.tracks.into_iter().map(|t| this.lib.put_track(t)).filter(|t| !known.contains(t)).collect();
+                    this.queue.add(new, false);
+                    if let Some(live) = &mut this.live {
+                        live.radio_next = radio.next.map(|n| (stamp, n));
+                    }
+                },
+            );
+        }
+        // Something waiting to play may be on a page that isn't open.
+        if let Some((key, _)) = self.live.as_ref().and_then(|l| l.pending.clone()) {
+            let (kind, id) = split(&key);
+            match kind {
+                "album" => self.load_collection("album", id, cx),
+                "artist" => self.load_shelves(key.clone(), Target { id: id.to_owned(), ..Default::default() }, cx),
+                "playlist" if !(id.starts_with("VLRD") && !id.starts_with("VLRDCLAK")) => self.load_collection("playlist", id, cx),
+                _ => {}
+            }
+            let failed = if let Some(Load::Failed(e)) = self.load_state(&key) { Some(e.clone()) } else { None };
+            if let Some(e) = failed {
+                self.notice(e);
+                if let Some(live) = &mut self.live {
+                    live.pending = None;
+                }
+            }
+        }
+    }
+
+    /// Makes the player match the queue, the play button and the volume.
+    fn sync_player(&mut self) {
+        let (now, track, position) = (self.queue.now(), self.queue.track().map(str::to_owned), self.position);
+        let volume = if self.muted { 0. } else { self.volume };
+        let Some(live) = &mut self.live else { return };
+        if (live.sent_volume - volume).abs() > f32::EPSILON {
+            live.sent_volume = volume;
+            live.player.set_volume(volume);
+        }
+        // While scrubbing, only the released position counts.
+        let seek = if matches!(self.drag, Some(crate::shell::Drag::Seek(_))) { None } else { live.seek.take() };
+        if now != live.loaded {
+            live.loaded = None;
+            match track {
+                Some(t) if self.playing => {
+                    live.player.load(&t, position, true);
+                    (live.loaded, live.sent_playing) = (now, true);
+                    self.frozen = true;
+                }
+                _ if live.player.status().phase != Phase::Idle => {
+                    live.player.stop();
+                    live.sent_playing = false;
+                }
+                _ => {}
+            }
+            return;
+        }
+        if self.playing != live.sent_playing {
+            live.sent_playing = self.playing;
+            live.player.set_playing(self.playing);
+        }
+        if let Some(to) = seek {
+            live.player.seek(to);
+        }
+    }
+
+    /// Takes over what the player says: where it is, and whether the song ended or failed.
+    fn poll_player(&mut self, cx: &mut Cx) {
+        let now = self.queue.now();
+        let Some(live) = &mut self.live else { return };
+        if live.loaded.is_none() || live.loaded != now {
+            return;
+        }
+        let s = live.player.status();
+        let loading = s.phase == Phase::Loading;
+        match s.phase {
+            Phase::Ready => {
+                if live.seek.is_none() && !matches!(self.drag, Some(crate::shell::Drag::Seek(_))) {
+                    self.position = s.position;
+                    self.ticked = Instant::now();
+                }
+                live.failures = 0;
+                let length = s.duration;
+                // Some lists leave out how long songs are.
+                if let Some(t) = self.queue.track().map(str::to_owned).and_then(|t| self.lib.tracks.get_mut(&t))
+                    && length > 1.
+                    && (t.seconds - length).abs() > 1.5
+                {
+                    t.seconds = length;
+                }
+                let next = self.queue.upcoming().first().cloned();
+                let Some(live) = &mut self.live else { return };
+                if s.position > 5.
+                    && let (Some((_, track)), Some(now)) = (next, now)
+                    && live.prepared != Some(now)
+                {
+                    live.prepared = Some(now);
+                    live.player.prepare(&track);
+                }
+            }
+            Phase::Ended if self.playing => {
+                self.ended();
+                if let Some(live) = &mut self.live {
+                    live.seek = Some(0.);
+                }
+                self.settle(cx);
+            }
+            Phase::Failed(why) if self.playing => {
+                live.failures += 1;
+                live.loaded = None;
+                // One bad song shouldn't end the music, but several in a row mean something else is wrong.
+                let go_on = live.failures < 3 && !self.queue.upcoming().is_empty();
+                self.notice(why);
+                self.position = 0.;
+                if go_on {
+                    self.queue.advance(false);
+                } else {
+                    self.playing = false;
+                }
+                self.settle(cx);
+            }
+            _ => {}
+        }
+        self.frozen = loading;
+        if self.playing {
+            cx.notify();
+        }
+    }
+
+    /// Lyrics, credits and the artist's picture of the playing song, when something shows them.
+    fn settle_song(&mut self, cx: &mut Cx) {
+        let wanted = if let Some(Dialog::Credits(id)) = &self.dialog { Some(id.clone()) } else { None };
+        let song_tab = (self.lay.queue > 0. && self.queue_tab == Tab::Song) || (self.popup == Some(Popup::UpNext) && self.popup_tab == Tab::Song);
+        let now = self.queue.track().map(str::to_owned);
+        let credits = wanted.or_else(|| now.clone().filter(|_| song_tab));
+        if let Some(id) = credits {
+            let key = format!("credits:{id}");
+            if self.begin(&key) {
+                let known = self.lib.track(&id).map(|t| t.credits.clone()).filter(|c| !c.is_empty());
+                let ask = id.clone();
+                self.ask(
+                    cx,
+                    move |c| c.credits(&ask, known.as_deref()),
+                    move |this, answer, _| {
+                        this.finish(&key, answer.as_ref().err().map(ToString::to_string));
+                        this.lib.credits_of.insert(id, answer.unwrap_or_default());
+                    },
+                );
+            }
+        }
+        let Some(id) = now else { return };
+        if song_tab
+            && let Some(artist) = self.lib.track(&id).and_then(|t| t.artists.first().cloned())
+            && !artist.starts_with('~')
+            && self.lib.artist(&artist).is_some_and(|a| a.art.is_empty())
+        {
+            self.load_shelves(format!("artist:{artist}"), Target { id: artist, ..Default::default() }, cx);
+        }
+        let key = format!("lyrics:{id}");
+        if self.settings.lyrics && (self.playing || self.panel == Panel::Lyrics || self.queue_tab == Tab::Lyrics) && self.begin(&key) {
+            let ask = id.clone();
+            self.ask(
+                cx,
+                move |c| c.lyrics(&ask),
+                move |this, answer, _| {
+                    this.finish(&key, answer.as_ref().err().map(ToString::to_string));
+                    if let Ok(Some(l)) = answer {
+                        let lines = l.lines.into_iter().map(|x| LyricLine { t: x.at.filter(|_| l.synced).unwrap_or(f32::INFINITY), text: x.text });
+                        this.lib.lyrics.insert(id.clone(), lines.collect());
+                        this.lib.lyrics_from.insert(id, l.source);
+                    }
+                },
+            );
+        }
+    }
+
+    // ---- Searching ----
+
+    fn tick_search(&mut self, cx: &mut Cx) {
+        if !self.search_open {
+            return;
+        }
+        let now = (self.search_input.read(cx).text().trim().to_owned(), self.search_filter);
+        let Some(live) = &mut self.live else { return };
+        // Wait for a pause in the typing.
+        if live.search_seen != now {
+            live.search_seen = now;
+            return;
+        }
+        if live.search_asked == now {
+            return;
+        }
+        live.search_asked = now.clone();
+        let (query, filter) = now;
+        if query.is_empty() {
+            live.results = None;
+            return cx.notify();
+        }
+        let ask = query.clone();
+        self.ask(
+            cx,
+            move |c| c.search(&ask, Filter::EACH[filter]),
+            move |this, answer, _| {
+                if this.live.as_ref().is_none_or(|l| l.search_asked != (query.clone(), filter)) {
+                    return;
+                }
+                let error = answer.as_ref().err().map(ToString::to_string).unwrap_or_default();
+                let found = answer.unwrap_or_else(|_| Found::default());
+                let mut cards = |list: Vec<Card>| -> Vec<String> { list.into_iter().map(|c| this.lib.put_card(c)).collect() };
+                let (artists, albums, playlists) = (cards(found.artists), cards(found.albums), cards(found.playlists));
+                let songs = found.songs.into_iter().map(|t| this.lib.put_track(t)).collect();
+                if let Some(live) = &mut this.live {
+                    live.results = Some(Results { query, filter, songs, artists, albums, playlists, error });
+                }
+            },
+        );
+    }
+
+    // ---- The account ----
+
+    pub fn signed_in(&self) -> bool {
+        self.live.as_ref().is_none_or(|l| l.client.account().signed_in())
+    }
+    /// Queues an edit for YouTube Music. `false`, with a notice, when nobody is signed in.
+    pub fn edit(&mut self, edit: Edit) -> bool {
+        if !self.signed_in() {
+            self.notice("Sign in to change playlists.");
+            return false;
+        }
+        if let Some(live) = &mut self.live {
+            live.edits.push(edit);
+        }
+        true
+    }
+    fn send_edits(&mut self, cx: &mut Cx) {
+        let edits = self.live.as_mut().map(|l| std::mem::take(&mut l.edits)).unwrap_or_default();
+        for edit in edits {
+            match edit {
+                Edit::Create { title, text, tracks } => {
+                    let (t, d, v) = (title.clone(), text.clone(), tracks.clone());
+                    self.ask(
+                        cx,
+                        move |c| c.create_playlist(&t, &d, &v),
+                        move |this, answer, _| match answer {
+                            Ok(id) => {
+                                this.lib.add_playlist(id.clone(), &title, &text, tracks);
+                                this.go(Page::Playlist(id));
+                            }
+                            Err(e) => this.notice(e.to_string()),
+                        },
+                    );
+                }
+                other => {
+                    let list = match &other {
+                        Edit::Details { id, .. } | Edit::Delete(id) | Edit::Add { id, .. } | Edit::Remove { id, .. } | Edit::Save { id, .. } => id.clone(),
+                        Edit::Create { .. } => continue,
+                    };
+                    let job = move |c: &Client| match &other {
+                        Edit::Details { id, title, text } => c.edit_playlist(id, title, text),
+                        Edit::Delete(id) => c.delete_playlist(id),
+                        Edit::Add { id, tracks } => c.add_tracks(id, tracks),
+                        Edit::Remove { id, track, entry } => c.remove_track(id, track, entry),
+                        Edit::Save { id, on } => c.save_playlist(id, *on),
+                        Edit::Create { .. } => Ok(()),
+                    };
+                    self.ask(cx, job, move |this, answer, cx| {
+                        // Read it again: after an addition for the new rows' ids, after a failure for the truth.
+                        if let Some(live) = &mut this.live {
+                            live.loads.remove(&format!("playlist:{list}"));
+                        }
+                        if let Err(e) = answer {
+                            this.notice(e.to_string());
+                            this.load_library(cx);
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    /// The account's playlists, fitted into the sidebar's own order and folders.
+    pub fn load_library(&mut self, cx: &mut Cx) {
+        self.ask(
+            cx,
+            |c| Ok((c.library()?, c.addable().unwrap_or_default())),
+            |this, answer, _| {
+                let (cards, own) = match answer {
+                    Ok(a) => a,
+                    Err(e) => return this.notice(e.to_string()),
+                };
+                let own: HashSet<String> = own.into_iter().map(|c| c.key).collect();
+                let mut ids = vec![];
+                for c in cards {
+                    let key = this.lib.put_card(c);
+                    let id = split(&key).1.to_owned();
+                    if let Some(p) = this.lib.playlists.get_mut(&id) {
+                        p.owned = own.contains(&key);
+                    }
+                    ids.push(id);
+                }
+                this.lib.arrange(&ids);
+            },
+        );
+    }
+    fn refresh_channels(&mut self, cx: &mut Cx) {
+        self.ask(cx, Client::channels, |this, answer, _| {
+            // A failure here is nothing to show: the last known channels stay.
+            if let Ok(list) = answer
+                && !list.is_empty()
+            {
+                let id = this.live.as_ref().map(|l| l.client.account().channel).unwrap_or_default();
+                let at = list.iter().position(|c| c.page_id == id).unwrap_or(0);
+                this.take_channels(list, at);
+            }
+        });
+    }
+    fn take_channels(&mut self, list: Vec<Channel>, at: usize) {
+        self.lib.channels = list.iter().map(|c| Person { name: c.name.clone(), handle: c.handle.clone(), art: c.art.clone() }).collect();
+        self.channel = at.min(list.len().saturating_sub(1));
+        self.lib.account = self.lib.channels[self.channel].clone();
+        self.greeting = self.make_greeting();
+        if let Some(live) = &mut self.live {
+            live.channels = list;
+        }
+    }
+
+    /// Opens the sign-in window and waits for it.
+    pub fn start_sign_in(&mut self, cx: &mut Cx) {
+        let Some(live) = &mut self.live else { return };
+        let (send, answer) = oneshot::channel();
+        match crate::sign_in::Window::open(move |account| _ = send.send(account)) {
+            Ok(w) => live.sign_in = Some(w),
+            Err(e) => return self.notice(format!("The sign-in window could not be opened: {e}")),
+        }
+        self.gate = Some(Gate::Waiting);
+        cx.spawn(async move |this, cx| {
+            let account = answer.await.ok().flatten();
+            this.update(cx, |this, cx| {
+                // Cancelled in the meantime.
+                if this.gate != Some(Gate::Waiting) {
+                    return;
+                }
+                match account {
+                    Some(a) => this.signed_in_as(a, cx),
+                    None => {
+                        this.gate = Some(Gate::SignIn);
+                        this.notice("Sign-in was not finished.");
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    pub fn cancel_sign_in(&mut self) {
+        if let Some(live) = &mut self.live {
+            live.sign_in = None;
+        }
+        self.gate = Some(Gate::SignIn);
+    }
+    fn signed_in_as(&mut self, account: Account, cx: &mut Cx) {
+        self.use_account(account);
+        self.ask(
+            cx,
+            |c| {
+                let list = c.channels()?;
+                let best = c.fullest_channel(&list).unwrap_or(0);
+                Ok((list, best))
+            },
+            |this, answer, _| match answer {
+                Ok((list, best)) if !list.is_empty() => {
+                    this.take_channels(list, best);
+                    this.gate = Some(Gate::Account);
+                }
+                other => {
+                    this.gate = Some(Gate::SignIn);
+                    this.notice(other.err().map_or_else(|| "YouTube did not list any channels for this account.".to_owned(), |e| e.to_string()));
+                }
+            },
+        );
+    }
+    /// Talks to YouTube as this account from now on, with nothing left of the last one.
+    fn use_account(&mut self, account: Account) {
+        let Some(live) = &mut self.live else { return };
+        live.sign_in = None;
+        live.epoch += 1;
+        live.loads.clear();
+        (live.home_next, live.home_shown, live.filters) = (None, None, vec![]);
+        (live.pending, live.growing, live.radio_wanted, live.radio_next, live.results) = (None, None, None, None, None);
+        live.search_asked = Default::default();
+        live.client.set_account(account);
+        live.streams.clear();
+        self.home_filter = None;
+        self.lib.home.clear();
+        self.lib.explore.clear();
+        self.lib.filters.clear();
+        self.lib.pages.clear();
+    }
+    /// Acts as another of the account's channels, each with its own library.
+    pub fn choose_channel(&mut self, at: usize, cx: &mut Cx) {
+        self.channel = at;
+        let Some(live) = &self.live else { return };
+        let Some(page_id) = live.channels.get(at).map(|c| c.page_id.clone()) else { return };
+        let account = Account { channel: page_id, ..live.client.account() };
+        if !store::save_account(&live.folder, &account) {
+            self.notice("This sign-in lasts until you quit: the system has no safe place to keep it.");
+        }
+        self.use_account(account);
+        self.lib.account = self.lib.channels[at].clone();
+        // The old channel's playlists are not this one's.
+        self.lib.sidebar.clear();
+        self.lib.folders.clear();
+        self.greeting = self.make_greeting();
+        self.load_library(cx);
+    }
+    pub fn sign_out(&mut self) {
+        if let Some(live) = &self.live {
+            store::forget_account(&live.folder);
+        }
+        self.playing = false;
+        self.queue = Queue::new(vec![], 0, None);
+        self.sync_player();
+        self.use_account(Account::default());
+        self.lib = Library { account: guest(), channels: vec![guest()], ..Default::default() };
+        (self.channel, self.page) = (0, Page::Home);
+        self.gate = Some(Gate::SignIn);
+        self.save_state();
+    }
+}
+
+impl Library {
+    fn add_playlist(&mut self, id: String, title: &str, text: &str, tracks: Vec<String>) {
+        let art = tracks.first().and_then(|t| self.track(t)).map(|t| t.art.clone()).unwrap_or_default();
+        let author = self.account.name.clone();
+        self.playlists.put(mock::Playlist {
+            id: id.clone(),
+            title: title.into(),
+            description: text.into(),
+            author,
+            art,
+            owned: true,
+            kind: "playlist".into(),
+            ..Default::default()
+        });
+        self.sidebar.insert(0, id);
+    }
+    /// Keeps the sidebar's order and folders; new playlists go on top and gone ones leave.
+    fn arrange(&mut self, ids: &[String]) {
+        let there: HashSet<&String> = ids.iter().collect();
+        for f in &mut self.folders {
+            f.playlists.retain(|p| there.contains(p));
+        }
+        let folders: HashSet<String> = self.folders.iter().map(|f| f.id.clone()).collect();
+        self.sidebar.retain(|s| there.contains(s) || folders.contains(s));
+        let placed: HashSet<String> = self.sidebar.iter().chain(self.folders.iter().flat_map(|f| &f.playlists)).cloned().collect();
+        let new: Vec<String> = ids.iter().filter(|i| !placed.contains(*i)).cloned().collect();
+        self.sidebar.splice(0..0, new);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str) -> engine::model::Track {
+        engine::model::Track { id: id.into(), title: id.to_uppercase(), ..Default::default() }
+    }
+
+    #[test]
+    fn later_answers_do_not_erase_earlier_ones() {
+        let mut lib = Library::default();
+        let full = engine::model::Track {
+            artists: vec![Link { name: "One".into(), id: Some("UC1".into()) }],
+            album: Some(Link { name: "Record".into(), id: Some("MPR1".into()) }),
+            art: "https://a".into(),
+            seconds: 100.,
+            ..track("a")
+        };
+        lib.put_track(full);
+        lib.put_track(track("a"));
+        let t = lib.track("a").unwrap();
+        assert_eq!((lib.artists_of(t).as_str(), t.album.as_str(), t.seconds, t.art.as_str()), ("One", "MPR1", 100., "https://a"));
+        assert_eq!(lib.album("MPR1").unwrap().title, "Record");
+    }
+
+    #[test]
+    fn album_songs_borrow_from_their_page() {
+        let mut lib = Library::default();
+        let header = engine::model::Header {
+            title: "Record".into(),
+            subtitle: "Album • 2013 • 2 songs".into(),
+            art: "https://a".into(),
+            author: Some(Link { name: "One".into(), id: None }),
+            ..Default::default()
+        };
+        let page = |t: &str, header: &engine::model::Header| Collection { header: header.clone(), tracks: vec![track(t)], next: None };
+        lib.put_collection("album", "MPR1", page("a", &header), true);
+        lib.put_collection("album", "MPR1", page("b", &Default::default()), false);
+        let a = lib.album("MPR1").unwrap();
+        assert_eq!((a.tracks.len(), a.year.as_str(), a.title.as_str(), a.artist.as_str()), (2, "2013", "Record", "~One"));
+        assert_eq!(lib.track("a").unwrap().art, "https://a");
+    }
+
+    #[test]
+    fn cards_word_their_subtitle_once() {
+        let mut lib = Library::default();
+        let card = |key: &str, subtitle: &str| Card { key: key.into(), title: "T".into(), subtitle: subtitle.into(), ..Default::default() };
+        lib.put_card(card("playlist:VL1", "Playlist • YouTube Music • 25 songs"));
+        lib.put_card(card("artist:UC1", "Artist • 2M monthly audience"));
+        lib.put_card(card("album:MPR1", "Album • One • 2001"));
+        assert_eq!(lib.item("playlist:VL1").unwrap().subtitle, "YouTube Music • 25 songs");
+        assert_eq!(lib.item("artist:UC1").unwrap().subtitle, "2M monthly audience");
+        assert_eq!((lib.item("album:MPR1").unwrap().subtitle.as_str(), lib.album("MPR1").unwrap().year.as_str()), ("Album • One • 2001", "2001"));
+    }
+
+    #[test]
+    fn the_sidebar_keeps_its_order() {
+        let ids = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let folder = mock::Folder { id: "f1".into(), name: "F".into(), playlists: ids(&["c", "gone"]) };
+        let mut lib = Library { sidebar: ids(&["b", "f1", "left", "a"]), folders: vec![folder], ..Default::default() };
+        lib.arrange(&ids(&["a", "b", "c", "new"]));
+        assert_eq!(lib.sidebar, ids(&["new", "b", "f1", "a"]));
+        assert_eq!(lib.folders[0].playlists, ids(&["c"]));
+    }
+}

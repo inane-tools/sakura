@@ -20,3 +20,6 @@ ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip"
 cpal = "0.18"
 sha1 = "0.11"
 symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

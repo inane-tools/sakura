@@ -365,6 +365,22 @@ impl Client {
         let body = json!({"requestType": "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER", "callCircumstance": "SWITCHING_USERS_FULL"});
         Ok(parse::channels(&self.call_as(App::Web, "account/accounts_list", body, &personal)?))
     }
+    /// The account's own profile page.
+    pub fn profile(&self) -> Result<Arc<Page>> {
+        let menu = self.call(App::Music, "account/account_menu", json!({}))?;
+        let mut id = String::new();
+        crate::json::each(&menu, |o| {
+            let found = o.get("browseId").and_then(Value::as_str).filter(|b| b.starts_with("UC"));
+            if let (true, Some(found)) = (id.is_empty(), found) {
+                found.clone_into(&mut id);
+            }
+            true
+        });
+        if id.is_empty() {
+            return Err(Error::Unavailable("This account has no profile page.".into()));
+        }
+        self.page(&Target { id, ..Default::default() })
+    }
     /// The account's playlists, in its own order.
     pub fn library(&self) -> Result<Vec<Card>> {
         self.library_as(&self.account(), 100)

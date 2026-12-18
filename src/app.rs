@@ -14,8 +14,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const APP_NAME: &str = "Cherry";
-pub const VERSION: &str = "2.4.2";
-pub const CODENAME: &str = "Wakkanai";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const CODENAME: &str = "Sakura";
 const THEME_EASE_MS: f32 = 300.;
 
 pub type Cx<'a> = Context<'a, Sakura>;
@@ -63,6 +63,8 @@ pub struct Menu {
 
 pub struct Sakura {
     pub lib: Library,
+    /// The connection to YouTube Music. None shows the made-up library.
+    pub live: Option<crate::live::Live>,
     pub settings: Settings,
     pub page: Page,
     history: Vec<(Page, f32)>,
@@ -72,8 +74,10 @@ pub struct Sakura {
 
     pub queue: Queue,
     pub playing: bool,
-    position: f32,
-    ticked: Instant,
+    pub position: f32,
+    pub ticked: Instant,
+    /// The song is still loading, so its clock stands.
+    pub frozen: bool,
     pub volume: f32,
     pub muted: bool,
     pub shuffle: bool,
@@ -122,6 +126,8 @@ pub struct Sakura {
     pub scrolls: RefCell<HashMap<String, ScrollHandle>>,
     pub smooth: RefCell<Vec<Smooth>>,
     pub bounds: RefCell<HashMap<&'static str, Rc<Cell<Bounds<Pixels>>>>>,
+    /// Where parts of long pages were last drawn, so far-away ones can be skipped.
+    pub seen: RefCell<HashMap<String, Rc<Cell<Bounds<Pixels>>>>>,
     pub lyric_line: Cell<Option<usize>>,
     /// The user scrolled the lyrics: leave them alone for a moment.
     pub lyrics_held: Option<Instant>,
@@ -160,6 +166,7 @@ impl Sakura {
         let start = Theme::new(false, true, false, DEFAULT_ACCENT);
         let mut this = Sakura {
             lib,
+            live: None,
             settings: Settings::default(),
             page: Page::Home,
             history: vec![],
@@ -169,6 +176,7 @@ impl Sakura {
             playing: false,
             position: 34.,
             ticked: Instant::now(),
+            frozen: false,
             volume: 0.8,
             muted: false,
             shuffle: false,
@@ -210,6 +218,7 @@ impl Sakura {
             scrolls: Default::default(),
             smooth: Default::default(),
             bounds: Default::default(),
+            seen: Default::default(),
             lyric_line: Cell::new(None),
             lyrics_held: None,
             theme_from: start,
@@ -221,43 +230,52 @@ impl Sakura {
             _subs: subs,
         };
         this.greeting = this.make_greeting();
+        if let Some(guest) = crate::show::live() {
+            this.go_live(cx);
+            if guest {
+                this.gate = None;
+            }
+        }
         crate::show::apply(&mut this, window, cx);
         let target = this.target_theme(window);
         (this.theme_from, this.theme_to) = (target, target);
         this
     }
 
-    // ---- Playback (simulated) ----
+    // ---- Playback ----
 
     pub fn duration(&self) -> f32 {
         self.queue.track().and_then(|id| self.lib.track(id)).map_or(0., |t| t.seconds)
     }
     /// The playback clock, between ticks too.
     pub fn now(&self) -> f32 {
-        let extra = if self.playing { self.ticked.elapsed().as_secs_f32() } else { 0. };
+        let extra = if self.playing && !self.frozen { self.ticked.elapsed().as_secs_f32() } else { 0. };
         (self.position + extra).min(self.duration())
     }
     fn tick(&mut self, cx: &mut Cx) {
         let dt = self.ticked.elapsed().as_secs_f32();
         if self.playing {
-            self.position += dt;
+            self.position = if self.live.is_some() { self.now() } else { self.position + dt };
             if let Sleep::Time(m, left) = self.sleep {
                 self.sleep = if left <= dt { Sleep::Off } else { Sleep::Time(m, left - dt) };
                 self.playing = left > dt;
             }
             // While scrubbing, the end of the bar is just a position: the song ends on release.
-            if self.position >= self.duration() && !matches!(self.drag, Some(Drag::Seek(_))) {
+            if self.live.is_none() && self.position >= self.duration() && !matches!(self.drag, Some(Drag::Seek(_))) {
                 self.ended();
             }
             cx.notify();
         }
         self.ticked = Instant::now();
+        if self.live.is_some() {
+            self.live_tick(cx);
+        }
         if self.toast.as_ref().is_some_and(|t| t.1.elapsed() > Duration::from_secs(6)) {
             self.toast = None;
             cx.notify();
         }
     }
-    fn ended(&mut self) {
+    pub fn ended(&mut self) {
         self.position = 0.;
         if self.sleep == Sleep::Track {
             self.sleep = Sleep::Off;
@@ -268,13 +286,17 @@ impl Sakura {
     }
     pub fn toggle_play(&mut self) {
         if self.queue.track().is_some() {
-            self.seek(self.now());
+            self.position = self.now();
+            self.ticked = Instant::now();
             self.playing = !self.playing;
         }
     }
     pub fn seek(&mut self, to: f32) {
         self.position = to.clamp(0., self.duration());
         self.ticked = Instant::now();
+        if let Some(live) = &mut self.live {
+            live.seek = Some(self.position);
+        }
     }
     pub fn next(&mut self) {
         if !self.queue.advance(self.repeat == Repeat::All) {
@@ -302,6 +324,9 @@ impl Sakura {
     }
     /// Plays a `kind:id` reference.
     pub fn play_key(&mut self, key: &str, shuffle: bool) {
+        if self.play_live(key, shuffle) {
+            return;
+        }
         let tracks = self.lib.tracks_of(key);
         let source = if key.starts_with("song:") { self.lib.item(key).map(|i| (format!("{} radio", i.title), Page::Home)) } else { source_of(&self.lib, key) };
         self.shuffle |= shuffle;
@@ -329,6 +354,10 @@ impl Sakura {
     // ---- Navigation and overlays ----
 
     pub fn go(&mut self, page: Page) {
+        // Artists YouTube gives no page are known by name only.
+        if matches!(&page, Page::Artist(id) if id.is_empty() || id.starts_with('~')) || matches!(&page, Page::Album(id) if id.is_empty()) {
+            return;
+        }
         self.menu = None;
         self.popup = None;
         self.drawer = false;
@@ -365,6 +394,7 @@ impl Sakura {
         self.visit += 1;
         self.folder_open = None;
         self.smooth.borrow_mut().clear();
+        self.seen.borrow_mut().clear();
         self.scroll("main").set_offset(point(px(0.), px(y)));
         if self.page == Page::Home {
             self.greeting = self.make_greeting();
@@ -418,7 +448,7 @@ impl Sakura {
         }
     }
 
-    fn make_greeting(&self) -> String {
+    pub fn make_greeting(&self) -> String {
         let name = self.lib.channels[self.channel].name.split(' ').next().unwrap_or_default().to_owned();
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let lines = ["Good evening", "Time to unwind", "Settle in", "Welcome back", "Pick something good", "Your music is waiting", "Make yourself at home"];
@@ -429,6 +459,13 @@ impl Sakura {
     // ---- Theme ----
 
     fn art_colour(&self, art: &str) -> Option<Rgb> {
+        if crate::covers::is_web(art) {
+            let found = crate::covers::colour(art);
+            if found.is_none() {
+                crate::covers::get(art, 40.);
+            }
+            return found.flatten();
+        }
         *self.colours.borrow_mut().entry(art.to_owned()).or_insert_with(|| {
             let file = crate::Assets::get(&format!("art/s/{art}.jpg"))?;
             let small = image::load_from_memory(&file.data).ok()?.thumbnail_exact(24, 24).to_rgb8();
@@ -455,12 +492,15 @@ impl Sakura {
     }
     /// Sets this frame's palette, easing 300ms toward a changed one.
     pub fn update_theme(&mut self, window: &Window) {
+        // Keep the last colours until the new cover is here.
+        let coming = self.settings.accent.is_none()
+            && self.queue.track().and_then(|id| self.lib.track(id)).is_some_and(|t| crate::covers::is_web(&t.art) && crate::covers::colour(&t.art).is_none());
         let target = self.target_theme(window);
         let shown = |s: &Self| {
             let k = s.theme_at.map_or(1., |at| at.elapsed().as_secs_f32() * 1000. / THEME_EASE_MS);
             if k >= 1. { s.theme_to } else { Theme::between(&s.theme_from, &s.theme_to, 0.5 - (k * std::f32::consts::PI).cos() / 2.) }
         };
-        if target != self.theme_to {
+        if target != self.theme_to && !(coming && self.theme_to.light == target.light) {
             self.theme_from = shown(self);
             self.theme_to = target;
             self.theme_at = Some(Instant::now());
@@ -499,6 +539,7 @@ impl Sakura {
                 self.apply_accent_input(cx);
                 self.focus.focus(window, cx);
             }
+            self.touched(cx);
             return cx.notify();
         }
         if typing || self.gate.is_some() || k.modifiers.alt || (e.is_held && !matches!(key, "left" | "right" | "up" | "down")) {
@@ -521,6 +562,7 @@ impl Sakura {
             (true, ",") => self.go(Page::Settings),
             _ => return,
         }
+        self.touched(cx);
         cx.notify();
     }
     pub fn apply_accent_input(&mut self, cx: &mut Cx) {
@@ -543,6 +585,7 @@ pub fn act(cx: &Cx, f: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> 
         cx.stop_propagation();
         this.update(cx, |this, cx| {
             f(this, window, cx);
+            this.touched(cx);
             cx.notify();
         })
         .ok();

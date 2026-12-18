@@ -240,8 +240,9 @@ impl Sakura {
 
 impl Render for Sakura {
     fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
-        self.update_theme(window);
         self.measure_layout(window);
+        crate::covers::begin_frame(window);
+        self.update_theme(window);
         self.step_smooth(window);
         self.step_rows(window);
         let (th, l) = (t(), self.lay);
@@ -314,6 +315,7 @@ impl Sakura {
                         this.drag_to(e.position, window);
                         this.move_row(e.position);
                     }
+                    this.touched(cx);
                     cx.notify();
                 });
             });
@@ -328,6 +330,7 @@ impl Sakura {
                 if phase == DispatchPhase::Capture && e.button == MouseButton::Left && this.read(cx).dragging() {
                     this.update(cx, |this, cx| {
                         this.end_drag();
+                        this.touched(cx);
                         cx.notify();
                     });
                 }

@@ -38,13 +38,13 @@ def grab(h):
 def shot(job):
     name, show = job.split("=", 1)
     exe = os.path.abspath(os.environ.get("SAKURA_EXE", "target/debug/sakura.exe"))
-    p = subprocess.Popen([exe], env={**os.environ, "SAKURA_SHOW": show}, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen([exe], env={**os.environ, "SAKURA_SHOW": show, **({"SAKURA_DATA": os.path.join(out, "data-" + name)} if "live=" in show else {})}, stderr=subprocess.PIPE, text=True)
     try:
         end, h = time.time() + 15, None
         while not h and time.time() < end and p.poll() is None:
             time.sleep(0.1); h = window_of(p.pid)
         if not h: return f"{name}: no window {p.stderr.read()[-1500:] if p.poll() is not None else ''}"
-        time.sleep(2.2)
+        time.sleep(float(os.environ.get("SAKURA_WAIT", 2.2)))
         if p.poll() is not None: return f"{name}: crashed {p.stderr.read()[-1500:]}"
         im = grab(h); path = os.path.join(out, name + ".png"); im.save(path)
         return f"{name}: {im.size}"

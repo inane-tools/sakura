@@ -12,6 +12,8 @@ use crate::theme::{BLACK, Shift, WHITE, shifted, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// Card sizes in a shelf.
 #[derive(Clone, Copy, PartialEq)]
@@ -67,7 +69,7 @@ impl Sakura {
         };
         let mut line = row().id(SharedString::from(format!("shelf-{}", section.title))).max_w_full().gap(u(6.)).child(title.truncate());
         if section.more {
-            let page = Page::Browse(section.title.clone());
+            let page = more_page(&section.target, &section.title);
             line = line.cursor_pointer().hover(|s| s.opacity(0.85)).child(ph("caret-right", 16.).text_color(th.white(1.))).on_click(act(cx, move |s, _, _| s.go(page.clone())));
         }
         row().mb(u(12.)).min_h(u(32.)).gap(u(12.)).pr(u(96.)).when(!section.art.is_empty(), |d| d.child(art(&section.art, 48., if section.round { 24. } else { 8. }))).child(
@@ -168,9 +170,9 @@ impl Sakura {
             .on_mouse_down(MouseButton::Right, menu_for(cx, item.key.clone()))
     }
 
-    fn mood_button(&self, name: &str, cx: &Cx) -> Stateful<Div> {
+    fn mood_button(&self, name: &str, target: &str, cx: &Cx) -> Stateful<Div> {
         let th = t();
-        let page = Page::Browse(name.to_owned());
+        let page = more_page(target, name);
         div()
             .id(SharedString::from(format!("mood-{name}")))
             .flex_none()
@@ -193,22 +195,33 @@ impl Sakura {
     /// A shelf that scrolls sideways with the two arrows at its top right.
     fn shelf(&self, scope: &str, section: &Section, hero: bool, cx: &Cx) -> Div {
         let key = format!("shelf:{scope}:{}", section.title);
-        let items: Vec<Item> = section.items.iter().filter_map(|k| self.lib.item(k)).collect();
-        let buttons = section.layout == "buttons";
-        let strip: Div = match section.layout.as_str() {
-            "buttons" => row().gap(u(12.)).children(section.buttons.iter().map(|b| self.mood_button(b, cx))),
-            "songs" => row()
-                .items_start()
-                .gap(u(16.))
-                .children(items.chunks(section.rows.max(1)).map(|c| col().flex_none().w(u(336.)).gap(u(8.)).children(c.iter().map(|i| self.song_row(&key, i, cx))))),
-            _ => {
-                let (w, size) = if hero { (224., Size::Hero) } else { (160., Size::Normal) };
-                row().items_start().gap(u(12.)).children(items.iter().map(|i| self.card(&key, i, w, size, cx)))
-            }
-        };
         let handle = self.scroll(&key);
         let (x, max) = (-f32::from(handle.offset().x), f32::from(handle.max_offset().x).abs());
         let view = f32::from(handle.bounds().size.width);
+        // Cards more than a screen to either side are left out, with a gap of their width.
+        let near = |pitch: f32, n: usize| {
+            let (x, view) = (x / f32::from(self.rem) * 16., if view > 0. { view / f32::from(self.rem) * 16. } else { 1600. });
+            let from = ((x - view) / pitch).max(0.) as usize;
+            let to = (((x + view * 2.) / pitch).ceil() as usize).min(n);
+            let gap = |n: usize, side: f32| (n > 0).then(|| div().flex_none().w(u(n as f32 * pitch - side)));
+            (from.min(to)..to, gap(from.min(to), pitch), gap(n - to, pitch))
+        };
+        let items: Vec<Item> = section.items.iter().filter_map(|k| self.lib.item(k)).collect();
+        let buttons = section.layout == "buttons";
+        let strip: Div = match section.layout.as_str() {
+            "buttons" => row().gap(u(12.)).children(section.buttons.iter().enumerate().map(|(i, b)| self.mood_button(b, section.targets.get(i).map_or("", String::as_str), cx))),
+            "songs" => {
+                let columns: Vec<&[Item]> = items.chunks(section.rows.max(1)).collect();
+                let (range, before, after) = near(352., columns.len());
+                let column = |c: &&[Item]| col().flex_none().w(u(336.)).mr(u(16.)).gap(u(8.)).children(c.iter().map(|i| self.song_row(&key, i, cx)));
+                row().items_start().children(before).children(columns[range].iter().map(column)).children(after)
+            }
+            _ => {
+                let (w, size) = if hero { (224., Size::Hero) } else { (160., Size::Normal) };
+                let (range, before, after) = near(w + 12., items.len());
+                row().items_start().children(before).children(items[range].iter().map(|i| self.card(&key, i, w, size, cx).mr(u(12.)))).children(after)
+            }
+        };
         let arrow = |id: &str, icon: &str, right: f32, off: bool, dir: f32| {
             let key = key.clone();
             nav_button(SharedString::from(format!("{id}-{key}")), 32., ph(icon, 20.))
@@ -252,7 +265,7 @@ impl Sakura {
             .mb(u(32.))
             .pt(u(8.))
             .on_mouse_down(MouseButton::Right, menu_for(cx, key))
-            .children(banner.map(|b| img(SharedString::from(format!("art/{b}.jpg"))).w_full().h(u(224.)).object_fit(ObjectFit::Cover).rounded(u(16.)).bg(th.white(0.05))))
+            .children(banner.map(|b| wide_art(b, 1080.).w_full().h(u(224.)).rounded(u(16.)).bg(th.white(0.05))))
             .child(
                 div()
                     .flex()
@@ -371,11 +384,16 @@ impl Sakura {
         let plays = list.iter().filter_map(|id| self.lib.track(id)).map(|t| t.plays);
         let (min, max) = (plays.clone().min().unwrap_or(0), plays.max().unwrap_or(0));
         let playing_id = self.queue.track();
-        col().pt(u(4.)).gap(u(2.)).children(list.iter().enumerate().filter_map(|(i, id)| {
+        let shared = std::rc::Rc::new(list.to_vec());
+        let cell = self.seen_cell(&format!("tracks:{scope}"));
+        let range = rows_near(cell.get(), self.scroll("main").bounds(), f32::from(self.rem) / 16. * TRACK, list.len());
+        let gap = |n: usize| (n > 0).then(|| div().flex_none().h(u(n as f32 * TRACK - 2.)));
+        let (before, after) = (gap(range.start), gap(list.len() - range.end));
+        let rows = list.iter().enumerate().take(range.end).skip(range.start).filter_map(|(i, id)| {
             let track = self.lib.track(id)?;
             let current = playing_id == Some(id.as_str());
             let playing = current && self.playing;
-            let (all, source) = (list.to_vec(), source.to_owned());
+            let (all, source) = (shared.clone(), source.to_owned());
             let number = centre().relative().flex_none().size(u(24.)).text_size(u(12.)).child(
                 centre()
                     .group_hover("track", |s| s.opacity(0.))
@@ -429,14 +447,108 @@ impl Sakura {
                     .on_click(act(cx, move |s, _, _| {
                         if current {
                             s.toggle_play();
+                        } else if source.is_empty() && s.live.is_some() {
+                            // A search result starts a radio, not the rest of the results.
+                            s.play_key(&format!("song:{}", all[i]), false);
                         } else {
                             let from = source_of(&s.lib, &source);
-                            s.play(all.clone(), i, from);
+                            s.play(all.to_vec(), i, from);
+                            s.grow_from(&source);
                         }
                     }))
-                    .on_mouse_down(MouseButton::Right, menu_in(cx, format!("song:{id}"), owner.map(str::to_owned))),
+                    .on_mouse_down(MouseButton::Right, menu_in(cx, format!("song:{id}"), owner.map(|o| format!("{o}#{i}")))),
             )
+        });
+        let rows: Vec<_> = rows.collect();
+        let watch = self.watch(cell, move |b, view, rem| !covers_rows(&rows_near(b, view, rem / 16. * TRACK, usize::MAX), &range));
+        col().relative().mt(u(4.)).gap(u(2.)).child(watch).children(before).children(rows).children(after)
+    }
+
+    // ---- Leaving out what is far off screen ----
+
+    fn seen_cell(&self, key: &str) -> Rc<Cell<Bounds<Pixels>>> {
+        self.seen.borrow_mut().entry(key.to_owned()).or_default().clone()
+    }
+    /// Notes where its parent is drawn. If `stale` says that calls for other content, draws again.
+    fn watch(&self, cell: Rc<Cell<Bounds<Pixels>>>, stale: impl Fn(Bounds<Pixels>, Bounds<Pixels>, f32) -> bool + 'static) -> AnyElement {
+        let main = self.scroll("main");
+        let note = move |b: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+            cell.set(b);
+            if stale(b, main.bounds(), f32::from(window.rem_size())) {
+                window.on_next_frame(|window, _| window.refresh());
+            }
+        };
+        canvas(note, |_, _, _, _| {}).absolute().inset_0().into_any_element()
+    }
+    /// A part of a page that is only built near the screen; elsewhere it is a gap as tall as it was.
+    fn lazy(&self, key: &str, first: bool, guess: f32, content: impl FnOnce() -> AnyElement) -> Div {
+        let cell = self.seen_cell(key);
+        let (b, view) = (cell.get(), self.scroll("main").bounds());
+        let known = b.size.height > px(0.) && view.size.height > px(0.);
+        let show = if known { is_near(b, view) } else { first };
+        let watch = self.watch(cell, move |b, view, _| !show && is_near(b, view));
+        let body = if show {
+            content()
+        } else if known {
+            div().h(b.size.height).into_any_element()
+        } else {
+            div().h(u(guess)).into_any_element()
+        };
+        div().relative().child(watch).child(body)
+    }
+
+    // ---- Loading and failing ----
+
+    /// What to show in place of a page's content while it has none: placeholders, or what went wrong.
+    fn waiting(&self, empty: bool, skeleton: impl FnOnce() -> Div, cx: &Cx) -> Option<Div> {
+        let key = self.load_key().filter(|_| self.live.is_some())?;
+        let th = t();
+        match self.load_state(&key) {
+            Some(crate::live::Load::Failed(why)) => Some(
+                col()
+                    .py(u(24.))
+                    .items_start()
+                    .gap(u(12.))
+                    .text_size(u(12.))
+                    .child(div().text_color(th.rose()).child(why.clone()))
+                    .child(div().id("retry").text_color(th.accent2()).underline().cursor_pointer().child("Retry").on_click(act(cx, |s, _, _| s.reload_page()))),
+            ),
+            Some(crate::live::Load::Done) => None,
+            _ => empty.then(skeleton),
+        }
+    }
+    fn shelf_skeleton(hero: bool, grid: bool) -> Div {
+        let th = t();
+        let bone = move || div().bg(th.white(0.05)).rounded(u(4.));
+        let card = move |w: f32| {
+            let cover = bone().size(u(w)).rounded(u(if w > 170. { 16. } else { 12. }));
+            col().flex_none().w(u(w)).child(cover).child(bone().mt(u(8.)).h(u(12.)).w(relative(0.75))).child(bone().mt(u(8.)).h(u(12.)).w(relative(0.5)))
+        };
+        if grid {
+            return div().flex().flex_wrap().gap_x(u(12.)).gap_y(u(20.)).children((0..12).map(|_| card(144.)));
+        }
+        col().overflow_hidden().children((0..2).map(|i| {
+            let w = if hero && i == 0 { 224. } else { 160. };
+            col().mb(u(32.)).child(bone().mb(u(12.)).h(u(24.)).w(u(160.)).rounded(u(8.))).child(div().flex().gap(u(12.)).children((0..7).map(|_| card(w))))
         }))
+    }
+    fn list_skeleton(rows: usize) -> Div {
+        let th = t();
+        let bone = move |h: f32| div().flex_none().h(u(h)).bg(th.white(0.05)).rounded(u(4.));
+        col().pt(u(4.)).gap(u(2.)).children((0..rows).map(|_| {
+            let text = col().flex_1().gap(u(6.)).child(bone(12.).w(relative(0.4))).child(bone(10.).w(relative(0.25)));
+            row().h(u(TRACK - 2.)).px(u(12.)).gap(u(12.)).child(bone(12.).w(u(24.))).child(bone(40.).w(u(40.)).rounded(u(8.))).child(text).child(bone(12.).w(u(32.)))
+        }))
+    }
+    /// The title of a page made of shelves.
+    pub fn browse_title<'a>(&'a self, key: &'a str) -> &'a str {
+        if key.starts_with('@') { self.lib.titles.get(key).map_or("", String::as_str) } else { key }
+    }
+    pub fn library_size(&self) -> usize {
+        if self.live.is_none() {
+            return self.lib.playlists.len();
+        }
+        self.lib.sidebar.iter().filter(|s| self.lib.folder(s).is_none()).count() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>()
     }
 
     /// "9 songs", "34 min" for a list of tracks.
@@ -448,9 +560,62 @@ impl Sakura {
     }
 }
 
+/// A track row's height with the gap below it.
+const TRACK: f32 = 54.;
+
+/// Within a screen's height of being seen.
+fn is_near(b: Bounds<Pixels>, view: Bounds<Pixels>) -> bool {
+    b.bottom() > view.top() - view.size.height && b.top() < view.bottom() + view.size.height
+}
+/// Which of `n` rows of `pitch` pixels are on screen or close to it, for a list drawn at `list`.
+fn rows_near(list: Bounds<Pixels>, view: Bounds<Pixels>, pitch: f32, n: usize) -> std::ops::Range<usize> {
+    const MARGIN: f32 = 20.;
+    if list.size.height <= px(0.) || view.size.height <= px(0.) {
+        return 0..n.min(60);
+    }
+    let row = |y: Pixels| f32::from(y - list.top()) / pitch;
+    let end = ((row(view.bottom()) + MARGIN).max(0.) as usize).min(n);
+    (((row(view.top()) - MARGIN).max(0.)) as usize).min(end)..end
+}
+/// Whether `drawn` still has everything on screen, given what would be drawn now.
+fn covers_rows(want: &std::ops::Range<usize>, drawn: &std::ops::Range<usize>) -> bool {
+    want.start < drawn.start + 15 && (want.end < drawn.end + 15 || drawn.end == 0)
+}
+/// The page behind a shelf's title or a mood button.
+fn more_page(target: &str, title: &str) -> Page {
+    let (id, params) = target.split_once('|').unwrap_or((target, ""));
+    match id {
+        "" => Page::Browse(title.to_owned()),
+        _ if id.starts_with("VL") => Page::Playlist(id.to_owned()),
+        _ if id.starts_with("MPRE") => Page::Album(id.to_owned()),
+        _ if id.starts_with("UC") && params.is_empty() => Page::Artist(id.to_owned()),
+        _ => Page::Browse(format!("@{target}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{columns, popularity};
+    use super::{columns, covers_rows, more_page, popularity, rows_near};
+    use crate::state::Page;
+    use gpui::{Bounds, point, px, size};
+
+    #[test]
+    fn long_lists_draw_only_what_is_near() {
+        let at = |y: f32, h: f32| Bounds { origin: point(px(0.), px(y)), size: size(px(500.), px(h)) };
+        let view = at(0., 1000.);
+        assert_eq!(rows_near(at(0., 0.), view, 50., 5000), 0..60);
+        assert_eq!(rows_near(at(100., 250_000.), view, 50., 5000), 0..38);
+        assert_eq!(rows_near(at(-100_000., 250_000.), view, 50., 5000), 1980..2040);
+        assert_eq!(rows_near(at(-249_500., 250_000.), view, 50., 5000), 4970..5000);
+        assert!(covers_rows(&(1980..2040), &(1990..2030)) && !covers_rows(&(1980..2040), &(0..60)));
+    }
+    #[test]
+    fn shelf_titles_open_the_right_kind_of_page() {
+        assert_eq!(more_page("", "Moods"), Page::Browse("Moods".into()));
+        assert_eq!(more_page("VLPL1|", "x"), Page::Playlist("VLPL1".into()));
+        assert_eq!(more_page("UC1|", "x"), Page::Artist("UC1".into()));
+        assert_eq!(more_page("UC1|abc", "x"), Page::Browse("@UC1|abc".into()));
+    }
 
     #[test]
     fn popularity_spans_one_to_five() {

@@ -24,7 +24,7 @@ impl Sakura {
             Page::Library => plain("Library"),
             Page::Settings => plain("Settings"),
             Page::About => plain("About Cherry"),
-            Page::Browse(title) => plain(title),
+            Page::Browse(title) => plain(self.browse_title(title)),
             Page::Profile => {
                 let c = &self.lib.channels[self.channel];
                 Heading { title: c.name.clone(), art: Some((c.art.clone(), true)) }

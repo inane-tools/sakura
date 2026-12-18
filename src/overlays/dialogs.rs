@@ -1,5 +1,6 @@
 //! Modal dialogs: playlists, folders, credits and keyboard shortcuts.
 use crate::app::*;
+use crate::live::Edit;
 use crate::state::Page;
 use crate::theme::{BLACK, WHITE, t};
 use crate::ui::*;
@@ -101,15 +102,25 @@ impl Sakura {
         self.close_dialog(window, cx);
         match dialog {
             Dialog::NewPlaylist(tracks) => {
+                if self.live.is_some() {
+                    self.edit(Edit::Create { title: name, text, tracks });
+                    return;
+                }
                 let id = self.lib.create_playlist(&name, &text, tracks);
                 self.go(Page::Playlist(id));
             }
             Dialog::EditPlaylist(id) => {
-                if let Some(p) = self.lib.playlists.iter_mut().find(|p| p.id == id) {
+                if !self.edit(Edit::Details { id: id.clone(), title: name.clone(), text: text.clone() }) {
+                    return;
+                }
+                if let Some(p) = self.lib.playlists.get_mut(&id) {
                     (p.title, p.description) = (name, text);
                 }
             }
             Dialog::DeletePlaylist(id) => {
+                if !self.edit(Edit::Delete(id.clone())) {
+                    return;
+                }
                 self.lib.delete_playlist(&id);
                 if self.page == Page::Playlist(id) {
                     self.go(Page::Library);
@@ -315,14 +326,21 @@ impl Sakura {
                         .flex_1()
                         .min_w_0()
                         .child(div().truncate().text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM).text_color(th.z(100)).child(p.title.clone()))
-                        .child(div().text_size(u(10.)).line_height(u(15.)).text_color(th.z(500)).child(format!("{} songs", p.tracks.len()))),
+                        .child(div().text_size(u(10.)).line_height(u(15.)).text_color(th.z(500)).child(if p.tracks.is_empty() && !p.subtitle.is_empty() {
+                            p.subtitle.clone()
+                        } else {
+                            format!("{} songs", p.tracks.len())
+                        })),
                 )
                 .child(ph("caret-right", 18.).text_color(th.z(600)).opacity(0.).group_hover("pick", |s| s.opacity(1.)))
                 .on_click(act(cx, move |s, w, cx| {
-                    if let Some(p) = s.lib.playlists.iter_mut().find(|p| p.id == id) {
+                    s.close_dialog(w, cx);
+                    if !s.edit(Edit::Add { id: id.clone(), tracks: tracks.clone() }) {
+                        return;
+                    }
+                    if let Some(p) = s.lib.playlists.get_mut(&id) {
                         p.tracks.extend(tracks.iter().cloned());
                     }
-                    s.close_dialog(w, cx);
                     s.notice(format!("Added to “{title}”."));
                 }))
         });

@@ -1,5 +1,6 @@
 //! Timed lyrics: the scrolling view and the one-line pill above the player bar.
 use crate::app::*;
+use crate::live::Load;
 use crate::mock::LyricLine;
 use crate::state::Panel;
 use crate::theme::t;
@@ -28,7 +29,7 @@ impl Sakura {
     /// Opens the expanded player's lyrics.
     pub fn lyric_pill(&self, cx: &Cx) -> Option<AnyElement> {
         let th = t();
-        let lines = self.lyrics()?;
+        let lines = self.lyrics().filter(|l| l.iter().any(|x| x.t.is_finite()))?;
         let at = self.lyric_at();
         let text = at.map(|i| lines[i].text.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "♪".into());
         let open = act(cx, |s, _, _| {
@@ -79,7 +80,13 @@ impl Sakura {
     pub fn lyrics_view(&self, key: &'static str, compact: bool, window: &Window, cx: &Cx) -> AnyElement {
         let th = t();
         let Some(lines) = self.lyrics() else {
-            return centre().flex_1().px(u(16.)).text_size(u(12.)).text_color(th.z(400)).child("Lyrics aren’t available for this track.").into_any_element();
+            let id = self.queue.track().unwrap_or_default();
+            let text = match self.load_state(&format!("lyrics:{id}")) {
+                Some(Load::Busy) => "Loading lyrics…".to_owned(),
+                Some(Load::Failed(e)) => e.clone(),
+                _ => "Lyrics aren’t available for this track.".to_owned(),
+            };
+            return centre().flex_1().px(u(16.)).text_size(u(12.)).text_color(th.z(400)).child(text).into_any_element();
         };
         let active = self.lyric_at();
         self.follow_lyrics(key, active, window);
@@ -134,12 +141,15 @@ impl Sakura {
                     .when(!on, |d| d.hover(|s| s.text_color(th.z(200))))
                     .child(label)
                     .on_click(act(cx, move |s, _, _| {
-                        s.seek(at);
-                        s.lyrics_held = None;
+                        if at.is_finite() {
+                            s.seek(at);
+                            s.lyrics_held = None;
+                        }
                     })),
             );
         }
-        let list = list.child(div().mt(u(32.)).text_size(u(10.)).text_color(th.z(400)).child("Made-up lyrics")).child(div().h(u(edge)));
+        let from = self.queue.track().and_then(|id| self.lib.lyrics_from.get(id)).cloned().unwrap_or_else(|| "Made-up lyrics".into());
+        let list = list.child(div().mt(u(32.)).text_size(u(10.)).text_color(th.z(400)).child(from)).child(div().h(u(edge)));
         div().flex_1().min_h_0().w_full().child(list).into_any_element()
     }
 }
