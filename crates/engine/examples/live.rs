@@ -63,6 +63,26 @@ fn main() {
                 }
             }
         }
+        // Plays silently for a few seconds, jumps ahead twice, then to the end.
+        "play" => {
+            let streams = Arc::new(Streams::new(client.clone(), None));
+            let p = engine::audio::Player::new(client, streams, || ());
+            p.set_volume(0.);
+            p.load(a(1), 0., true);
+            for step in 0..28 {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                let s = p.status();
+                println!("{:.1}s {:?} {:.2}/{:.1}", t.elapsed().as_secs_f32(), s.phase, s.position, s.duration);
+                match step {
+                    6 => p.seek(s.duration * 0.6),
+                    12 => p.seek(20.),
+                    16 => p.set_playing(false),
+                    18 => p.set_playing(true),
+                    20 => p.seek(s.duration - 2.),
+                    _ => {}
+                }
+            }
+        }
         "raw" => {
             let body = serde_json::from_str(a(2)).unwrap();
             println!("{:#}", client.call(engine::client::App::Music, a(1), body).unwrap());
