@@ -13,3 +13,6 @@ Mock data only for now. Read `docs/STATUS.md` first.
   `python tools/make_fonts.py ../cherry`, or debug builds panic.
 - Check changes with `tools/shot.py` and look at the result. Screenshots go in `logs/` (ignored).
 - Popups are `deferred`, `.occlude()`, and close on `on_mouse_down_out`.
+- Drags are followed on the window (`drag_tracker` in `shell.rs`), because elements on top of the root
+  block its own listeners. Row reordering is in `reorder.rs`: wrap rows in `movable`, use `act_row` for
+  their clicks, and stop left presses on buttons inside them.

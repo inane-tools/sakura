@@ -1,6 +1,7 @@
 //! The queue: pinned sidebar, popup and the expanded player's list, plus the Song tab.
 use crate::app::*;
 use crate::mock::Track;
+use crate::reorder::{RowId, act_row};
 use crate::shell::{BAR_H, Drag};
 use crate::state::{Page, Tab};
 use crate::theme::t;
@@ -83,7 +84,7 @@ impl Sakura {
             .when(popup && tabs.len() > 1, |d| d.child(tool("queue-close", "x").tooltip(tip("Close queue")).on_click(act(cx, |s, _, _| s.popup = None))))
     }
 
-    fn queue_row(&self, track: &Track, current: bool) -> Div {
+    pub fn queue_row(&self, track: &Track, current: bool) -> Div {
         let th = t();
         row().w_full().h(u(48.)).gap(u(12.)).px(u(8.)).rounded(u(6.)).child(art(&track.art, 40., 4.)).child(
             col()
@@ -102,7 +103,7 @@ impl Sakura {
         )
     }
 
-    pub fn queue_list(&self, cx: &Cx) -> Div {
+    pub fn queue_list(&self, scroll: &'static str, cx: &Cx) -> Div {
         let th = t();
         let head = |d: Div| d.mb(u(4.)).px(u(8.)).text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::BOLD).text_color(th.white(1.));
         let Some(now) = self.queue.track().and_then(|id| self.lib.track(id)) else {
@@ -132,58 +133,37 @@ impl Sakura {
             }
             None => head(div()).child("Next up"),
         });
-        let line = || div().absolute().left(u(8.)).right(u(8.)).h(u(2.)).rounded_full().bg(th.accent());
-        let drop = self.drop_at.as_ref().filter(|d| d.0 == "queue" && cx.has_active_drag()).map(|d| d.1);
-        let len = next.len();
-        list.child(col().gap(u(2.)).children(next.iter().enumerate().filter_map(|(i, (id, track_id))| {
+        list.child(col().gap(u(2.)).children(next.iter().filter_map(|(id, track_id)| {
             let (id, track) = (*id, self.lib.track(track_id)?);
-            let drag = DragRow { title: track.title.clone().into(), what: DragWhat::Queue(id) };
-            Some(
-                self.queue_row(track, false)
-                    .id(("queue-row", id))
-                    .relative()
-                    .group("queue-row")
-                    .cursor_pointer()
-                    .hover(|s| s.bg(th.white(0.07)))
-                    .child(
-                        centre()
-                            .id(("queue-remove", id))
-                            .flex_none()
-                            .size(u(28.))
-                            .rounded_full()
-                            .text_color(th.z(400))
-                            .opacity(0.)
-                            .group_hover("queue-row", |s| s.opacity(1.))
-                            .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
-                            .tooltip(tip("Remove from queue"))
-                            .child(ph("x", 16.))
-                            .on_click(act(cx, move |s, _, _| s.queue.remove(id))),
-                    )
-                    .when(drop == Some(i), |d| d.child(line().top(u(-2.))))
-                    .when(drop == Some(len) && i + 1 == len, |d| d.child(line().bottom(u(-2.))))
-                    .on_click(act(cx, move |s, _, _| {
-                        s.queue.jump(id);
-                        s.seek(0.);
-                        s.playing = true;
-                    }))
-                    .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{track_id}")))
-                    .on_drag(drag, |row, _, _, cx| cx.new(|_| row.clone()))
-                    .on_drag_move(cx.listener(move |this, e: &DragMoveEvent<DragRow>, _, cx| {
-                        if e.bounds.contains(&e.event.position) && matches!(e.drag(cx).what, DragWhat::Queue(_)) {
-                            let at = Some(("queue".to_owned(), i + usize::from(e.event.position.y > e.bounds.center().y)));
-                            if this.drop_at != at {
-                                this.drop_at = at;
-                                cx.notify();
-                            }
-                        }
-                    }))
-                    .on_drop(cx.listener(move |this, d: &DragRow, _, cx| {
-                        if let (DragWhat::Queue(id), Some((_, to))) = (&d.what, this.drop_at.take()) {
-                            this.queue.reorder(*id, to);
-                        }
-                        cx.notify();
-                    })),
-            )
+            let body = self
+                .queue_row(track, false)
+                .id(("queue-row", id))
+                .relative()
+                .group("queue-row")
+                .cursor_pointer()
+                .hover(|s| s.bg(th.white(0.07)))
+                .child(
+                    centre()
+                        .id(("queue-remove", id))
+                        .flex_none()
+                        .size(u(28.))
+                        .rounded_full()
+                        .text_color(th.z(400))
+                        .opacity(0.)
+                        .group_hover("queue-row", |s| s.opacity(1.))
+                        .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                        .tooltip(tip("Remove from queue"))
+                        .child(ph("x", 16.))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(act(cx, move |s, _, _| s.queue.remove(id))),
+                )
+                .on_click(act_row(cx, move |s, _, _| {
+                    s.queue.jump(id);
+                    s.seek(0.);
+                    s.playing = true;
+                }))
+                .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{track_id}")));
+            Some(self.movable(RowId::Queue(id), scroll, body, cx))
         })))
     }
 
@@ -271,15 +251,20 @@ impl Sakura {
         let body = match self.queue_tab {
             Tab::Song => self.scroll_area("queue-song", div().px(u(16.)).pb(u(16.)).child(self.song_info(l.queue - 32., cx)), cx).into_any_element(),
             Tab::Lyrics => self.lyrics_view("queue-lyrics", true, window, cx),
-            Tab::Queue => self.scroll_area("queue-list", div().px(u(8.)).pb(u(8.)).child(self.queue_list(cx)), cx).into_any_element(),
+            Tab::Queue => self.scroll_area("queue-list", div().px(u(8.)).pb(u(8.)).child(self.queue_list("queue-list", cx)), cx).into_any_element(),
         };
-        let resize = div().id("queue-resize").absolute().top_0().bottom_0().left(u(-4.)).w(u(8.)).cursor_col_resize().occlude().hover(|s| s.bg(th.accent.a(0.5))).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(|this, _, _, cx| {
-                this.drag = Some(Drag::Queue);
-                cx.stop_propagation();
-            }),
-        );
+        let resize = div()
+            .id("queue-resize")
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(u(-4.))
+            .w(u(8.))
+            .cursor_col_resize()
+            .occlude()
+            .when(matches!(self.drag, Some(Drag::Queue { .. })), |d| d.bg(th.accent.a(0.5)))
+            .hover(|s| s.bg(th.accent.a(0.5)))
+            .on_mouse_down(MouseButton::Left, Self::start_resize(cx, true));
         div()
             .absolute()
             .top(u(if self.settings.window_controls { BAR_H } else { 0. }))
@@ -302,7 +287,7 @@ impl Sakura {
         let width = 384f32.min(l.w - 24.);
         let body = match self.popup_tab {
             Tab::Song => self.scroll_area("popup-song", div().px(u(16.)).pb(u(16.)).child(self.song_info(width - 34., cx)), cx),
-            _ => self.scroll_area("popup-list", div().px(u(12.)).pb(u(12.)).child(self.queue_list(cx)), cx),
+            _ => self.scroll_area("popup-list", div().px(u(12.)).pb(u(12.)).child(self.queue_list("popup-list", cx)), cx),
         };
         let card = glass(col(), 16.)
             .overflow_hidden()
@@ -323,7 +308,7 @@ impl Sakura {
 
     /// The expanded player's queue column.
     pub fn big_queue(&self, cx: &Cx) -> Div {
-        let content = div().px(u(12.)).pb(u(12.)).child(self.queue_list(cx));
+        let content = div().px(u(12.)).pb(u(12.)).child(self.queue_list("big-queue", cx));
         col().flex_1().min_w_0().min_h_0().child(self.queue_header(&[(Tab::Queue, "Queue")], Tab::Queue, true, cx)).child(self.scroll_area("big-queue", content, cx))
     }
 }

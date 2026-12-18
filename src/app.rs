@@ -2,10 +2,10 @@
 //! pages in `views` and everything floating in `overlays`.
 use crate::input::TextInput;
 use crate::mock::{self, Library};
+use crate::reorder::{RowDrag, Rows};
 use crate::shell::{Drag, Lay, Smooth};
 use crate::state::*;
-use crate::theme::{self, DEFAULT_ACCENT, Rgb, Theme, companion, dominant_colour, t, vividify};
-use crate::ui::*;
+use crate::theme::{self, DEFAULT_ACCENT, Rgb, Theme, companion, dominant_colour, vividify};
 use gpui::prelude::*;
 use gpui::*;
 use std::cell::{Cell, RefCell};
@@ -61,33 +61,6 @@ pub struct Menu {
     pub playlist: Option<String>,
 }
 
-/// A row being dragged, and the chip that follows the pointer.
-#[derive(Clone)]
-pub struct DragRow {
-    pub title: SharedString,
-    pub what: DragWhat,
-}
-#[derive(Clone, PartialEq)]
-pub enum DragWhat {
-    Queue(u64),
-    Playlist(String),
-    Folder(String),
-    Pin(String),
-}
-impl Render for DragRow {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        glass(row(), 8.)
-            .px(u(12.))
-            .h(u(32.))
-            .text_size(u(12.))
-            .font_family("Onest")
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(t().white(1.))
-            .shadow(drop_shadow(8., 24., 0.4))
-            .child(self.title.clone())
-    }
-}
-
 pub struct Sakura {
     pub lib: Library,
     pub settings: Settings,
@@ -133,7 +106,10 @@ pub struct Sakura {
 
     pub drag: Option<Drag>,
     /// Where a dragged row would land: a list name and an index.
-    pub drop_at: Option<(String, usize)>,
+    pub row_drag: Option<RowDrag>,
+    /// The current press became a row drag, so its release is not a click.
+    pub row_dragged: bool,
+    pub rows: Rc<RefCell<Rows>>,
     pub search_input: Entity<TextInput>,
     pub name_input: Entity<TextInput>,
     pub text_input: Entity<TextInput>,
@@ -221,7 +197,9 @@ impl Sakura {
             library_sorted: false,
             channel: 0,
             drag: None,
-            drop_at: None,
+            row_drag: None,
+            row_dragged: false,
+            rows: Default::default(),
             search_input,
             name_input,
             text_input,
@@ -502,7 +480,8 @@ impl Sakura {
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
         let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input].iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
-            if self.menu.take().is_some() || self.popup.take().is_some() {
+            if self.cancel_row() {
+            } else if self.menu.take().is_some() || self.popup.take().is_some() {
             } else if self.dialog.is_some() || self.search_open {
                 self.close_dialog(window, cx);
             } else if self.drawer {

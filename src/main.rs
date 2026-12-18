@@ -7,6 +7,7 @@ mod glyphs;
 mod input;
 mod mock;
 mod overlays;
+mod reorder;
 mod shell;
 mod show;
 mod state;
