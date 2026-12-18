@@ -1,0 +1,285 @@
+//! Window layout: where the bars, the page and the overlays go, plus scrolling and drags.
+use crate::app::{Cx, Sakura};
+use crate::theme::t;
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+use std::time::Instant;
+
+/// Cherry renders its desktop layout 10% larger than the browser's.
+const ZOOM_BASE: f32 = 1.1;
+pub const BAR_H: f32 = 48.;
+
+/// What the held mouse button is moving.
+#[derive(Clone)]
+pub enum Drag {
+    Seek(Bounds<Pixels>),
+    Volume(Bounds<Pixels>),
+    Zoom(Bounds<Pixels>),
+    Scrobble(Bounds<Pixels>),
+    Sidebar,
+    Queue,
+    Scroll { handle: ScrollHandle, from: f32, mouse: f32, ratio: f32 },
+}
+
+/// A scroller easing to a position.
+pub struct Smooth {
+    handle: ScrollHandle,
+    horizontal: bool,
+    from: f32,
+    to: f32,
+    start: Instant,
+}
+
+/// Sizes for this frame, in layout pixels (see [`u`]).
+#[derive(Clone, Copy, Default)]
+pub struct Lay {
+    pub w: f32,
+    pub h: f32,
+    pub narrow: bool,
+    /// The inline sidebar's width, 0 without one.
+    pub side: f32,
+    pub queue: f32,
+    pub queue_fits: bool,
+    pub player_h: f32,
+    pub left: f32,
+    pub right: f32,
+}
+
+impl Sakura {
+    pub fn scroll(&self, key: &str) -> ScrollHandle {
+        self.scrolls.borrow_mut().entry(key.to_owned()).or_default().clone()
+    }
+    pub fn scroll_to(&self, key: &str, horizontal: bool, to: f32) {
+        let handle = self.scroll(key);
+        let (off, max) = (handle.offset(), handle.max_offset());
+        let (from, max): (f32, f32) = if horizontal { (off.x.into(), max.x.into()) } else { (off.y.into(), max.y.into()) };
+        let mut list = self.smooth.borrow_mut();
+        list.retain(|s| s.horizontal != horizontal || s.handle.bounds() != handle.bounds());
+        list.push(Smooth { handle, horizontal, from, to: to.clamp(-max.abs(), 0.), start: Instant::now() });
+    }
+    fn step_smooth(&self, window: &Window) {
+        let mut list = self.smooth.borrow_mut();
+        list.retain(|s| {
+            let k = (s.start.elapsed().as_secs_f32() / 0.32).min(1.);
+            let v = px(s.from + (s.to - s.from) * (1. - (1. - k).powi(3)));
+            let off = s.handle.offset();
+            s.handle.set_offset(if s.horizontal { point(v, off.y) } else { point(off.x, v) });
+            k < 1.
+        });
+        if !list.is_empty() {
+            window.request_animation_frame();
+        }
+    }
+    /// An invisible layer that records where its parent is, for sliders.
+    pub fn measure(&self, key: &'static str) -> impl IntoElement + use<> {
+        let cell = self.bounds.borrow_mut().entry(key).or_default().clone();
+        canvas(move |b, _, _| cell.set(b), |_, _, _, _| {}).absolute().inset_0()
+    }
+    pub fn bounds_of(&self, key: &'static str) -> Bounds<Pixels> {
+        self.bounds.borrow().get(key).map(|c| c.get()).unwrap_or_default()
+    }
+    /// Starts a slider drag on press and applies the pressed position at once.
+    pub fn start_drag(cx: &Cx, key: &'static str, kind: fn(Bounds<Pixels>) -> Drag) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+            this.drag = Some(kind(this.bounds_of(key)));
+            this.drag_to(e.position, window);
+            cx.stop_propagation();
+            cx.notify();
+        })
+    }
+    fn drag_to(&mut self, at: Point<Pixels>, window: &Window) {
+        let unit = f32::from(window.rem_size()) / 16.;
+        let x = f32::from(at.x) / unit;
+        let across = |b: &Bounds<Pixels>| ((at.x - b.left()) / b.size.width.max(px(1.))).clamp(0., 1.);
+        match self.drag.clone() {
+            Some(Drag::Seek(b)) => self.seek(across(&b) * self.duration()),
+            Some(Drag::Volume(b)) => self.set_volume((b.bottom() - at.y) / b.size.height.max(px(1.))),
+            // Applied on release: the slider would move under the pointer while zooming.
+            Some(Drag::Zoom(b)) => self.zoom_draft = Some(((0.5 + across(&b) * 1.5) * 10.).round() / 10.),
+            Some(Drag::Scrobble(b)) => self.settings.scrobble = (1. + across(&b) * 99.).round(),
+            Some(Drag::Sidebar) => {
+                let w = if self.settings.sidebar_right { self.lay.w - x } else { x };
+                self.settings.sidebar_width = w.clamp(176., 440.);
+            }
+            Some(Drag::Queue) => {
+                let right = if self.settings.sidebar_right { self.lay.side } else { 0. };
+                self.settings.queue_width = (self.lay.w - right - x).clamp(260., 480.);
+            }
+            Some(Drag::Scroll { handle, from, mouse, ratio }) => {
+                let y = from - (f32::from(at.y) - mouse) * ratio;
+                handle.set_offset(point(handle.offset().x, px(y.clamp(-f32::from(handle.max_offset().y).abs(), 0.))));
+            }
+            None => {}
+        }
+    }
+    /// The app's thin overlay scrollbar for a tracked vertical scroller.
+    fn scrollbar(&self, key: &str, top_inset: f32, cx: &Cx) -> Option<AnyElement> {
+        let handle = self.scroll(key);
+        let (view, max) = (f32::from(handle.bounds().size.height) - top_inset, f32::from(handle.max_offset().y).abs());
+        if max < 1. || view < 1. {
+            return None;
+        }
+        let size = (view * view / (view + max)).max(32.);
+        let travel = (view - size - 4.).max(1.);
+        let top = top_inset + 2. - f32::from(handle.offset().y) / max * travel;
+        let held = matches!(&self.drag, Some(Drag::Scroll { handle: h, .. }) if h.bounds() == handle.bounds());
+        Some(
+            div()
+                .id(SharedString::from(format!("bar-{key}")))
+                .absolute()
+                .right_0()
+                .top(px(top))
+                .h(px(size))
+                .w(u(12.))
+                .flex()
+                .justify_end()
+                .pr(u(2.))
+                .occlude()
+                .when(!held, |d| d.opacity(0.).group_hover("scroll", |s| s.opacity(1.)))
+                .child(div().w(u(4.)).h_full().rounded_full().bg(t().scrollbar()))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    let (from, mouse) = (handle.offset().y.into(), e.position.y.into());
+                    this.drag = Some(Drag::Scroll { handle: handle.clone(), from, mouse, ratio: max / travel });
+                    cx.stop_propagation();
+                }))
+                .into_any_element(),
+        )
+    }
+    /// A vertical scroller with the overlay scrollbar, filling its flex parent.
+    pub fn scroll_area(&self, key: &str, content: impl IntoElement, cx: &Cx) -> Div {
+        // The page scrolls under the title bar, so its scrollbar starts below that.
+        let inset = if key == "main" { f32::from(self.rem) * BAR_H / 16. } else { 0. };
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .group("scroll")
+            .child(div().id(SharedString::from(key.to_owned())).size_full().overflow_y_scroll().track_scroll(&self.scroll(key)).child(content))
+            .children(self.scrollbar(key, inset, cx))
+    }
+
+    fn measure_layout(&mut self, window: &mut Window) {
+        let scale = ZOOM_BASE * self.settings.zoom;
+        self.rem = px(16. * scale);
+        window.set_rem_size(self.rem);
+        let size = window.viewport_size();
+        let (w, h) = (f32::from(size.width) / scale, f32::from(size.height) / scale);
+        let s = &self.settings;
+        let narrow = w < 820.;
+        let side = match (narrow, s.compact_sidebar) {
+            (true, _) => 0.,
+            (_, true) => 56.,
+            _ => s.sidebar_width,
+        };
+        let queue_fits = w >= (side + s.queue_width + 540.).max(820.);
+        let queue = if queue_fits && !s.queue_hidden { s.queue_width } else { 0. };
+        let (left, right) = if s.sidebar_right { (0., side) } else { (side, 0.) };
+        self.lay = Lay { w, h, narrow, side, queue, queue_fits, player_h: if w < 720. { 120. } else { 72. }, left, right };
+    }
+
+    fn toast_view(&self) -> Option<AnyElement> {
+        let th = t();
+        let (text, at) = self.toast.as_ref()?;
+        let id = SharedString::from(format!("toast-{at:?}"));
+        let card = glass(row(), 12.)
+            .gap(u(12.))
+            .max_w(u(576.))
+            .px(u(16.))
+            .py(u(12.))
+            .text_size(u(14.))
+            .line_height(u(20.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(th.white(1.))
+            .shadow(drop_shadow(8., 20., 0.3))
+            .child(ph("info", 16.).text_color(th.accent()))
+            .child(text.clone());
+        Some(div().absolute().left_0().right_0().top(u(56.)).flex().justify_center().px(u(16.)).child(fly_in(card, id, -12., 240)).into_any_element())
+    }
+}
+
+impl Render for Sakura {
+    fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        self.update_theme(window);
+        self.measure_layout(window);
+        self.step_smooth(window);
+        let (th, l) = (t(), self.lay);
+
+        let mut root = div()
+            .id("root")
+            .key_context("Sakura")
+            .track_focus(&self.focus)
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .bg(th.surface.solid())
+            .font_family("Onest")
+            .text_size(u(16.))
+            .line_height(relative(1.5))
+            .text_color(th.z(100))
+            .on_key_down(cx.listener(Self::key))
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
+                if this.drag.is_some() {
+                    if e.pressed_button.is_none() {
+                        this.end_drag();
+                    }
+                    this.drag_to(e.position, window);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                if this.drag.is_some() || this.drop_at.take().is_some() {
+                    this.end_drag();
+                    cx.notify();
+                }
+            }))
+            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|this, _, _, cx| {
+                this.back();
+                cx.notify();
+            }));
+
+        if self.gate.is_some() {
+            return root
+                .child(self.gate_view(cx))
+                .child(self.titlebar(window, cx))
+                .children(self.toast_view());
+        }
+        root = root.child(div().absolute().top_0().left_0().right_0().h(u(220.)).bg(th.shell_wash()));
+        if self.expanded {
+            root = root.child(self.big_player(window, cx)).child(self.titlebar(window, cx));
+        } else {
+            let page = fade_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), 180);
+            let padded = div().px(u(24.)).pt(u(BAR_H)).pb(u(l.player_h + 40.)).child(page);
+            root = root
+                .child(
+                    col()
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(u(l.left))
+                        .right(u(l.right + l.queue))
+                        .child(self.scroll_area("main", padded, cx)),
+                )
+                .when(l.side > 0., |d| d.child(self.sidebar(false, cx)))
+                .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
+                .child(self.titlebar(window, cx))
+                .child(self.compact_player(cx))
+                .children(self.up_next(cx));
+        }
+        root.when(self.drawer && l.narrow, |d| d.child(self.drawer_view(cx)))
+            .children(self.search_view(cx))
+            .children(self.dialog_view(cx))
+            .children(self.menu_view(cx))
+            .children(self.toast_view())
+    }
+}
+
+impl Sakura {
+    fn end_drag(&mut self) {
+        self.drag = None;
+        if let Some(z) = self.zoom_draft.take() {
+            self.settings.zoom = z;
+        }
+    }
+}

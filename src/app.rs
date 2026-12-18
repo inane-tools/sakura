@@ -1,0 +1,593 @@
+//! The app's state and behaviour. The window layout is in `shell`, bars live in `chrome`,
+//! pages in `views` and everything floating in `overlays`.
+use crate::input::TextInput;
+use crate::mock::{self, Library};
+use crate::shell::{Drag, Lay, Smooth};
+use crate::state::*;
+use crate::theme::{self, DEFAULT_ACCENT, Rgb, Theme, companion, dominant_colour, t, vividify};
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+pub const APP_NAME: &str = "Cherry";
+pub const VERSION: &str = "2.4.2";
+pub const CODENAME: &str = "Wakkanai";
+const THEME_EASE_MS: f32 = 300.;
+
+pub type Cx<'a> = Context<'a, Sakura>;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Popup {
+    Account,
+    Channels,
+    New,
+    Volume,
+    Sleep,
+    UpNext,
+    Dropdown(&'static str),
+}
+
+#[derive(Clone, PartialEq)]
+pub enum Dialog {
+    /// New playlist, with tracks to put in it.
+    NewPlaylist(Vec<String>),
+    EditPlaylist(String),
+    DeletePlaylist(String),
+    /// Choose a playlist to add tracks to.
+    Picker(Vec<String>),
+    Folder(Option<String>),
+    Credits(String),
+    Shortcuts,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Gate {
+    Disclaimer,
+    SignIn,
+    Waiting,
+    Account,
+    Done,
+}
+
+/// A right-click menu for a `kind:id` reference.
+pub struct Menu {
+    pub at: Point<Pixels>,
+    pub key: String,
+    /// The playlist page a song row was opened from.
+    pub playlist: Option<String>,
+}
+
+/// A row being dragged, and the chip that follows the pointer.
+#[derive(Clone)]
+pub struct DragRow {
+    pub title: SharedString,
+    pub what: DragWhat,
+}
+#[derive(Clone, PartialEq)]
+pub enum DragWhat {
+    Queue(u64),
+    Playlist(String),
+    Folder(String),
+    Pin(String),
+}
+impl Render for DragRow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        glass(row(), 8.)
+            .px(u(12.))
+            .h(u(32.))
+            .text_size(u(12.))
+            .font_family("Onest")
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(t().white(1.))
+            .shadow(drop_shadow(8., 24., 0.4))
+            .child(self.title.clone())
+    }
+}
+
+pub struct Sakura {
+    pub lib: Library,
+    pub settings: Settings,
+    pub page: Page,
+    history: Vec<(Page, f32)>,
+    /// Counts navigations, so each page visit fades in once.
+    pub visit: u64,
+    pub greeting: String,
+
+    pub queue: Queue,
+    pub playing: bool,
+    position: f32,
+    ticked: Instant,
+    pub volume: f32,
+    pub muted: bool,
+    pub shuffle: bool,
+    pub repeat: Repeat,
+    pub sleep: Sleep,
+
+    pub queue_tab: Tab,
+    pub popup_tab: Tab,
+    pub expanded: bool,
+    pub expand_count: u64,
+    pub panel: Panel,
+    pub video: bool,
+    pub drawer: bool,
+    pub popup: Option<Popup>,
+    popup_closed: Option<(Popup, Instant)>,
+    pub menu: Option<Menu>,
+    pub dialog: Option<Dialog>,
+    pub search_open: bool,
+    pub search_filter: usize,
+    pub gate: Option<Gate>,
+    pub gate_accepted: bool,
+    pub toast: Option<(SharedString, Instant)>,
+
+    pub collapsed: HashSet<String>,
+    pub folder_open: Option<String>,
+    pub open_sections: HashSet<&'static str>,
+    pub home_filter: Option<usize>,
+    pub library_sorted: bool,
+    pub channel: usize,
+
+    pub drag: Option<Drag>,
+    /// Where a dragged row would land: a list name and an index.
+    pub drop_at: Option<(String, usize)>,
+    pub search_input: Entity<TextInput>,
+    pub name_input: Entity<TextInput>,
+    pub text_input: Entity<TextInput>,
+    pub accent_input: Entity<TextInput>,
+
+    pub lay: Lay,
+    pub rem: Pixels,
+    /// The zoom being chosen on the Settings slider.
+    pub zoom_draft: Option<f32>,
+    pub scrolls: RefCell<HashMap<String, ScrollHandle>>,
+    pub smooth: RefCell<Vec<Smooth>>,
+    pub bounds: RefCell<HashMap<&'static str, Rc<Cell<Bounds<Pixels>>>>>,
+    pub lyric_line: Cell<Option<usize>>,
+    /// The user scrolled the lyrics: leave them alone for a moment.
+    pub lyrics_held: Option<Instant>,
+    theme_from: Theme,
+    theme_to: Theme,
+    theme_at: Option<Instant>,
+    colours: RefCell<HashMap<String, Option<Rgb>>>,
+    pub focus: FocusHandle,
+    _ticker: Task<()>,
+    _subs: Vec<Subscription>,
+}
+
+impl Sakura {
+    pub fn new(window: &mut Window, cx: &mut Cx) -> Self {
+        let lib = mock::load();
+        let queue = Queue::new(lib.queue.tracks.clone(), 0, source_of(&lib, &lib.queue.source));
+        let input = |hint: &'static str, cx: &mut Cx| cx.new(|cx| TextInput::new(hint, cx));
+        let search_input = input("Search songs, albums, artists…", cx);
+        let name_input = input("Name", cx);
+        let text_input = input("Description (optional)", cx);
+        let accent_input = input("#ff4d5e", cx);
+        let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
+        for i in [&search_input, &name_input, &text_input, &accent_input] {
+            subs.push(cx.observe(i, |_, _, cx| cx.notify()));
+        }
+        let ticker = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(250)).await;
+                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let start = Theme::new(false, true, false, DEFAULT_ACCENT);
+        let mut this = Sakura {
+            lib,
+            settings: Settings::default(),
+            page: Page::Home,
+            history: vec![],
+            visit: 0,
+            greeting: String::new(),
+            queue,
+            playing: false,
+            position: 34.,
+            ticked: Instant::now(),
+            volume: 0.8,
+            muted: false,
+            shuffle: false,
+            repeat: Repeat::Off,
+            sleep: Sleep::Off,
+            queue_tab: Tab::Song,
+            popup_tab: Tab::Queue,
+            expanded: false,
+            expand_count: 0,
+            panel: Panel::Art,
+            video: false,
+            drawer: false,
+            popup: None,
+            popup_closed: None,
+            menu: None,
+            dialog: None,
+            search_open: false,
+            search_filter: 0,
+            gate: None,
+            gate_accepted: false,
+            toast: None,
+            collapsed: HashSet::from(["f2".to_owned()]),
+            folder_open: None,
+            open_sections: HashSet::new(),
+            home_filter: None,
+            library_sorted: false,
+            channel: 0,
+            drag: None,
+            drop_at: None,
+            search_input,
+            name_input,
+            text_input,
+            accent_input,
+            lay: Lay::default(),
+            rem: px(16.),
+            zoom_draft: None,
+            scrolls: Default::default(),
+            smooth: Default::default(),
+            bounds: Default::default(),
+            lyric_line: Cell::new(None),
+            lyrics_held: None,
+            theme_from: start,
+            theme_to: start,
+            theme_at: None,
+            colours: Default::default(),
+            focus,
+            _ticker: ticker,
+            _subs: subs,
+        };
+        this.greeting = this.make_greeting();
+        crate::show::apply(&mut this, window, cx);
+        let target = this.target_theme(window);
+        (this.theme_from, this.theme_to) = (target, target);
+        this
+    }
+
+    // ---- Playback (simulated) ----
+
+    pub fn duration(&self) -> f32 {
+        self.queue.track().and_then(|id| self.lib.track(id)).map_or(0., |t| t.seconds)
+    }
+    /// The playback clock, between ticks too.
+    pub fn now(&self) -> f32 {
+        let extra = if self.playing { self.ticked.elapsed().as_secs_f32() } else { 0. };
+        (self.position + extra).min(self.duration())
+    }
+    fn tick(&mut self, cx: &mut Cx) {
+        let dt = self.ticked.elapsed().as_secs_f32();
+        if self.playing {
+            self.position += dt;
+            if let Sleep::Time(m, left) = self.sleep {
+                self.sleep = if left <= dt { Sleep::Off } else { Sleep::Time(m, left - dt) };
+                self.playing = left > dt;
+            }
+            if self.position >= self.duration() {
+                self.ended();
+            }
+            cx.notify();
+        }
+        self.ticked = Instant::now();
+        if self.toast.as_ref().is_some_and(|t| t.1.elapsed() > Duration::from_secs(6)) {
+            self.toast = None;
+            cx.notify();
+        }
+    }
+    fn ended(&mut self) {
+        self.position = 0.;
+        if self.sleep == Sleep::Track {
+            self.sleep = Sleep::Off;
+            self.playing = false;
+        } else if self.repeat != Repeat::One && !self.queue.advance(self.repeat == Repeat::All) {
+            self.playing = false;
+        }
+    }
+    pub fn toggle_play(&mut self) {
+        if self.queue.track().is_some() {
+            self.seek(self.now());
+            self.playing = !self.playing;
+        }
+    }
+    pub fn seek(&mut self, to: f32) {
+        self.position = to.clamp(0., self.duration());
+        self.ticked = Instant::now();
+    }
+    pub fn next(&mut self) {
+        if !self.queue.advance(self.repeat == Repeat::All) {
+            self.playing = false;
+        }
+        self.seek(0.);
+    }
+    pub fn prev(&mut self) {
+        // Like most players: back to the start first, then to the previous track.
+        if self.now() <= 3. && self.queue.current > 0 {
+            self.queue.current -= 1;
+        }
+        self.seek(0.);
+    }
+    pub fn play(&mut self, tracks: Vec<String>, start: usize, source: Option<(String, Page)>) {
+        if tracks.is_empty() {
+            return;
+        }
+        self.queue = Queue::new(tracks, start, source);
+        if self.shuffle {
+            self.queue.shuffle();
+        }
+        self.seek(0.);
+        self.playing = true;
+    }
+    /// Plays a `kind:id` reference.
+    pub fn play_key(&mut self, key: &str, shuffle: bool) {
+        let tracks = self.lib.tracks_of(key);
+        let source = if key.starts_with("song:") {
+            self.lib.item(key).map(|i| (format!("{} radio", i.title), Page::Home))
+        } else {
+            source_of(&self.lib, key)
+        };
+        self.shuffle |= shuffle;
+        let start = if shuffle { tracks.len() / 3 } else { 0 };
+        self.play(tracks, start, source);
+    }
+    pub fn toggle_shuffle(&mut self) {
+        self.shuffle = !self.shuffle;
+        if self.shuffle {
+            self.queue.shuffle();
+        }
+    }
+    pub fn cycle_repeat(&mut self) {
+        self.repeat = match self.repeat {
+            Repeat::Off => Repeat::All,
+            Repeat::All => Repeat::One,
+            Repeat::One => Repeat::Off,
+        };
+    }
+    pub fn set_volume(&mut self, v: f32) {
+        self.volume = v.clamp(0., 1.);
+        self.muted = false;
+    }
+
+    // ---- Navigation and overlays ----
+
+    pub fn go(&mut self, page: Page) {
+        self.menu = None;
+        self.popup = None;
+        self.drawer = false;
+        self.search_open = false;
+        self.expanded = false;
+        if page == self.page {
+            self.scroll("main").set_offset(point(px(0.), px(0.)));
+            return;
+        }
+        let y = self.scroll("main").offset().y;
+        let old = std::mem::replace(&mut self.page, page);
+        self.history.push((old, y.into()));
+        self.entered(0.);
+    }
+    /// Opens whatever a `kind:id` reference points at; songs play.
+    pub fn open_key(&mut self, key: &str) {
+        match Page::of(key) {
+            Some(page) => self.go(page),
+            None => self.play_key(key, false),
+        }
+    }
+    pub fn can_back(&self) -> bool {
+        !self.history.is_empty() || self.expanded
+    }
+    pub fn back(&mut self) {
+        if self.expanded {
+            self.expanded = false;
+        } else if let Some((page, y)) = self.history.pop() {
+            self.page = page;
+            self.entered(y);
+        }
+    }
+    fn entered(&mut self, y: f32) {
+        self.visit += 1;
+        self.folder_open = None;
+        self.smooth.borrow_mut().clear();
+        self.scroll("main").set_offset(point(px(0.), px(y)));
+        if self.page == Page::Home {
+            self.greeting = self.make_greeting();
+        }
+    }
+    pub fn expand(&mut self, on: bool) {
+        self.expanded = on;
+        self.expand_count += u64::from(on);
+        self.popup = None;
+        self.drawer = false;
+        self.lyric_line.set(None);
+    }
+    pub fn open_search(&mut self, window: &mut Window, cx: &mut Cx) {
+        self.search_open = true;
+        self.popup = None;
+        self.menu = None;
+        self.search_input.read(cx).focus_handle(cx).focus(window, cx);
+    }
+    pub fn open_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Cx) {
+        self.menu = None;
+        self.popup = None;
+        let (name, text) = match &dialog {
+            Dialog::EditPlaylist(id) => self.lib.playlist(id).map(|p| (p.title.clone(), p.description.clone())).unwrap_or_default(),
+            Dialog::Folder(Some(id)) => (self.lib.folder(id).map(|f| f.name.clone()).unwrap_or_default(), String::new()),
+            _ => Default::default(),
+        };
+        let typed = matches!(dialog, Dialog::NewPlaylist(_) | Dialog::EditPlaylist(_) | Dialog::Folder(_));
+        self.name_input.update(cx, |i, cx| i.set_text(&name, cx));
+        self.text_input.update(cx, |i, cx| i.set_text(&text, cx));
+        let focus = if typed { self.name_input.read(cx).focus_handle(cx) } else { self.focus.clone() };
+        focus.focus(window, cx);
+        self.dialog = Some(dialog);
+    }
+    pub fn close_dialog(&mut self, window: &mut Window, cx: &mut Cx) {
+        self.dialog = None;
+        self.search_open = false;
+        self.focus.focus(window, cx);
+    }
+    pub fn notice(&mut self, text: impl Into<SharedString>) {
+        self.toast = Some((text.into(), Instant::now()));
+    }
+    /// Opens a popup, or leaves it closed when the press that led here just closed it.
+    pub fn toggle_popup(&mut self, popup: Popup) {
+        let just = self.popup_closed.take().is_some_and(|(p, at)| p == popup && at.elapsed() < Duration::from_millis(600));
+        self.popup = if self.popup == Some(popup) || just { None } else { Some(popup) };
+        self.menu = None;
+    }
+    pub fn close_popup(&mut self) {
+        if let Some(p) = self.popup.take() {
+            self.popup_closed = Some((p, Instant::now()));
+        }
+    }
+
+    fn make_greeting(&self) -> String {
+        let name = self.lib.channels[self.channel].name.split(' ').next().unwrap_or_default().to_owned();
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let lines = ["Good evening", "Time to unwind", "Settle in", "Welcome back", "Pick something good", "Your music is waiting", "Make yourself at home"];
+        let line = if self.visit == 0 { lines[0] } else { lines[secs as usize % lines.len()] };
+        format!("{line}, {name}.")
+    }
+
+    // ---- Theme ----
+
+    fn art_colour(&self, art: &str) -> Option<Rgb> {
+        *self.colours.borrow_mut().entry(art.to_owned()).or_insert_with(|| {
+            let file = crate::Assets::get(&format!("art/s/{art}.jpg"))?;
+            let small = image::load_from_memory(&file.data).ok()?.thumbnail_exact(24, 24).to_rgb8();
+            dominant_colour(small.pixels().map(|p| p.0))
+        })
+    }
+    fn is_light(&self, window: &Window) -> bool {
+        match self.settings.theme {
+            ThemeMode::Light => true,
+            ThemeMode::Dark => false,
+            ThemeMode::System => matches!(window.appearance(), WindowAppearance::Light | WindowAppearance::VibrantLight),
+        }
+    }
+    fn target_theme(&self, window: &Window) -> Theme {
+        let s = &self.settings;
+        let raw = match &s.accent {
+            Some(h) => Rgb::parse(h).map(|c| (c, companion(c))),
+            None => {
+                let art = self.queue.track().and_then(|id| self.lib.track(id)).map(|t| t.art.clone());
+                art.and_then(|a| self.art_colour(&a)).map(|c| (vividify(c), companion(vividify(c))))
+            }
+        };
+        Theme::new(self.is_light(window), s.gradients, s.tinted, raw.unwrap_or(DEFAULT_ACCENT))
+    }
+    /// Sets this frame's palette, easing 300ms toward a changed one.
+    pub fn update_theme(&mut self, window: &Window) {
+        let target = self.target_theme(window);
+        let shown = |s: &Self| {
+            let k = s.theme_at.map_or(1., |at| at.elapsed().as_secs_f32() * 1000. / THEME_EASE_MS);
+            if k >= 1. { s.theme_to } else { Theme::between(&s.theme_from, &s.theme_to, 0.5 - (k * std::f32::consts::PI).cos() / 2.) }
+        };
+        if target != self.theme_to {
+            self.theme_from = shown(self);
+            self.theme_to = target;
+            self.theme_at = Some(Instant::now());
+        }
+        theme::set(shown(self));
+        if self.theme_at.is_some_and(|at| at.elapsed().as_secs_f32() * 1000. < THEME_EASE_MS) {
+            window.request_animation_frame();
+        } else {
+            self.theme_at = None;
+        }
+    }
+
+    // ---- Keyboard ----
+
+    pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
+        let k = &e.keystroke;
+        let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
+        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input]
+            .iter()
+            .any(|i| i.read(cx).focus_handle(cx).is_focused(window));
+        if key == "escape" {
+            if self.menu.take().is_some() || self.popup.take().is_some() {
+            } else if self.dialog.is_some() || self.search_open {
+                self.close_dialog(window, cx);
+            } else if self.drawer {
+                self.drawer = false;
+            } else if typing {
+                self.focus.focus(window, cx);
+            } else {
+                self.expanded = false;
+            }
+            return cx.notify();
+        }
+        if key == "enter" && typing {
+            if self.dialog.is_some() {
+                self.confirm_dialog(window, cx);
+            } else if !self.search_open {
+                self.apply_accent_input(cx);
+                self.focus.focus(window, cx);
+            }
+            return cx.notify();
+        }
+        if typing || self.gate.is_some() || k.modifiers.alt || (e.is_held && !matches!(key, "left" | "right" | "up" | "down")) {
+            return;
+        }
+        match (ctrl, key) {
+            (false, "space" | "k") => self.toggle_play(),
+            (true, "right") => self.next(),
+            (true, "left") => self.prev(),
+            (false, "right") => self.seek(self.now() + 5.),
+            (false, "left") => self.seek(self.now() - 5.),
+            (false, "l") => self.seek(self.now() + 10.),
+            (false, "j") => self.seek(self.now() - 10.),
+            (true, "up") => self.set_volume(self.volume + 0.05),
+            (true, "down") => self.set_volume(self.volume - 0.05),
+            (false, "m") => self.muted = !self.muted,
+            (false, "s") => self.toggle_shuffle(),
+            (false, "r") => self.cycle_repeat(),
+            (true, "f") | (false, "/") => self.open_search(window, cx),
+            (true, ",") => self.go(Page::Settings),
+            _ => return,
+        }
+        cx.notify();
+    }
+    pub fn apply_accent_input(&mut self, cx: &mut Cx) {
+        let text = self.accent_input.read(cx).text().to_owned();
+        match Rgb::parse(&text) {
+            Some(c) => self.settings.accent = Some(c.to_hex()),
+            None => self.notice("Enter a colour like #ff4d5e."),
+        }
+    }
+}
+
+pub fn source_of(lib: &Library, key: &str) -> Option<(String, Page)> {
+    Some((lib.item(key)?.title, Page::of(key)?))
+}
+
+/// A click handler that updates the app and redraws.
+pub fn act(cx: &Cx, f: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let this = cx.entity().downgrade();
+    move |_, window, cx| {
+        cx.stop_propagation();
+        this.update(cx, |this, cx| {
+            f(this, window, cx);
+            cx.notify();
+        })
+        .ok();
+    }
+}
+/// Opens the right-click menu for a reference.
+pub fn menu_for(cx: &Cx, key: impl Into<String>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    menu_in(cx, key, None)
+}
+pub fn menu_in(cx: &Cx, key: impl Into<String>, playlist: Option<String>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let (this, key) = (cx.entity().downgrade(), key.into());
+    move |e, _, cx| {
+        cx.stop_propagation();
+        this.update(cx, |this, cx| {
+            this.menu = Some(Menu { at: e.position, key: key.clone(), playlist: playlist.clone() });
+            this.popup = None;
+            cx.notify();
+        })
+        .ok();
+    }
+}

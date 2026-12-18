@@ -1,0 +1,346 @@
+//! Home, Explore, Library, Profile, Browse and the playlist, album and artist pages.
+use super::columns;
+use crate::app::*;
+use crate::mock::{Folder, Item, Playlist, Section};
+use crate::state::Page;
+use crate::theme::{BLACK, WHITE, t};
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+
+/// A shelf made up on the spot, for pages the mock data has no sections for.
+fn section(title: &str, layout: &str, items: Vec<String>) -> Section {
+    Section { title: title.into(), layout: layout.into(), rows: 4, more: false, subtitle: String::new(), art: String::new(), round: false, buttons: vec![], items }
+}
+fn count(n: usize) -> String {
+    format!("{n} {}", if n == 1 { "playlist" } else { "playlists" })
+}
+
+impl Sakura {
+    fn filters(&self, cx: &Cx) -> Div {
+        let th = t();
+        let chip = |label: &str, on: bool, value: Option<usize>| {
+            div()
+                .id(SharedString::from(format!("filter-{label}")))
+                .flex_none()
+                .rounded_full()
+                .px(u(16.))
+                .py(u(8.))
+                .text_size(u(13.))
+                .line_height(u(19.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(200)).hover(|s| s.bg(th.control_hover())) })
+                .child(label.to_owned())
+                .on_click(act(cx, move |s, _, _| {
+                    s.home_filter = value;
+                    s.visit += 1;
+                }))
+        };
+        let handle = self.scroll("filters");
+        let (x, max) = (-f32::from(handle.offset().x), f32::from(handle.max_offset().x).abs());
+        let arrow = |id: &'static str, icon: &str, off: bool, dir: f32| {
+            nav_button(id, 32., ph(icon, 20.)).when(off, |d| d.opacity(0.3).cursor_default()).on_click(act(cx, move |s, _, _| {
+                let h = s.scroll("filters");
+                s.scroll_to("filters", true, f32::from(h.offset().x) - dir * f32::from(h.bounds().size.width) * 0.7);
+            }))
+        };
+        let strip = row().flex_none().gap(u(8.)).child(chip("All", self.home_filter.is_none(), None)).children(self.lib.filters.iter().enumerate().map(|(i, f)| chip(f, self.home_filter == Some(i), Some(i))));
+        row()
+            .my(u(20.))
+            .gap(u(12.))
+            .when(max > 1., |d| d.child(arrow("filters-left", "caret-left", x < 1., -1.)))
+            .child(div().id("filters").flex().flex_1().min_w_0().overflow_hidden().track_scroll(&handle).child(strip))
+            .when(max > 1., |d| d.child(arrow("filters-right", "caret-right", x > max - 1., 1.)))
+            .child(nav_button("refresh", 32., ph("arrow-clockwise", 20.)).tooltip(tip("Refresh recommendations")).on_click(act(cx, |s, _, _| s.visit += 1)))
+    }
+
+    pub(super) fn home_page(&self, cx: &Cx) -> Div {
+        let shift = self.home_filter.map_or(0, |f| f + 1);
+        let shelves = self.lib.home.iter().enumerate().map(|(i, s)| {
+            let mut s = s.clone();
+            if !s.items.is_empty() {
+                // Another filter is the same feed in another order.
+                let by = shift * 3 % s.items.len();
+                s.items.rotate_left(by);
+            }
+            let hero = i == 0;
+            div().mb(u(32.)).child(self.shelf_heading(&s, hero, cx)).child(self.shelf("home", &s, hero, cx))
+        });
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(self.filters(cx)).children(shelves)
+    }
+
+    pub(super) fn explore_page(&self, cx: &Cx) -> Div {
+        let shelves = self.lib.explore.iter().map(|s| div().mb(u(36.)).child(self.shelf_heading(s, false, cx)).child(self.shelf("explore", s, false, cx)));
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title("Explore").my(u(24.))).children(shelves)
+    }
+
+    /// Everything behind a shelf's title, or a mood.
+    pub(super) fn browse_page(&self, title: &str, cx: &Cx) -> Div {
+        let found = self.lib.home.iter().chain(&self.lib.explore).find(|s| s.title == title);
+        let body = match found {
+            Some(s) if s.layout == "buttons" => div().flex().flex_wrap().gap(u(12.)).children(s.buttons.iter().map(|b| self.mood_button(b, cx))),
+            Some(s) if s.layout == "songs" => {
+                let items: Vec<Item> = s.items.iter().filter_map(|k| self.lib.item(k)).collect();
+                col().mx(u(-8.)).gap(u(2.)).children(items.iter().map(|i| self.song_row("browse", i, cx)))
+            }
+            _ => {
+                let keys: Vec<String> = match found {
+                    Some(s) => s.items.clone(),
+                    None => self.lib.playlists.iter().filter(|p| !p.owned).map(|p| format!("playlist:{}", p.id)).collect(),
+                };
+                let items: Vec<Item> = keys.iter().filter_map(|k| self.lib.item(k)).collect();
+                self.card_grid("browse", &items, self.page_w(1600.), cx)
+            }
+        };
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title(title.to_owned()).my(u(24.))).child(body)
+    }
+
+    pub(super) fn profile_page(&self, cx: &Cx) -> Div {
+        let th = t();
+        let me = &self.lib.channels[self.channel];
+        let mix = self.lib.playlists.iter().find(|p| p.kind == "mix").map(|p| p.id.clone());
+        let aside = mix.map(|id| {
+            let cover = centre().flex_none().size(u(64.)).rounded(u(12.)).bg(th.accent_gradient(135.)).text_color(WHITE.a(0.9)).child(phf("shuffle", 24.));
+            row()
+                .id("personal-mix")
+                .w_full()
+                .h(u(80.))
+                .gap(u(12.))
+                .p(u(8.))
+                .pr(u(12.))
+                .rounded(u(16.))
+                .bg(th.control())
+                .cursor_pointer()
+                .hover(|s| s.bg(th.control_hover()))
+                .child(cover)
+                .child(
+                    col().flex_1().min_w_0().child(div().truncate().text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("Personal mix")).child(
+                        row().mt(u(2.)).gap(u(4.)).text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(ph("lock-simple", 12.)).child("Made for you"),
+                    ),
+                )
+                .child(ph("caret-right", 16.).text_color(th.z(500)))
+                .on_click(act(cx, move |s, _, _| s.go(Page::Playlist(id.clone()))))
+                .into_any_element()
+        });
+        let buttons = row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, _| s.notice("Profile link copied."))));
+        let text = self.collection_heading("Profile", &me.name, &[me.handle.clone()], None, "", Some(buttons));
+        let keys = |kind: &str, ids: Vec<&String>| ids.into_iter().map(|i| format!("{kind}:{i}")).collect::<Vec<_>>();
+        let songs: Vec<String> = self.lib.tracks.iter().step_by(6).take(16).map(|t| format!("song:{}", t.id)).collect();
+        let shelves = [
+            section("Songs on repeat", "songs", songs),
+            section("Artists on repeat", "cards", keys("artist", self.lib.artists.iter().map(|a| &a.id).collect())),
+            section("Playlists", "cards", keys("playlist", self.lib.playlists.iter().filter(|p| p.owned).map(|p| &p.id).collect())),
+        ];
+        col()
+            .mx_auto()
+            .w_full()
+            .max_w(u(1280.))
+            .pt(u(24.))
+            .pb(u(24.))
+            .child(self.entity_header(&me.art, None, true, String::new(), text, aside, cx))
+            .children(shelves.iter().map(|s| div().mb(u(36.)).child(self.shelf_heading(s, false, cx)).child(self.shelf("profile", s, false, cx))))
+    }
+
+    pub(super) fn playlist_page(&self, id: &str, cx: &Cx) -> Div {
+        let th = t();
+        let Some(p) = self.lib.playlist(id) else { return Self::missing("This playlist was deleted.") };
+        let key = format!("playlist:{id}");
+        let mut buttons = self.collection_buttons(&key, cx);
+        if p.owned {
+            let key = key.clone();
+            let open = cx.listener(move |this, e: &ClickEvent, _, cx| {
+                this.menu = Some(crate::app::Menu { at: e.position(), key: key.clone(), playlist: None });
+                cx.notify();
+            });
+            buttons = buttons.child(nav_button("page-more", 40., ph("dots-three", 18.)).tooltip(tip("Playlist actions")).on_click(open));
+        } else {
+            let id = id.to_owned();
+            let saved = self.lib.sidebar.contains(&id) || self.lib.folders.iter().any(|f| f.playlists.contains(&id));
+            buttons = buttons.child(
+                nav_button("page-save", 40., phx("bookmark-simple", 18., saved))
+                    .when(saved, |d| d.text_color(th.accent2()))
+                    .tooltip(tip(if saved { "Remove from library" } else { "Save to library" }))
+                    .on_click(act(cx, move |s, _, _| s.toggle_saved(&id))),
+            );
+        }
+        let creator = self.creator_chip(p.author.clone(), p.owned.then(|| self.lib.account.art.clone()), if p.owned { Page::Profile } else { Page::Playlist(id.to_owned()) }, cx);
+        let text = self.collection_heading("Playlist", &p.title, &self.totals(&p.tracks), Some(creator), &p.description, Some(buttons));
+        let list = if p.tracks.is_empty() {
+            div().text_size(u(12.)).text_color(th.z(500)).child("Nothing playable in this playlist.")
+        } else {
+            let first = self.lib.track(&p.tracks[0]).map(|t| self.lib.artists_of(t)).unwrap_or_default();
+            col()
+                .child(Self::list_header(false))
+                .child(self.track_list("playlist", &p.tracks, &key, false, p.owned.then_some(id), cx))
+                .child(div().mt(u(16.)).px(u(12.)).text_size(u(11.)).text_color(th.z(600)).child(format!("{first} and more — {} songs.", p.tracks.len())))
+        };
+        col().mx_auto().w_full().max_w(u(1280.)).py(u(24.)).child(self.entity_header(&p.art, None, false, key, text, None, cx)).child(list)
+    }
+
+    pub(super) fn album_page(&self, id: &str, cx: &Cx) -> Div {
+        let Some(a) = self.lib.album(id) else { return Self::missing("No album selected.") };
+        let key = format!("album:{id}");
+        let picture = self.lib.artist(&a.artist).map(|x| x.art.clone());
+        let creator = self.creator_chip(self.lib.artist_name(&a.artist), picture, Page::Artist(a.artist.clone()), cx);
+        let mut meta = vec![a.year.clone()];
+        meta.extend(self.totals(&a.tracks));
+        let text = self.collection_heading("Album", &a.title, &meta, Some(creator), "", Some(self.collection_buttons(&key, cx)));
+        col()
+            .mx_auto()
+            .w_full()
+            .max_w(u(1280.))
+            .py(u(24.))
+            .child(self.entity_header(&a.art, None, false, key.clone(), text, None, cx))
+            .child(Self::list_header(true))
+            .child(self.track_list("album", &a.tracks, &key, true, None, cx))
+    }
+
+    pub(super) fn artist_page(&self, id: &str, cx: &Cx) -> Div {
+        let Some(a) = self.lib.artist(id) else { return Self::missing("No artist selected.") };
+        let text = self.collection_heading("Artist", &a.name, std::slice::from_ref(&a.subtitle), None, &a.description, None);
+        let songs = self.lib.top_tracks(id).into_iter().take(16).map(|t| format!("song:{t}")).collect();
+        let albums = self.lib.albums.iter().filter(|x| x.artist == id).map(|x| format!("album:{}", x.id)).collect();
+        let featured = self.lib.playlists.iter().filter(|p| !p.owned).take(8).map(|p| format!("playlist:{}", p.id)).collect();
+        let similar = self.lib.artists.iter().filter(|x| x.id != id).map(|x| format!("artist:{}", x.id)).collect();
+        let shelves = [section("Top songs", "songs", songs), section("Albums", "cards", albums), section("Featured on", "cards", featured), section("Fans might also like", "cards", similar)];
+        col()
+            .mx_auto()
+            .w_full()
+            .max_w(u(1280.))
+            .py(u(24.))
+            .child(self.entity_header(&a.art, Some(&a.banner), true, format!("artist:{id}"), text, None, cx))
+            .children(shelves.iter().filter(|s| !s.items.is_empty()).map(|s| div().mb(u(32.)).child(self.shelf_heading(s, false, cx)).child(self.shelf(id, s, false, cx))))
+    }
+
+    fn missing(text: &'static str) -> Div {
+        div().py(u(24.)).text_size(u(13.)).text_color(t().z(500)).child(text)
+    }
+
+    // ---- Library ----
+
+    fn library_card(&self, scope: &str, p: &Playlist, w: f32, cx: &Cx) -> AnyElement {
+        let th = t();
+        let page = Page::Playlist(p.id.clone());
+        col()
+            .id(SharedString::from(format!("{scope}-{}", p.id)))
+            .flex_none()
+            .w(u(w))
+            .p(u(8.))
+            .rounded(u(12.))
+            .cursor_pointer()
+            .hover(|s| s.bg(th.white(0.05)))
+            .child(art(&p.art, w - 16., 12.))
+            .child(div().mt(u(8.)).truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(p.title.clone()))
+            .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(p.author.clone()))
+            .on_click(act(cx, move |s, _, _| s.go(page.clone())))
+            .on_mouse_down(MouseButton::Right, menu_for(cx, format!("playlist:{}", p.id)))
+            .into_any_element()
+    }
+    fn folder_card(&self, f: &Folder, w: f32, cx: &Cx) -> AnyElement {
+        let th = t();
+        let id = f.id.clone();
+        let side = w - 16.;
+        let tile = (side - 12. - 4.) / 2.;
+        let tiles = (0..4).map(|i| match f.playlists.get(i).and_then(|p| self.lib.playlist(p)) {
+            Some(p) => art(&p.art, tile, 8.).into_any_element(),
+            None => div().flex_none().size(u(tile)).rounded(u(8.)).bg(th.art.solid()).into_any_element(),
+        });
+        col()
+            .id(SharedString::from(format!("library-{}", f.id)))
+            .flex_none()
+            .w(u(w))
+            .p(u(8.))
+            .rounded(u(12.))
+            .cursor_pointer()
+            .hover(|s| s.bg(th.white(0.05)))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_wrap()
+                    .gap(u(3.9))
+                    .size(u(side))
+                    .p(u(6.))
+                    .rounded(u(12.))
+                    .bg(th.accent.a(0.25))
+                    .children(tiles)
+                    .child(centre().absolute().bottom(u(10.)).right(u(10.)).size(u(32.)).rounded_full().bg(BLACK.a(0.7)).text_color(th.accent2()).child(phf("folder", 16.))),
+            )
+            .child(div().mt(u(8.)).truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(f.name.clone()))
+            .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(format!("Folder · {}", count(f.playlists.len()))))
+            .on_click(act(cx, move |s, _, _| s.folder_open = Some(id.clone())))
+            .on_mouse_down(MouseButton::Right, menu_for(cx, format!("folder:{}", f.id)))
+            .into_any_element()
+    }
+
+    pub(super) fn library_page(&self, cx: &Cx) -> Div {
+        let th = t();
+        let (_, w) = columns(self.page_w(1152.) + 16., 160., 8.);
+        let w = w - 0.1;
+        let mut cards: Vec<(String, AnyElement)> = self
+            .lib
+            .sidebar
+            .iter()
+            .filter_map(|id| match self.lib.folder(id) {
+                Some(f) => Some((f.name.clone(), self.folder_card(f, w, cx))),
+                None => self.lib.playlist(id).map(|p| (p.title.clone(), self.library_card("library", p, w, cx))),
+            })
+            .collect();
+        if self.library_sorted {
+            cards.sort_by_key(|c| c.0.to_lowercase());
+        }
+        let option = |id: &'static str, label: &'static str, value: bool| {
+            let on = self.library_sorted == value;
+            centre()
+                .id(id)
+                .h(u(32.))
+                .px(u(12.))
+                .rounded_full()
+                .text_size(u(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .map(|d| if on { d.bg(th.white(0.1)).text_color(th.white(1.)) } else { d.text_color(th.z(400)).hover(|s| s.text_color(th.white(1.))) })
+                .child(label)
+                .on_click(act(cx, move |s, _, _| s.library_sorted = value))
+        };
+        let header = row()
+            .mb(u(20.))
+            .flex_wrap()
+            .gap(u(12.))
+            .child(Self::page_title("Library").mr_auto())
+            .child(row().gap(u(4.)).p(u(4.)).rounded_full().bg(th.white(0.05)).child(option("sort-custom", "Custom order", false)).child(option("sort-alpha", "A–Z", true)))
+            .child(pill_button("library-folder", "New folder", Some("folder-plus"), Tone::Plain).h(u(40.)).px(u(16.)).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx))))
+            .child(pill_button("library-new", "New playlist", Some("plus"), Tone::Accent).h(u(40.)).px(u(16.)).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Picker(vec![]), w, cx))));
+        col()
+            .mx_auto()
+            .w_full()
+            .max_w(u(1152.))
+            .pt(u(24.))
+            .child(header)
+            .child(div().mx(u(-8.)).flex().flex_wrap().gap_x(u(8.)).gap_y(u(12.)).children(cards.into_iter().map(|c| c.1)))
+    }
+
+    /// An open library folder, as a dialog over the page.
+    pub fn folder_popup(&self, cx: &Cx) -> Option<AnyElement> {
+        if self.page != Page::Library {
+            return None;
+        }
+        let th = t();
+        let folder = self.lib.folder(self.folder_open.as_deref()?)?;
+        let width = (self.page_w(672.) + 16.).min(672.);
+        let (n, w) = columns(width - 34., 128., 4.);
+        let rows = folder.playlists.len().div_ceil(n);
+        let content = if rows == 0 {
+            div().px(u(8.)).py(u(24.)).text_center().text_size(u(14.)).text_color(th.z(500)).child("This folder is empty. Drag playlists into it in the sidebar.")
+        } else {
+            let cards = folder.playlists.iter().filter_map(|id| self.lib.playlist(id)).map(|p| self.library_card("folder", p, w - 0.1, cx));
+            div().flex().flex_wrap().gap_x(u(4.)).gap_y(u(8.)).children(cards)
+        };
+        let height = if rows == 0 { 90. } else { rows as f32 * (w + 44. + 8.) + 20. };
+        let close = act(cx, |s, _, _| s.folder_open = None);
+        let body = self.dialog_header(&folder.name, &count(folder.playlists.len()), cx).child(self.dialog_scroll("folder-popup", content.px(u(16.)).pb(u(20.)), height, 140., cx));
+        Some(self.scrim("folder", close).child(Self::dialog_card(body, width, "folder")).into_any_element())
+    }
+}

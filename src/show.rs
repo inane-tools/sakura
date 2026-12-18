@@ -1,0 +1,110 @@
+//! Opens the app in a given state, for screenshots and side-by-side checks with Cherry:
+//! `SAKURA_SHOW="page=album:a1;theme=dark;size=1280x850"`.
+use crate::app::*;
+use crate::state::*;
+use gpui::{Point, Window, point, px};
+
+fn pairs() -> Vec<(String, String)> {
+    let text = std::env::var("SAKURA_SHOW").unwrap_or_default();
+    text.split(';').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())).collect()
+}
+
+pub fn window_size() -> (f32, f32) {
+    let size = pairs().into_iter().find(|p| p.0 == "size").map(|p| p.1);
+    let parsed = size.as_deref().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
+    parsed.unwrap_or((1280., 850.))
+}
+
+pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
+    for (k, v) in pairs() {
+        let on = v == "1";
+        match k.as_str() {
+            "page" => app.go(match v.as_str() {
+                "explore" => Page::Explore,
+                "library" => Page::Library,
+                "settings" => Page::Settings,
+                "about" => Page::About,
+                "profile" => Page::Profile,
+                _ => match v.strip_prefix("browse:") {
+                    Some(title) => Page::Browse(title.to_owned()),
+                    None => Page::of(&v).unwrap_or(Page::Home),
+                },
+            }),
+            "theme" => app.settings.theme = if v == "light" { ThemeMode::Light } else { ThemeMode::Dark },
+            "accent" => app.settings.accent = Some(v),
+            "tinted" => app.settings.tinted = on,
+            "gradients" => app.settings.gradients = on,
+            "zoom" => app.settings.zoom = v.parse().unwrap_or(1.),
+            "play" => app.playing = on,
+            "pos" => app.seek(v.parse().unwrap_or(0.)),
+            "tab" => app.queue_tab = match v.as_str() {
+                "lyrics" => Tab::Lyrics,
+                "queue" => Tab::Queue,
+                _ => Tab::Song,
+            },
+            "expanded" => {
+                app.expand(true);
+                app.panel = match v.as_str() {
+                    "lyrics" => Panel::Lyrics,
+                    "queue" => Panel::Queue,
+                    _ => Panel::Art,
+                };
+            }
+            "popup" => app.popup = match v.as_str() {
+                "account" => Some(Popup::Account),
+                "channels" => Some(Popup::Channels),
+                "new" => Some(Popup::New),
+                "volume" => Some(Popup::Volume),
+                "sleep" => Some(Popup::Sleep),
+                "queue" => Some(Popup::UpNext),
+                _ => None,
+            },
+            "menu" => app.menu = Some(Menu { at: Point { x: px(420.), y: px(260.) }, key: v, playlist: None }),
+            "dialog" => {
+                let (kind, arg) = v.split_once('/').unwrap_or((&v, ""));
+                let arg = arg.to_owned();
+                let dialog = match kind {
+                    "new" => Dialog::NewPlaylist(vec![]),
+                    "edit" => Dialog::EditPlaylist(arg),
+                    "delete" => Dialog::DeletePlaylist(arg),
+                    "picker" => Dialog::Picker(vec![arg]),
+                    "folder" => Dialog::Folder(None),
+                    "credits" => Dialog::Credits(arg),
+                    _ => Dialog::Shortcuts,
+                };
+                app.open_dialog(dialog, window, cx);
+            }
+            "search" => {
+                app.open_search(window, cx);
+                app.search_input.update(cx, |i, cx| i.set_text(&v, cx));
+            }
+            "gate" => app.gate = Some(match v.as_str() {
+                "signin" => Gate::SignIn,
+                "waiting" => Gate::Waiting,
+                "account" => Gate::Account,
+                "done" => Gate::Done,
+                _ => Gate::Disclaimer,
+            }),
+            "compact" => app.settings.compact_sidebar = on,
+            "right" => app.settings.sidebar_right = on,
+            "noqueue" => app.settings.queue_hidden = on,
+            "drawer" => app.drawer = on,
+            "open" => app.open_sections.extend(["integrations", "experimental", "credits"]),
+            "toast" => app.notice(v),
+            // Applied once the page has been laid out.
+            "scroll" => {
+                let y: f32 = v.parse().unwrap_or(0.);
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_millis(700)).await;
+                    this.update(cx, |this, cx| {
+                        this.scroll("main").set_offset(point(px(0.), px(-y)));
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            _ => {}
+        }
+    }
+}

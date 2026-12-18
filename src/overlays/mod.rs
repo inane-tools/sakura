@@ -1,0 +1,380 @@
+//! Everything that floats: the account, New and sleep menus, and the right-click menu.
+mod dialogs;
+mod gate;
+mod search;
+
+use crate::app::*;
+use crate::mock::split;
+use crate::state::*;
+use crate::theme::{WHITE, t};
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+
+/// One row of a right-click menu.
+struct Entry {
+    label: String,
+    icon: AnyElement,
+    danger: bool,
+    /// Draws a line above the row.
+    split: bool,
+    run: Box<dyn Fn(&mut Sakura, &mut Window, &mut Cx)>,
+}
+impl Entry {
+    fn new(label: impl Into<String>, icon: &str, run: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> Self {
+        Entry { label: label.into(), icon: ph(icon, 18.).into_any_element(), danger: false, split: false, run: Box::new(run) }
+    }
+    fn drawn(mut self, icon: AnyElement) -> Self {
+        self.icon = icon;
+        self
+    }
+    fn split(mut self) -> Self {
+        self.split = true;
+        self
+    }
+    fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+}
+
+fn brand(name: &str, size: f32) -> AnyElement {
+    crate::views::brand(name, size).text_color(t().z(200)).into_any_element()
+}
+/// Copies a made-up link, so the menu items do something real.
+fn copy_link(host: &'static str, key: &str) -> impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static {
+    let key = key.replace(':', "/");
+    move |s, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(format!("https://{host}/{key}")));
+        s.notice("Link copied.");
+    }
+}
+
+impl Sakura {
+    // ---- Anchored app menus ----
+
+    fn app_row(id: impl Into<ElementId>, icon: AnyElement, label: impl Into<SharedString>, end: Option<Div>) -> Stateful<Div> {
+        let th = t();
+        row()
+            .id(id)
+            .w_full()
+            .min_h(u(40.))
+            .gap(u(12.))
+            .px(u(10.))
+            .py(u(8.))
+            .rounded(u(12.))
+            .text_size(u(13.))
+            .line_height(u(20.))
+            .text_color(th.z(200))
+            .cursor_pointer()
+            .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
+            .child(centre().flex_none().size(u(20.)).child(icon))
+            .child(div().flex_1().min_w_0().truncate().child(label.into()))
+            .children(end)
+    }
+    fn app_line() -> Div {
+        div().mx(u(10.)).my(u(4.)).h(px(1.)).bg(t().white(0.1))
+    }
+    /// A 240px menu under its button.
+    fn app_menu(&self, id: &'static str, rows: Vec<AnyElement>, top: f32, right: bool, cx: &Cx) -> AnyElement {
+        let card = glass(col(), 16.).w(u(240.)).p(u(6.)).shadow(drop_shadow(12., 36., 0.3)).children(rows).on_mouse_down_out(cx.listener(|s, _, _, cx| {
+            s.close_popup();
+            cx.notify();
+        }));
+        let place = div().absolute().top(u(top)).map(|d| if right { d.right_0() } else { d.left_0() });
+        deferred(place.child(fly_in(card, id, -4., 150))).with_priority(2).into_any_element()
+    }
+
+    pub fn account_menu(&self, cx: &Cx) -> Option<AnyElement> {
+        let th = t();
+        let icon = |n: &str| ph(n, 20.).into_any_element();
+        let me = &self.lib.channels[self.channel];
+        let rows: Vec<AnyElement> = match self.popup? {
+            Popup::Account => vec![
+                Self::app_row("menu-profile", art(&me.art, 20., 10.).into_any_element(), "Profile", None).on_click(act(cx, |s, _, _| s.go(Page::Profile))).into_any_element(),
+                Self::app_row("menu-switch", icon("user-switch"), "Switch account", Some(ph("caret-right", 18.).text_color(th.z(500)))).on_click(act(cx, |s, _, _| s.popup = Some(Popup::Channels))).into_any_element(),
+                Self::app_line().into_any_element(),
+                Self::app_row("menu-settings", icon("gear-six"), "Settings", None).on_click(act(cx, |s, _, _| s.go(Page::Settings))).into_any_element(),
+                Self::app_row("menu-keys", icon("keyboard"), "Keyboard shortcuts", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Shortcuts, w, cx))).into_any_element(),
+                Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Cherry", None).on_click(act(cx, |s, _, _| s.go(Page::About))).into_any_element(),
+                Self::app_line().into_any_element(),
+                Self::app_row("menu-quit", icon("sign-out"), "Quit Cherry", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
+            ],
+            Popup::Channels => {
+                let back = Self::app_row("menu-back", icon("caret-left"), "Switch account", None).font_weight(FontWeight::SEMIBOLD).text_color(th.z(400)).on_click(act(cx, |s, _, _| s.popup = Some(Popup::Account)));
+                let mut rows = vec![back.into_any_element(), Self::app_line().into_any_element()];
+                rows.extend(self.lib.channels.iter().enumerate().map(|(i, c)| {
+                    let end = centre().flex_none().size(u(20.)).when(i == self.channel, |d| d.child(ph("check", 18.).text_color(th.accent2())));
+                    Self::app_row(("menu-channel", i), art(&c.art, 20., 10.).into_any_element(), c.name.clone(), Some(end))
+                        .on_click(act(cx, move |s, _, _| {
+                            s.channel = i;
+                            s.popup = None;
+                        }))
+                        .into_any_element()
+                }));
+                rows
+            }
+            _ => return None,
+        };
+        let id = if self.popup == Some(Popup::Account) { "account-menu" } else { "channel-menu" };
+        Some(self.app_menu(id, rows, 38., true, cx))
+    }
+
+    pub fn new_menu(&self, cx: &Cx) -> Option<AnyElement> {
+        if self.popup != Some(Popup::New) {
+            return None;
+        }
+        let rows = vec![
+            Self::app_row("new-playlist", ph("playlist", 20.).into_any_element(), "New playlist", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::NewPlaylist(vec![]), w, cx))).into_any_element(),
+            Self::app_row("new-folder", ph("folder-plus", 20.).into_any_element(), "New folder", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx))).into_any_element(),
+        ];
+        Some(self.app_menu("new-menu", rows, 42., self.settings.sidebar_right, cx))
+    }
+
+    pub fn sleep_menu(&self, cx: &Cx) -> Option<AnyElement> {
+        if self.popup != Some(Popup::Sleep) {
+            return None;
+        }
+        let th = t();
+        let item = |id: &'static str, label: String, on: bool, set: Sleep| {
+            row()
+                .id(SharedString::from(format!("{id}-{label}")))
+                .justify_between()
+                .px(u(12.))
+                .py(u(6.))
+                .text_size(u(12.))
+                .line_height(u(18.))
+                .text_color(if on { th.white(1.) } else { th.z(300) })
+                .cursor_pointer()
+                .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
+                .child(label)
+                .when(on, |d| d.child(ph("check", 14.).text_color(th.accent2())))
+                .on_click(act(cx, move |s, _, _| {
+                    s.sleep = set;
+                    s.popup = None;
+                }))
+        };
+        let times = [(5, "5 minutes"), (15, "15 minutes"), (30, "30 minutes"), (45, "45 minutes"), (60, "1 hour"), (90, "1.5 hours")];
+        let card = glass(col(), 12.)
+            .w(u(208.))
+            .py(u(6.))
+            .shadow(drop_shadow(18., 50., 0.5))
+            .child(div().px(u(12.)).pb(u(4.)).pt(u(2.)).text_size(u(10.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(500)).child("SLEEP TIMER"))
+            .children(times.iter().map(|(m, text)| item("sleep", (*text).to_owned(), matches!(self.sleep, Sleep::Time(n, _) if n == *m), Sleep::Time(*m, *m as f32 * 60.))))
+            .child(item("sleep", "End of track".into(), self.sleep == Sleep::Track, Sleep::Track))
+            .when(self.sleep != Sleep::Off, |d| d.child(div().my(u(4.)).h(px(1.)).bg(th.white(0.1))).child(item("sleep", "Turn off".into(), false, Sleep::Off).text_color(th.rose())))
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.close_popup();
+                cx.notify();
+            }));
+        Some(deferred(div().absolute().bottom(u(44.)).right_0().child(fly_in(card, "sleep-menu", 4., 150))).with_priority(2).into_any_element())
+    }
+
+    // ---- The right-click menu ----
+
+    fn menu_rows(&self, key: &str, playlist: Option<&str>) -> (Vec<Entry>, Vec<Entry>) {
+        let (kind, id) = split(key);
+        let k = || key.to_owned();
+        let own = id.to_owned();
+        let pinned = self.lib.pins.iter().any(|p| p == key);
+        let play = { let k = k(); Entry::new("Play", "play", move |s, _, _| s.play_key(&k, false)) };
+        let queue = {
+            let k = k();
+            Entry::new("Add to queue", "queue", move |s, _, _| {
+                let tracks = if k.starts_with("song:") { vec![split(&k).1.to_owned()] } else { s.lib.tracks_of(&k) };
+                s.queue.add(tracks, false);
+                s.notice("Added to queue.");
+            })
+        };
+        let pin = {
+            let k = k();
+            let e = Entry::new(if pinned { "Unpin" } else { "Pin to sidebar" }, "push-pin", move |s, _, _| s.lib.toggle_pin(&k));
+            if pinned { e.drawn(phf("push-pin", 18.).text_color(t().accent2()).into_any_element()) } else { e }
+        };
+        let copies = || {
+            vec![
+                Entry::new("Copy music link", "", copy_link("music.youtube.com", key)).drawn(brand("youtube-music", 18.)).split(),
+                Entry::new("Copy video link", "youtube-logo", copy_link("www.youtube.com", key)),
+            ]
+        };
+        match kind {
+            "song" => {
+                let Some(track) = self.lib.track(id) else { return (vec![], vec![]) };
+                let (album, a, b, c) = (track.album.clone(), k(), own.clone(), own.clone());
+                let add = Entry::new("Add to playlist", "plus-circle", move |s, w, cx| s.open_dialog(Dialog::Picker(vec![b.clone()]), w, cx));
+                let mut rows = vec![
+                    Entry::new("Start mix", "", move |s, _, _| s.play_key(&a, false)).drawn(brand("mix", 20.)),
+                    Entry::new("Go to album", "vinyl-record", move |s, _, _| s.go(Page::Album(album.clone()))),
+                    Entry::new("Song credits", "info", move |s, w, cx| s.open_dialog(Dialog::Credits(c.clone()), w, cx)),
+                ];
+                rows.extend(copies());
+                if let Some(p) = playlist {
+                    let p = p.to_owned();
+                    rows.push(Entry::new("Remove from this playlist", "minus-circle", move |s, _, _| {
+                        if let Some(list) = s.lib.playlists.iter_mut().find(|x| x.id == p) {
+                            list.tracks.retain(|t| *t != own);
+                        }
+                    }).split());
+                }
+                (vec![play, queue, pin, add], rows)
+            }
+            "playlist" => {
+                let Some(p) = self.lib.playlist(id) else { return (vec![], vec![]) };
+                let shuffle = { let k = k(); Entry::new("Shuffle play", "shuffle", move |s, _, _| s.play_key(&k, true)) };
+                let home = self.lib.folders.iter().find(|f| f.playlists.iter().any(|x| x == id));
+                let mut rows = vec![];
+                if p.owned {
+                    let a = own.clone();
+                    rows.push(Entry::new("Edit details…", "pencil-simple", move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(a.clone()), w, cx)));
+                } else {
+                    let a = own.clone();
+                    let saved = home.is_some() || self.lib.sidebar.iter().any(|x| x == id);
+                    rows.push(Entry::new(if saved { "Remove from library" } else { "Save to library" }, if saved { "bookmark-simple" } else { "plus" }, move |s, _, _| s.toggle_saved(&a)));
+                }
+                let mut first = true;
+                if let Some(f) = home {
+                    let a = own.clone();
+                    rows.push(Entry::new(format!("Remove from “{}”", f.name), "folder-minus", move |s, _, _| s.lib.move_playlist(&a, None, 0)).split());
+                    first = false;
+                }
+                for f in self.lib.folders.iter().filter(|f| home.is_none_or(|h| h.id != f.id)) {
+                    let (a, to) = (own.clone(), f.id.clone());
+                    let e = Entry::new(format!("Move to “{}”", f.name), "folder", move |s, _, _| s.lib.move_playlist(&a, Some(&to), 0));
+                    rows.push(if first { e.split() } else { e });
+                    first = false;
+                }
+                rows.push(Entry::new("New folder…", "folder-plus", |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx)));
+                rows.extend(copies());
+                if p.owned {
+                    let a = own.clone();
+                    rows.push(Entry::new("Delete playlist…", "trash", move |s, w, cx| s.open_dialog(Dialog::DeletePlaylist(a.clone()), w, cx)).danger().split());
+                }
+                (vec![play, shuffle, queue, pin], rows)
+            }
+            "album" | "artist" => {
+                let a = k();
+                let open = if kind == "album" { Entry::new("Open album", "vinyl-record", move |s, _, _| s.open_key(&a)) } else { Entry::new("Open artist", "user", move |s, _, _| s.open_key(&a)) };
+                let mut rows = vec![open];
+                if kind == "album" {
+                    rows.push(queue);
+                }
+                rows.push(pin);
+                rows.extend(copies());
+                (vec![], rows)
+            }
+            "folder" => {
+                let (a, b) = (own.clone(), own);
+                (
+                    vec![],
+                    vec![
+                        Entry::new("Rename folder…", "pencil-simple", move |s, w, cx| s.open_dialog(Dialog::Folder(Some(a.clone())), w, cx)),
+                        Entry::new("Delete folder", "trash", move |s, _, _| s.lib.delete_folder(&b)).danger().split(),
+                    ],
+                )
+            }
+            _ => (vec![], vec![]),
+        }
+    }
+
+    pub fn menu_view(&self, cx: &Cx) -> Option<AnyElement> {
+        let th = t();
+        let menu = self.menu.as_ref()?;
+        let (quick, rows) = self.menu_rows(&menu.key, menu.playlist.as_deref());
+        if rows.is_empty() {
+            return None;
+        }
+        let run = |f: Box<dyn Fn(&mut Sakura, &mut Window, &mut Cx)>| {
+            act(cx, move |s, w, cx| {
+                s.menu = None;
+                f(s, w, cx);
+            })
+        };
+        let has_quick = !quick.is_empty();
+        let quick = quick.into_iter().enumerate().map(|(i, e)| {
+            centre()
+                .id(("quick", i))
+                .flex_1()
+                .min_w(u(36.))
+                .h(u(36.))
+                .rounded(u(8.))
+                .bg(th.control())
+                .text_color(th.z(200))
+                .cursor_pointer()
+                .hover(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
+                .tooltip(tip(e.label))
+                .child(e.icon)
+                .on_click(run(e.run))
+        });
+        let rows = rows.into_iter().enumerate().flat_map(|(i, e)| {
+            let rule = (e.split && i > 0).then(|| div().mx(u(8.)).my(u(4.)).h(px(1.)).bg(th.white(0.1)).into_any_element());
+            let (ink, over, bg) = if e.danger { (th.rose(), th.rose(), th.danger(0.1)) } else { (th.z(200), th.white(1.), th.white(0.05)) };
+            let line = row()
+                .id(("menu-row", i))
+                .w_full()
+                .min_h(u(36.))
+                .gap(u(10.))
+                .px(u(8.))
+                .py(u(8.))
+                .rounded(u(8.))
+                .text_size(u(12.))
+                .line_height(u(20.))
+                .whitespace_nowrap()
+                .text_color(ink)
+                .cursor_pointer()
+                .hover(move |s| s.bg(bg).text_color(over))
+                .child(centre().flex_none().size(u(20.)).child(e.icon))
+                .child(e.label)
+                .on_click(run(e.run));
+            rule.into_iter().chain([line.into_any_element()])
+        });
+        let card = glass(col(), 12.)
+            .min_w(u(208.))
+            .p(u(4.))
+            .shadow(drop_shadow(18., 50., 0.6))
+            .when(has_quick, |d| d.child(row().gap(u(4.)).p(u(4.)).pb(u(8.)).mb(u(4.)).border_b_1().border_color(th.white(0.1)).children(quick)))
+            .children(rows)
+            .on_mouse_down_out(cx.listener(|s, _, _, cx| {
+                s.menu = None;
+                cx.notify();
+            }));
+        let id = SharedString::from(format!("menu-{:?}", menu.at));
+        Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(fade_in(card, id, 120))).with_priority(3).into_any_element())
+    }
+
+    /// Adds a playlist to the library, or takes it out.
+    pub fn toggle_saved(&mut self, id: &str) {
+        let before = self.lib.sidebar.len() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>();
+        self.lib.sidebar.retain(|s| s != id);
+        for f in &mut self.lib.folders {
+            f.playlists.retain(|p| p != id);
+        }
+        let after = self.lib.sidebar.len() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>();
+        if before == after {
+            self.lib.sidebar.insert(0, id.to_owned());
+        }
+    }
+
+    /// The small round cross on dialogs.
+    fn close_button(&self, cx: &Cx) -> Stateful<Div> {
+        let th = t();
+        centre()
+            .id("dialog-close")
+            .absolute()
+            .top(u(12.))
+            .right(u(12.))
+            .size(u(32.))
+            .rounded_full()
+            .bg(th.white(0.06))
+            .text_color(th.z(300))
+            .cursor_pointer()
+            .hover(|s| s.bg(th.white(0.12)).text_color(th.white(1.)))
+            .child(ph("x", 20.))
+            .on_click(act(cx, |s, w, cx| {
+                s.folder_open = None;
+                s.close_dialog(w, cx);
+            }))
+    }
+    fn danger_button(id: &'static str, label: &'static str) -> Stateful<Div> {
+        div().id(id).rounded(u(8.)).px(u(16.)).py(u(8.)).text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::SEMIBOLD).bg(crate::theme::hex(0xdc2626).solid()).text_color(WHITE.solid()).cursor_pointer().hover(|s| s.bg(crate::theme::hex(0xef4444).solid())).child(label)
+    }
+}

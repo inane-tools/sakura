@@ -1,0 +1,283 @@
+//! The title bar: navigation and the page pill, page actions, account and window buttons.
+use crate::app::*;
+use crate::mock::split;
+use crate::shell::BAR_H;
+use crate::state::*;
+use crate::theme::{hex, t};
+use crate::ui::*;
+use gpui::prelude::*;
+use gpui::*;
+
+/// What the pill says about the current page.
+struct Heading {
+    title: String,
+    art: Option<(String, bool)>,
+}
+
+impl Sakura {
+    fn heading(&self) -> Heading {
+        let plain = |s: &str| Heading { title: s.to_owned(), art: None };
+        let item = |key: String| self.lib.item(&key).map_or_else(|| plain(""), |i| Heading { title: i.title, art: Some((i.art, i.round)) });
+        match &self.page {
+            Page::Home => plain(&self.greeting),
+            Page::Explore => plain("Explore"),
+            Page::Library => plain("Library"),
+            Page::Settings => plain("Settings"),
+            Page::About => plain("About"),
+            Page::Browse(title) => plain(title),
+            Page::Profile => {
+                let c = &self.lib.channels[self.channel];
+                Heading { title: c.name.clone(), art: Some((c.art.clone(), true)) }
+            }
+            Page::Playlist(id) => item(format!("playlist:{id}")),
+            Page::Album(id) => item(format!("album:{id}")),
+            Page::Artist(id) => item(format!("artist:{id}")),
+        }
+    }
+    /// The playable `kind:id` behind the current page, for the bar's Play and Shuffle.
+    pub fn page_key(&self) -> Option<String> {
+        match &self.page {
+            Page::Playlist(id) => Some(format!("playlist:{id}")),
+            Page::Album(id) => Some(format!("album:{id}")),
+            Page::Artist(id) => Some(format!("artist:{id}")),
+            _ => None,
+        }
+    }
+
+    pub fn titlebar(&self, window: &Window, cx: &Cx) -> Div {
+        let (th, l) = (t(), self.lay);
+        let (gated, over) = (self.gate.is_some(), self.expanded);
+        let controls = self.settings.window_controls && cfg!(not(target_os = "macos"));
+        let (fill, fill_hover) = if over { (th.glass(), th.glass_hover()) } else { (th.control(), th.control_hover()) };
+        let white = th.white(1.);
+
+        let mut bar = row().absolute().top_0().h(u(BAR_H)).gap(u(8.));
+        let full = gated || over;
+        bar = bar.left(u(if full { 0. } else { l.left })).right(u(if full || controls { 0. } else { l.right + l.queue }));
+        bar = bar.child(
+            div()
+                .absolute()
+                .inset_0()
+                .window_control_area(WindowControlArea::Drag)
+                .when(!gated && !over, |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
+        );
+
+        let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. }));
+        if !gated {
+            if l.narrow && !over {
+                left = left.child(
+                    nav_button("menu", 32., ph("list", 18.)).text_color(white).occlude().tooltip(tip(if self.drawer { "Close menu" } else { "Open menu" })).on_click(act(cx, |s, _, _| s.drawer = !s.drawer)),
+                );
+            }
+            if !over {
+                let nav = |id: &'static str, label: &'static str, icon: &str, on: bool| {
+                    centre()
+                        .id(id)
+                        .flex_none()
+                        .h(u(32.))
+                        .w(u(36.))
+                        .rounded_full()
+                        .cursor_pointer()
+                        .text_color(if on { white } else { th.z(300) })
+                        .hover(move |s| s.bg(fill_hover).text_color(white))
+                        .tooltip(tip(label))
+                        .child(phx(icon, 16., on))
+                };
+                left = left
+                    .child(
+                        nav_button("search", 32., phx("magnifying-glass", 16., self.search_open))
+                            .occlude()
+                            .text_color(if self.search_open { white } else { th.z(300) })
+                            .tooltip(tip("Search"))
+                            .on_click(act(cx, |s, w, cx| s.open_search(w, cx))),
+                    )
+                    .child(
+                        row()
+                            .flex_none()
+                            .h(u(32.))
+                            .rounded_full()
+                            .bg(fill)
+                            .occlude()
+                            .child(nav("home", "Home", "house", self.page == Page::Home).on_click(act(cx, |s, _, _| s.go(Page::Home))))
+                            .child(nav("explore", "Explore", "compass", self.page == Page::Explore).on_click(act(cx, |s, _, _| s.go(Page::Explore)))),
+                    );
+            }
+            let can = self.can_back();
+            let back = centre()
+                .id("back")
+                .flex_none()
+                .size(u(32.))
+                .rounded_full()
+                .text_color(white)
+                .tooltip(tip("Back"))
+                .child(svg().path("brand/back.svg").size(u(18.)).text_color(white))
+                .when(!can, |d| d.opacity(0.4))
+                .when(can, |d| d.cursor_pointer().hover(move |s| s.bg(fill_hover)).on_click(act(cx, |s, _, _| s.back())));
+            let mut pill = row().min_w_0().h(u(32.)).max_w(u(448.)).gap(u(4.)).rounded_full().bg(fill).occlude().child(back);
+            // Without room for a readable title the pill is just the Back button.
+            let room = l.w - l.left - if controls { 138. } else { l.right + l.queue } - 100.;
+            if !over && room > 300. {
+                let h = self.heading();
+                let mark = match &h.art {
+                    Some((id, round)) => art(id, 20., if *round { 10. } else { 4. }),
+                    None => img("brand/logo.png").size(u(20.)).flex_none(),
+                };
+                pill = pill.child(
+                    row()
+                        .min_w_0()
+                        .gap(u(6.))
+                        .pr(u(12.))
+                        .child(mark)
+                        .child(div().min_w_0().truncate().text_size(u(12.)).line_height(u(16.)).font_weight(FontWeight::SEMIBOLD).text_color(white).child(h.title)),
+                );
+            }
+            left = left.child(pill);
+        }
+        bar = bar.child(left);
+
+        // Over the player the tabs sit in the middle, or under the bar without room.
+        let tabs_below = l.w < 640.;
+        if over && !tabs_below {
+            bar = bar.child(self.panel_tabs(cx));
+        }
+
+        let mut right = row().relative().h_full().flex_none().justify_end().gap(u(8.)).when(!controls, |d| d.pr(u(12.)));
+        if over {
+            right = right.flex_1().child(
+                nav_button("video", 32., phx("video", 16., self.video))
+                    .bg(fill)
+                    .occlude()
+                    .text_color(if self.video { white } else { th.z(300) })
+                    .tooltip(tip(if self.video { "Show album art" } else { "Show video" }))
+                    .on_click(act(cx, |s, _, _| {
+                        s.video = !s.video;
+                        s.panel = Panel::Art;
+                    })),
+            );
+        } else if !gated {
+            if let Some(key) = self.page_key().filter(|_| l.w - l.left - l.right - l.queue > 640.) {
+                let (k1, k2) = (key.clone(), key.clone());
+                let mut actions = row().flex_none().gap(u(6.)).occlude();
+                actions = actions
+                    .child(nav_button("bar-play", 32., phf("play", 16.)).text_color(white).tooltip(tip("Play")).on_click(act(cx, move |s, _, _| s.play_key(&k1, false))))
+                    .child(
+                        nav_button("bar-shuffle", 32., ph("shuffle", 16.))
+                            .when(self.shuffle, |d| d.text_color(th.accent2()))
+                            .tooltip(tip("Shuffle play"))
+                            .on_click(act(cx, move |s, _, _| s.play_key(&k2, true))),
+                    );
+                let (kind, id) = split(&key);
+                if kind != "artist" {
+                    let pinned = self.lib.pins.contains(&key);
+                    let owned = kind == "playlist" && self.lib.playlist(id).is_some_and(|p| p.owned);
+                    let (key, id) = (key.clone(), id.to_owned());
+                    actions = actions.child(if owned {
+                        nav_button("bar-edit", 32., ph("pencil-simple", 16.)).tooltip(tip("Edit details")).on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(id.clone()), w, cx)))
+                    } else {
+                        nav_button("bar-save", 32., phx("bookmark-simple", 16., pinned))
+                            .when(pinned, |d| d.text_color(th.accent2()))
+                            .tooltip(tip(if pinned { "Remove from library" } else { "Save to library" }))
+                            .on_click(act(cx, move |s, _, _| s.lib.toggle_pin(&key)))
+                    });
+                }
+                right = right.child(actions);
+            }
+            if l.queue_fits {
+                let shown = l.queue > 0.;
+                right = right.child(
+                    // Mirrored sidebar icon: the panel it stands for is on the right.
+                    nav_button("queue-toggle", 32., div().flex_none().size(u(16.)).child(svg().path(if shown { "brand/queue-on.svg" } else { "brand/queue-off.svg" }).size_full().text_color(if shown { white } else { th.z(300) })))
+                        .occlude()
+                        .tooltip(tip(if shown { "Hide queue" } else { "Show queue" }))
+                        .on_click(act(cx, move |s, _, _| s.settings.queue_hidden = shown)),
+                );
+            }
+            right = right.child(self.account_button(cx));
+        }
+        if controls {
+            right = right.child(self.captions(window, cx));
+        }
+        bar = bar.child(right);
+        if over && tabs_below {
+            bar = bar.child(centre().absolute().left_0().right_0().top(u(BAR_H)).child(self.panel_tabs(cx)));
+        }
+        bar
+    }
+
+    fn panel_tabs(&self, cx: &Cx) -> Div {
+        let th = t();
+        let tab = |label: &'static str, panel: Panel| {
+            let on = self.panel == panel;
+            row()
+                .id(label)
+                .h(u(32.))
+                .px(u(12.))
+                .rounded_full()
+                .text_size(u(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if on { th.white(1.) } else { th.z(300) })
+                .when(on, |d| d.bg(th.glass_hover()))
+                .cursor_pointer()
+                .hover(|s| s.bg(th.glass_hover()).text_color(th.white(1.)))
+                .child(label)
+                .on_click(act(cx, move |s, _, _| {
+                    s.panel = panel;
+                    s.lyric_line.set(None);
+                }))
+        };
+        row()
+            .relative()
+            .flex_none()
+            .h(u(32.))
+            .rounded_full()
+            .bg(th.glass())
+            .occlude()
+            .child(tab(if self.video { "Video" } else { "Art" }, Panel::Art))
+            .child(tab("Queue", Panel::Queue))
+            .child(tab("Lyrics", Panel::Lyrics))
+    }
+
+    fn captions(&self, window: &Window, cx: &Cx) -> Div {
+        let ink = if t().light { black() } else { white() };
+        let maximized = window.is_maximized();
+        let button = |id: &'static str, icon: char, area: WindowControlArea, close: bool| {
+            centre()
+                .id(id)
+                .w(u(46.))
+                .h_full()
+                .occlude()
+                .window_control_area(area)
+                .font_family("Segoe Fluent Icons")
+                .text_size(u(10.))
+                .text_color(ink)
+                .hover(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) })
+                .child(icon.to_string())
+        };
+        // Windows acts on the caption areas itself; the clicks are for Linux.
+        row()
+            .h_full()
+            .flex_none()
+            .child(button("min", '\u{E921}', WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
+            .child(button("max", if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false).on_click(act(cx, |_, w, _| w.zoom_window())))
+            .child(button("close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())))
+    }
+
+    fn account_button(&self, cx: &Cx) -> Div {
+        let me = &self.lib.channels[self.channel];
+        div()
+            .relative()
+            .flex_none()
+            .occlude()
+            .child(
+                div()
+                    .id("account")
+                    .size(u(32.))
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.85))
+                    .tooltip(tip(me.name.clone()))
+                    .child(art(&me.art, 32., 16.))
+                    .on_click(act(cx, |s, _, _| s.toggle_popup(Popup::Account))),
+            )
+            .children(self.account_menu(cx))
+    }
+}
