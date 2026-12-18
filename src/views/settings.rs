@@ -21,14 +21,34 @@ const STAGES: [(&str, &str); 6] = [
 ];
 pub const UP_TO_DATE: usize = 1;
 
+/// The left or right half of a circle, filling its square parent.
+fn half_disc(left: bool, ink: impl Into<Background>) -> impl IntoElement {
+    let ink = ink.into();
+    canvas(
+        |_, _, _| {},
+        move |b, _, window, _| {
+            let r = b.size.width / 2.;
+            let (top, bottom) = (b.top_center(), b.bottom_center());
+            let mut path = PathBuilder::fill();
+            path.move_to(top);
+            path.arc_to(point(r, r), px(0.), false, !left, bottom);
+            path.close();
+            if let Ok(path) = path.build() {
+                window.paint_path(path, ink);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
 /// Two halves of one 16px circle, showing an option's colours.
-fn split_circle(left: impl Into<Fill>, right: Hsla) -> AnyElement {
+fn split_circle(left: impl Into<Background>, right: Hsla) -> AnyElement {
     div()
         .relative()
         .flex_none()
         .size(u(16.))
-        .child(div().absolute().left_0().top_0().bottom_0().w(u(8.)).rounded_l(u(8.)).bg(left))
-        .child(div().absolute().right_0().top_0().bottom_0().w(u(8.)).rounded_r(u(8.)).bg(right))
+        .child(half_disc(true, left))
+        .child(half_disc(false, right))
         .child(div().absolute().inset_0().rounded_full().border_1().border_color(t().white(0.15)))
         .into_any_element()
 }
@@ -67,7 +87,7 @@ impl Sakura {
             .when(!description.is_empty(), |d| d.child(div().mt(u(2.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(500)).child(description.to_owned())))
     }
     pub(super) fn card_section(&self, title: &str, description: &str) -> Div {
-        col().rounded(u(12.)).p(u(20.)).bg(t().card.solid()).child(Self::section_text(title, description))
+        card().child(Self::section_text(title, description))
     }
     /// A section that opens from its header. Its body is only built when shown.
     pub(super) fn fold_section(&self, key: &'static str, title: &str, description: &str, action: Option<AnyElement>, body: impl FnOnce() -> AnyElement, cx: &Cx) -> Div {
@@ -85,7 +105,7 @@ impl Sakura {
                     s.open_sections.insert(key);
                 }
             }));
-        col().rounded(u(12.)).p(u(20.)).bg(th.card.solid()).child(header).when(open, |d| d.child(fade_in(div().mt(u(16.)).child(body()), SharedString::from(format!("{key}-body")), 200)))
+        card().child(header).when(open, |d| d.child(fade_in(div().mt(u(16.)).child(body()), SharedString::from(format!("{key}-body")), 200)))
     }
 
     /// A small pill switch under its heading.
@@ -117,7 +137,7 @@ impl Sakura {
         let th = t();
         let current = options.get(on).cloned().unwrap_or_default();
         let open = self.popup == Some(Popup::Dropdown(id));
-        let button = pill_button(id, "", None, Tone::Plain).max_w(u(288.)).child(div().min_w_0().truncate().child(current)).child(ph("caret-down", 12.).text_color(th.z(400))).on_click(act(cx, move |s, _, _| s.toggle_popup(Popup::Dropdown(id))));
+        let button = pill_button(id, "", None, Tone::Plain).max_w(u(288.)).when(id == "save-to" && on == 0, |d| d.child(centre().size(u(20.)).rounded(u(4.)).bg(th.white(0.05)).child(ph("question", 12.)))).child(div().min_w_0().truncate().child(current)).child(ph("caret-down", 12.).text_color(th.z(400))).on_click(act(cx, move |s, _, _| s.toggle_popup(Popup::Dropdown(id))));
         let menu = open.then(|| {
             let rows = options.into_iter().enumerate().map(|(i, text)| {
                 row()
@@ -230,8 +250,8 @@ impl Sakura {
                     .child(row().gap(u(6.)).child(heading(me.name.clone(), 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25))).child(ph(if open { "caret-up" } else { "caret-down" }, 14.).text_color(th.z(500))))
                     .child(div().mt(u(2.)).text_size(u(11.)).text_color(th.z(500)).child(format!("{} · {} playlists", me.handle, self.lib.playlists.len()))),
             )
-            .child(pill_button("refresh-library", "Refresh", Some("arrow-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Playlists refreshed."))))
-            .child(pill_button("sign-out", "Sign out", Some("sign-out"), Tone::Danger).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))))
+            .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Playlists refreshed."))))
+            .child(small_icon_button("sign-out", "Sign out", "sign-out", Tone::Danger).ml(u(-4.)).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))))
             .on_click(act(cx, |s, _, _| {
                 if !s.open_sections.remove("channels") {
                     s.open_sections.insert("channels");
@@ -253,13 +273,10 @@ impl Sakura {
                 .when(on, |d| d.child(ph("check", 14.).text_color(th.accent2())))
                 .on_click(act(cx, move |s, _, _| s.channel = i))
         });
-        let mut names = vec!["Ask every time".to_owned()];
+        let mut names = vec!["Always ask".to_owned()];
         names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| p.title.clone()));
         let rule = || col().mt(u(16.)).border_t_1().border_color(th.white(0.06));
-        col()
-            .rounded(u(12.))
-            .p(u(20.))
-            .bg(th.card.solid())
+        card()
             .child(header)
             .when(open, |d| d.child(rule().pt(u(12.)).gap(u(2.)).children(channels)))
             .child(
@@ -339,7 +356,7 @@ impl Sakura {
             .flex_none()
             .size(u(16.))
             .child(art(&song, 16., 8.))
-            .child(div().absolute().right_0().top_0().bottom_0().w(u(8.)).rounded_r(u(8.)).bg(th.accent()))
+            .child(half_disc(false, th.accent()))
             .into_any_element();
         let mut accent = self.segmented("Accent colour", vec![(song_circle, "Song art"), (rainbow(), "Custom")], usize::from(s.accent.is_some()), |s, i| s.settings.accent = (i == 1).then(|| hex(ACCENTS[0]).to_hex()), cx);
         if let Some(now) = &s.accent {

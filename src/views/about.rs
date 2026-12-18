@@ -103,8 +103,8 @@ impl Sakura {
         };
         row()
             .gap(u(8.))
-            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "").tooltip(tip("inane.tools on X")))
-            .child(link("link-web", ph("globe", 16.).into_any_element(), "inane.tools"))
+            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "@inanetools").tooltip(tip("inane.tools on X")))
+            .child(link("link-web", ph("globe", 16.).into_any_element(), "").tooltip(tip("The inane.tools website")))
             .child(link("link-github", brand("github", 16.).text_color(th.z(400)).into_any_element(), "").tooltip(tip("inane.tools on GitHub")))
     }
 
@@ -164,7 +164,7 @@ impl Sakura {
                             .mt(u(16.))
                             .gap(u(8.))
                             .child(pill_button("about-releases", "Releases", None, Tone::Plain).flex_row_reverse().child(brand("github", 16.).text_color(th.z(100))))
-                            .child(pill_button("about-source", "Source", Some("code"), Tone::Plain)),
+                            .child(small_icon_button("about-source", "Source", "code", Tone::Plain)),
                     ),
             );
         let sub = |text: &'static str| div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(text);
@@ -215,7 +215,7 @@ impl Sakura {
                         col()
                             .gap(u(12.))
                             .child(
-                                self.card_section("Disclaimer", "").bg(th.accent.a(if th.light { 0.1 } else { 0.12 })).child(div().mt(u(16.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(300)).child(DISCLAIMER)),
+                                card().bg(th.card.mix(th.accent, 0.14).solid()).child(heading("Disclaimer", 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25)).text_color(th.accent2())).child(div().mt(u(16.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(300)).child(DISCLAIMER)),
                             )
                             .child(self.fold_section("credits", "Contributors & Open Source", "The people who helped, and the projects Cherry is built on.", None, || credits.into_any_element(), cx))
                             .child(footer),

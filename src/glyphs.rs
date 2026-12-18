@@ -50,6 +50,7 @@ pub const GLYPHS: &[(&str, char, char, char)] = &[
     ("plus", '\u{e3d4}', '\u{e3d4}', '\u{e3d5}'),
     ("plus-circle", '\u{e3d6}', '\u{e3d6}', '\u{e3d7}'),
     ("push-pin", '\u{e3e2}', '\u{e3e2}', '\u{e3e3}'),
+    ("question", '\u{e3e8}', '\u{e3e8}', '\u{e3eb}'),
     ("queue", '\u{e6ac}', '\u{e6ac}', '\u{e6ad}'),
     ("rectangle", '\u{e3f0}', '\u{e3f0}', '\u{e3f5}'),
     ("repeat", '\u{e3f6}', '\u{e3f6}', '\u{e3f9}'),

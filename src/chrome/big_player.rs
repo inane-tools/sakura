@@ -55,6 +55,7 @@ impl Sakura {
         // The cover's blur, shaded toward the surface at the bottom, under the player's glass.
         let grad = th.gradients;
         let tint = if grad { th.popover.mix(th.accent, if th.light { 0.05 } else { 0.12 }) } else { th.popover };
+        let flat = if th.light { 0.55 } else { 0.35 };
         let backdrop = div()
             .absolute()
             .inset_0()
@@ -62,9 +63,12 @@ impl Sakura {
             .bg(th.surface.solid())
             .when(!self.video, |d| {
                 d.child(img(SharedString::from(format!("art/blur/{art_id}.jpg"))).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)).object_fit(ObjectFit::Cover))
-                    .child(div().absolute().inset_0().bg(th.popover.a(0.30)))
-                    .child(div().absolute().left_0().right_0().bottom_0().top(relative(0.15)).bg(fade(0., th.surface.a(0.96), th.surface.a(0.))))
-                    .child(div().absolute().left_0().right_0().bottom_0().top(relative(0.35)).bg(fade(0., tint.a(0.72), tint.a(0.))))
+                    // Surface shade: clear, 75% halfway down, solid at the bottom.
+                    .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
+                    .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
+                    // Glass: a flat tint that turns to the accent from `flat` down.
+                    .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
+                    .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
             })
             .when(covers, |d| d.child(div().absolute().inset_0().bg(th.black(0.55))))
             .child(Self::top_shade().when(self.video, |d| d.bg(BLACK.a(0.))));
