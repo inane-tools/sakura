@@ -267,7 +267,8 @@ impl Sakura {
                 self.sleep = if left <= dt { Sleep::Off } else { Sleep::Time(m, left - dt) };
                 self.playing = left > dt;
             }
-            if self.position >= self.duration() {
+            // While scrubbing, the end of the bar is just a position: the song ends on release.
+            if self.position >= self.duration() && !matches!(self.drag, Some(Drag::Seek(_))) {
                 self.ended();
             }
             cx.notify();
