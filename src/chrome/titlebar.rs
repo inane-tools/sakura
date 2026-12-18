@@ -154,6 +154,9 @@ impl Sakura {
                     .text_color(if self.video { white } else { th.z(300) })
                     .tooltip(tip(if self.video { "Show album art" } else { "Show video" }))
                     .on_click(act(cx, |s, _, _| {
+                        if s.live.is_some() {
+                            return s.notice("Music videos are not in this version yet.");
+                        }
                         s.video = !s.video;
                         s.panel = Panel::Art;
                     })),

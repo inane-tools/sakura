@@ -1,20 +1,19 @@
 # Sakura
 
-A native recreation of [Cherry](https://github.com/inane-tools/cherry)'s interface in Rust, with
-[GPUI](https://www.gpui.rs/) 0.3. It follows Cherry 2.4.2.
+[Cherry](https://github.com/inane-tools/cherry), the desktop YouTube Music client, rebuilt in native
+Rust with [GPUI](https://www.gpui.rs/) 0.3. The interface follows Cherry 2.4.2; no browser runs behind it.
 
-**This is the interface only.** The library, songs, lyrics and covers are made up, "playback" is a
-clock, and nothing uses the network, signs in or saves settings.
+**Version 3.0.0 is in progress.** [docs/STATUS.md](docs/STATUS.md) lists what works and what is missing.
 
 ## Run it
 
 ```bash
-cargo run
+cargo run --release
 ```
 
 `rust-toolchain.toml` picks the Rust version. Only Windows has been tried so far.
 
-`SAKURA_SHOW` opens the app in a given state, for example
+`SAKURA_SHOW` opens the app with a made-up library in a given state, for example
 `SAKURA_SHOW="page=settings;theme=light;size=1280x850"`. `src/show.rs` lists every key.
 
 ## Tools

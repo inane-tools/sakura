@@ -354,24 +354,28 @@ impl Sakura {
                     )
                     .child(row().mt(u(12.)).gap(u(8.)).child(field("lastfm-key", "API key")).child(field("lastfm-secret", "Shared secret")))
                     .child(
-                        row()
-                            .mt(u(12.))
-                            .child(pill_button("lastfm-connect", "Connect Last.fm", Some("arrow-square-out"), Tone::Accent).on_click(act(cx, |s, _, _| s.settings.lastfm = true))),
+                        row().mt(u(12.)).child(
+                            pill_button("lastfm-connect", "Connect Last.fm", Some("arrow-square-out"), Tone::Accent)
+                                .on_click(act(cx, |s, _, _| s.connect("Last.fm", |x| x.lastfm = true))),
+                        ),
                     );
             }
             col()
-                .child(col().pb(u(20.)).child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.settings.discord ^= true)))).child(
-                    div().mt(u(12.)).child(line(
-                        small("Show next to your name"),
-                        self.dropdown(
-                            "discord-status",
-                            ["Song title", "Artist", "App name"].map(String::from).to_vec(),
-                            s.discord_status,
-                            |s, i| s.settings.discord_status = i,
-                            cx,
-                        ),
-                    )),
-                ))
+                .child(
+                    col()
+                        .pb(u(20.))
+                        .child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.connect("Discord", |x| x.discord ^= true)))))
+                        .child(div().mt(u(12.)).child(line(
+                            small("Show next to your name"),
+                            self.dropdown(
+                                "discord-status",
+                                ["Song title", "Artist", "App name"].map(String::from).to_vec(),
+                                s.discord_status,
+                                |s, i| s.settings.discord_status = i,
+                                cx,
+                            ),
+                        ))),
+                )
                 .child(lastfm)
                 .into_any_element()
         };
@@ -587,20 +591,16 @@ impl Sakura {
     fn data_settings(&self, cx: &Cx) -> Div {
         let th = t();
         self.card_section("Data & Cache", "Everything Cherry keeps on this device.")
-            .child(
-                div()
-                    .mt(u(16.))
-                    .child(line(small("Local data: settings, sign-in, playlists and browser caches"), div().flex_none().text_size(u(11.)).text_color(th.z(500)).child("86.4 MB"))),
-            )
+            .child(div().mt(u(16.)).child(line(
+                small("Local data: settings, sign-in, playlists and browser caches"),
+                div().flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{:.1} MB", self.stored_mb())),
+            )))
             .child(
                 row()
                     .mt(u(12.))
                     .gap(u(8.))
-                    .child(pill_button("clear-cache", "Clear cache", Some("arrow-counter-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Cache cleared."))))
-                    .child(
-                        pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger)
-                            .on_click(act(cx, |s, _, _| s.notice("Nothing is stored yet, so there is nothing to clear."))),
-                    ),
+                    .child(pill_button("clear-cache", "Clear cache", Some("arrow-counter-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.clear_cache())))
+                    .child(pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger).on_click(act(cx, |s, _, _| s.clear_everything()))),
             )
     }
 
@@ -657,7 +657,8 @@ impl Sakura {
         };
         let action = match next {
             Some((text, to)) => pill_button("update-next", text, None, Tone::Accent).on_click(act(cx, move |s, _, _| s.settings.update_stage = to)),
-            None => pill_button("update-check", "Check for updates", None, Tone::Plain).on_click(act(cx, |s, _, _| s.notice("You’re up to date."))),
+            None => pill_button("update-check", "Check for updates", None, Tone::Plain)
+                .on_click(act(cx, |s, _, _| s.notice(if s.live.is_some() { "Sakura can’t check for updates yet." } else { "You’re up to date." }))),
         };
         self.card_section("Updates", "New versions of Cherry, checked at startup.")
             .child(

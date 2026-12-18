@@ -1,7 +1,18 @@
 # Sakura: notes for Claude
 
-A 1:1 GPUI recreation of Cherry's interface (the Electron app, usually checked out at `../cherry`).
-Mock data only for now. Read `docs/STATUS.md` first.
+Cherry (the Electron app, usually checked out at `../cherry`) rebuilt in native Rust with GPUI.
+Read `docs/STATUS.md` first.
+
+- `crates/engine` has no interface code: YouTube Music client and parsers (`client`, `parse`), the
+  player-script solver (`player_js`), stream lookup (`streams`), audio (`audio`, `resample`) and
+  saved files (`store`). `cargo run -p engine --example live -- search TEXT` talks to the real service.
+- `src/live.rs` joins the two. The interface only reads and changes `Sakura`'s state; `settle` sees
+  what that calls for and starts it. `mock.rs` is the library both the live app and the made-up data fill.
+- With `SAKURA_SHOW` set, and in tests, the app shows made-up data unless it has `live=1` or `live=guest`
+  (no sign-in). Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
+- Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.
+- Long pages are built only near the screen (`lazy`, `rows_near`), and web pictures come from
+  `covers.rs`, which keeps a bounded amount. Don't load pictures through GPUI's own URL loader.
 
 - `cargo build`, `cargo test`, `cargo clippy`, `cargo fmt`. Rust is pinned in `rust-toolchain.toml`.
 - One view, `Sakura` (`src/app.rs`: state, playback clock, navigation, keys). `shell.rs` lays out the

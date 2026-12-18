@@ -443,7 +443,7 @@ impl Sakura {
                             .child(div().mt(u(2.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(self.artist_links(&format!("{scope}-{i}"), track, cx))),
                     )
                     .children(bars)
-                    .child(div().flex_none().w(u(48.)).text_right().text_size(u(12.)).text_color(th.z(500)).child(fmt_time(track.seconds)))
+                    .child(div().flex_none().w(u(48.)).text_right().text_size(u(12.)).text_color(th.z(500)).when(track.seconds > 0., |d| d.child(fmt_time(track.seconds))))
                     .on_click(act(cx, move |s, _, _| {
                         if current {
                             s.toggle_play();

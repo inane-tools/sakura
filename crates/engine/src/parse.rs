@@ -350,7 +350,7 @@ pub fn header(raw: &Value) -> Option<Header> {
         Some(Link { name: run.text("text").trim().to_owned(), id: Some(run_browse(run).text("browseId").to_owned()) })
     } else {
         let name = lines.iter().map(|l| h.label(l)).find_map(|l| l.split('•').map(str::trim).find(|s| !is_noise(s)).map(str::to_owned));
-        name.filter(|_| !matches!(outer.get("subscriptionButton"), Some(_))).map(|name| Link { name, id: None })
+        name.filter(|_| !outer.get("subscriptionButton").is_some()).map(|name| Link { name, id: None })
     };
     let face = stack.list("avatars.0.avatarViewModel.image.sources").last().map(|s| s.text("url").to_owned());
 

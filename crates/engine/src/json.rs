@@ -46,7 +46,7 @@ fn children(v: &Value) -> Box<dyn DoubleEndedIterator<Item = &Value> + '_> {
 }
 
 /// The first node that passes `test`, nearest to the top first.
-pub fn find<'a>(root: &'a Value, test: impl Fn(&Value) -> bool) -> Option<&'a Value> {
+pub fn find(root: &Value, test: impl Fn(&Value) -> bool) -> Option<&Value> {
     let mut pending = VecDeque::from([root]);
     let mut left = MAX_NODES;
     while let Some(node) = pending.pop_front() {
