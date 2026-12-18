@@ -108,7 +108,7 @@ impl Sakura {
                                 .whitespace_nowrap()
                                 .text_color(th.z(200))
                                 .child(div().flex_none().child(self.lib.artists_of(tr)))
-                                .child(div().min_w_0().truncate().text_color(th.z(400)).child(format!(" · {album}"))),
+                                .when(!album.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(th.z(400)).child(format!(" · {album}")))),
                         ),
                 )
                 .child(div().flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!("{} / {}", fmt_time(self.now()), fmt_time(self.duration()))));

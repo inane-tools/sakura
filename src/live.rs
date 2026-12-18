@@ -82,7 +82,13 @@ pub struct Live {
     pub results: Option<Results>,
     pub sign_in: Option<crate::sign_in::Window>,
     pub channels: Vec<Channel>,
-    dirty: Option<Instant>,
+    /// When to write the state to disk next.
+    save_at: Option<Instant>,
+    cache: PathBuf,
+    /// Bytes in the app's folders, as of the last count.
+    stored: u64,
+    /// "Clear everything" was pressed once.
+    clear_armed: Option<Instant>,
 }
 
 /// What is kept between runs.
@@ -352,13 +358,19 @@ impl Sakura {
             results: None,
             sign_in: None,
             channels: vec![],
-            dirty: None,
+            save_at: None,
+            stored: 0,
+            cache,
+            clear_armed: None,
         };
+        live.count_stored();
         if let Some(s) = store::load::<Saved>(&live.folder.join(STATE)) {
             live.channels.clone_from(&s.channel_ids);
             self.restore(s);
         }
         self.live = Some(live);
+        // Not wired up yet, so never shown as connected.
+        (self.settings.discord, self.settings.lastfm) = (false, false);
         self.gate = (!signed_in).then_some(if self.gate_accepted { Gate::SignIn } else { Gate::Disclaimer });
         self.greeting = self.make_greeting();
         self.queue_tab = Tab::Queue;
@@ -397,7 +409,7 @@ impl Sakura {
 
     pub fn save_state(&mut self) {
         let Some(live) = &mut self.live else { return };
-        live.dirty = None;
+        live.save_at = None;
         let lib = &self.lib;
         let queue: Vec<String> = self.queue.items.iter().map(|i| i.1.clone()).collect();
         // Only what the queue, pins and sidebar mention is kept, not all that was ever seen.
@@ -525,7 +537,8 @@ impl Sakura {
     pub fn touched(&mut self, cx: &mut Cx) {
         self.settle(cx);
         if let Some(live) = &mut self.live {
-            live.dirty.get_or_insert_with(Instant::now);
+            let soon = Instant::now() + Duration::from_secs(2);
+            live.save_at = Some(live.save_at.map_or(soon, |at| at.min(soon)));
         }
     }
 
@@ -536,14 +549,13 @@ impl Sakura {
         self.tick_search(cx);
         self.tick_scroll(cx);
         let Some(live) = &self.live else { return };
-        // While playing, the position is worth saving now and then too.
-        let wait = if self.playing { 15 } else { 2 };
-        if live.dirty.is_some_and(|d| d.elapsed() > Duration::from_secs(wait)) {
+        if live.save_at.is_some_and(|at| at <= Instant::now()) {
             self.save_state();
+            // While playing, the position is worth saving now and then too.
             if self.playing
                 && let Some(live) = &mut self.live
             {
-                live.dirty = Some(Instant::now());
+                live.save_at = Some(Instant::now() + Duration::from_secs(15));
             }
         }
     }
@@ -799,6 +811,10 @@ impl Sakura {
                         }
                         this.play(tracks, 0, source_of(&this.lib, &key));
                     } else if this.queue.stamp == stamp {
+                        // The song may not have been known when it was started.
+                        if let (Some(track), Some((title, _))) = (this.queue.track().and_then(|t| this.lib.track(t)), this.queue.source.as_mut()) {
+                            *title = format!("{} radio", track.title);
+                        }
                         let first = this.queue.track().map(str::to_owned);
                         this.queue.add(tracks.into_iter().filter(|t| Some(t) != first.as_ref()).collect(), false);
                     } else {
@@ -1248,6 +1264,53 @@ impl Sakura {
         (self.channel, self.page) = (0, Page::Home);
         self.gate = Some(Gate::SignIn);
         self.save_state();
+    }
+}
+
+impl Live {
+    fn count_stored(&mut self) {
+        let files = [self.cache.clone(), self.cache.join("covers"), self.folder.clone()];
+        let files = files.iter().filter_map(|f| std::fs::read_dir(f).ok()).flatten().flatten();
+        self.stored = files.filter_map(|f| f.metadata().ok()).filter(std::fs::Metadata::is_file).map(|m| m.len()).sum();
+    }
+}
+
+/// The settings page's own actions.
+impl Sakura {
+    pub fn stored_mb(&self) -> f32 {
+        self.live.as_ref().map_or(86.4, |l| l.stored as f32 / 1e6)
+    }
+    /// Turns on a connection to another service; those are not part of this version yet.
+    pub fn connect(&mut self, name: &str, change: impl FnOnce(&mut Settings)) {
+        if self.live.is_some() {
+            return self.notice(format!("{name} is not in this version yet."));
+        }
+        change(&mut self.settings);
+    }
+    /// Removes only what can be fetched again.
+    pub fn clear_cache(&mut self) {
+        if let Some(live) = &mut self.live {
+            // Only files this app names itself are touched.
+            for f in std::fs::read_dir(live.cache.join("covers")).into_iter().flatten().flatten() {
+                _ = std::fs::remove_file(f.path());
+            }
+            live.streams.clear();
+            live.client.forget();
+            live.count_stored();
+        }
+        self.notice("Cache cleared.");
+    }
+    pub fn clear_everything(&mut self) {
+        let Some(live) = &mut self.live else { return self.notice("Nothing is stored yet, so there is nothing to clear.") };
+        if live.clear_armed.take().is_none_or(|at| at.elapsed() > Duration::from_secs(6)) {
+            live.clear_armed = Some(Instant::now());
+            return self.notice("This signs you out and erases settings, pins and folders. Press again to confirm.");
+        }
+        self.clear_cache();
+        self.settings = Settings { discord: false, ..Settings::default() };
+        self.gate_accepted = false;
+        self.sign_out();
+        self.gate = Some(Gate::Disclaimer);
     }
 }
 

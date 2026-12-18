@@ -116,7 +116,7 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
             "scroll" => {
                 let y: f32 = v.parse().unwrap_or(0.);
                 cx.spawn(async move |this, cx| {
-                    cx.background_executor().timer(std::time::Duration::from_millis(700)).await;
+                    cx.background_executor().timer(std::time::Duration::from_millis(if live().is_some() { 5000 } else { 700 })).await;
                     this.update(cx, |this, cx| {
                         this.scroll("main").set_offset(point(px(0.), px(-y)));
                         cx.notify();

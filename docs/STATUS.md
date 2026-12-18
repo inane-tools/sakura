@@ -1,12 +1,32 @@
 # Status
 
-The whole interface of Cherry 2.4.2 is built on mock data: home, explore, library, search, albums,
-artists, playlists, profile, settings, about, the queue and lyrics, the expanded player, menus,
-dialogs, the sign-in steps, and the narrow and compact layouts, in light and dark.
+3.0.0, in progress: Cherry's interface on a native Rust engine, with no browser running.
 
-Home, Library, Settings, About, the expanded player and the drawer were compared side by side with
-Cherry's own renderer showing the same songs. The other screens were built from Cherry's source and
-checked by eye in screenshots.
+## Works, checked against the real service without an account
+
+Home (filters, endless scroll), explore, moods, artists, albums, playlists of any length, search,
+playback with seeking, song radio, synced lyrics, credits, cover colours, and settings and queue
+surviving a restart.
+
+## Written, but not yet tried with a real account
+
+Sign-in (its window opens), choosing and switching channels, the library, the profile page, and
+creating, editing, deleting, filling and saving playlists.
+
+## Missing compared with Cherry
+
+- Media keys and the system's media panel, Discord, Last.fm, the tray, update checks
+- Music videos, playlist cover upload, romanized and word-timed lyrics, the visualizer
+- Liking songs, adding a closed playlist or album to the queue, saving albums to the library
+- Importing from Cherry 1.x ("Migrate" does nothing)
+- Linux and macOS: untried. The sign-in is only remembered on Windows; Linux has no sign-in window.
+
+Some songs may stop early or fail: YouTube limits clients without its own playback token, and
+Sakura does not imitate one.
+
+## Memory
+
+Optimised build on Windows, signed out: about 100 MB on Home and 125 MB while playing.
 
 ## Differences from Cherry
 
@@ -27,6 +47,6 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 
 ## Next
 
-1. Replace `mock.rs` and the playback clock in `app.rs` with real data and audio.
-2. Save settings.
-3. Try Linux and macOS.
+1. Try everything in the second list with a real account.
+2. Media keys, then Discord, Last.fm and the tray.
+3. Linux and macOS.
