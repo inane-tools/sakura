@@ -278,7 +278,7 @@ impl Sakura {
     pub(super) fn library_page(&self, cx: &Cx) -> Div {
         let th = t();
         let (_, w) = columns(self.page_w(1152.) + 16., 160., 8.);
-        let w = w - 0.1;
+        let w = w - 1.;
         let mut cards: Vec<(String, AnyElement)> = self
             .lib
             .sidebar
@@ -335,7 +335,7 @@ impl Sakura {
         let content = if rows == 0 {
             div().px(u(8.)).py(u(24.)).text_center().text_size(u(14.)).text_color(th.z(500)).child("This folder is empty. Drag playlists into it in the sidebar.")
         } else {
-            let cards = folder.playlists.iter().filter_map(|id| self.lib.playlist(id)).map(|p| self.library_card("folder", p, w - 0.1, cx));
+            let cards = folder.playlists.iter().filter_map(|id| self.lib.playlist(id)).map(|p| self.library_card("folder", p, w - 1., cx));
             div().flex().flex_wrap().gap_x(u(4.)).gap_y(u(8.)).children(cards)
         };
         let height = if rows == 0 { 90. } else { rows as f32 * (w + 44. + 8.) + 20. };

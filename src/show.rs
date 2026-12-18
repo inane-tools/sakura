@@ -88,6 +88,7 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
             "compact" => app.settings.compact_sidebar = on,
             "right" => app.settings.sidebar_right = on,
             "noqueue" => app.settings.queue_hidden = on,
+            "nowindow" => app.settings.window_controls = !on,
             "drawer" => app.drawer = on,
             "open" => app.open_sections.extend(["integrations", "experimental", "credits"]),
             "toast" => app.notice(v),

@@ -162,7 +162,7 @@ impl Sakura {
                 col()
                     .id(SharedString::from(format!("search-{}", i.key)))
                     .flex_none()
-                    .w(u(cell - 0.1))
+                    .w(u(cell - 1.))
                     .p(u(8.))
                     .rounded(u(8.))
                     .cursor_pointer()

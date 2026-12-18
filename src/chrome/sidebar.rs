@@ -176,7 +176,7 @@ impl Sakura {
                 .px(u(8.))
                 .py(u(4.))
                 .text_size(u(12.))
-                .text_color(th.z(300))
+                .text_color(th.z(400))
                 .when(target, |d| d.bg(th.accent.a(0.1)))
                 .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
                 .child(self.folder_art(folder, 32., 6., 16.))

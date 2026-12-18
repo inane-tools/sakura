@@ -235,7 +235,7 @@ impl Sakura {
     /// Cards wrapping over as many rows as they need.
     fn card_grid(&self, scope: &str, items: &[Item], width: f32, cx: &Cx) -> Div {
         let (_, w) = columns(width + 16., 144., 12.);
-        div().mx(u(-8.)).flex().flex_wrap().gap_x(u(12.)).gap_y(u(20.)).children(items.iter().map(|i| self.card(scope, i, w - 0.1, Size::Normal, cx)))
+        div().mx(u(-8.)).flex().flex_wrap().gap_x(u(12.)).gap_y(u(20.)).children(items.iter().map(|i| self.card(scope, i, w - 1., Size::Normal, cx)))
     }
 
     // ---- Entity pages ----

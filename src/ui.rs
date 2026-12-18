@@ -1,6 +1,7 @@
 //! Small building blocks shared by every view.
 use crate::glyphs::GLYPHS;
 use crate::theme::t;
+use gpui::prelude::*;
 use gpui::*;
 use std::time::Duration;
 
@@ -112,6 +113,14 @@ pub fn inset_line(x: f32, y: f32, spread: f32, color: Hsla) -> BoxShadow {
     BoxShadow { color, offset: point(px(x), px(y)), blur_radius: px(0.), spread_radius: px(spread), inset: true }
 }
 
+/// A settings card. Light mode adds a hairline and a faint shadow.
+pub fn card() -> Div {
+    let th = t();
+    let line = BoxShadow { inset: false, ..inset_line(0., 0., 1., th.line()) };
+    let drop = BoxShadow { inset: false, blur_radius: px(3.), ..inset_line(0., 1., 0., crate::theme::BLACK.a(0.05)) };
+    col().rounded(u(12.)).p(u(20.)).bg(th.card.solid()).when(th.light, |d| d.shadow(vec![line, drop]))
+}
+
 /// The solid chrome of menus, popovers and dialogs.
 pub fn glass(d: Div, radius: f32) -> Div {
     let th = t();
@@ -188,9 +197,14 @@ pub enum Tone {
     Danger,
 }
 /// Settings' flat, bold pill buttons.
+/// A `pill_button` with the smaller icon of the Settings cards.
+pub fn small_icon_button(id: impl Into<ElementId>, label: &'static str, icon: &str, tone: Tone) -> Stateful<Div> {
+    pill_button(id, "", None, tone).child(ph(icon, 14.)).child(label)
+}
 pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, icon: Option<&str>, tone: Tone) -> Stateful<Div> {
     let th = t();
     let white = crate::theme::WHITE.solid();
+    let label = label.into();
     let (bg, over, ink, ink_over) = match tone {
         Tone::Plain => (th.on_card(0.1), th.on_card(0.17), th.z(100), th.white(1.)),
         Tone::Accent => (th.accent_button(), th.accent2.mix(crate::theme::BLACK, 0.18).solid(), white, white),
@@ -212,7 +226,7 @@ pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ico
         .cursor_pointer()
         .hover(move |s| s.bg(over).text_color(ink_over))
         .children(icon.map(|i| ph(i, 16.)))
-        .child(label.into())
+        .when(!label.is_empty(), |d| d.child(label))
 }
 
 /// Fades an element in once, keyed by `id`.
