@@ -222,31 +222,14 @@ impl Render for Sakura {
             .line_height(relative(1.5))
             .text_color(th.z(100))
             .on_key_down(cx.listener(Self::key))
-            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
-                if this.drag.is_some() {
-                    if e.pressed_button.is_none() {
-                        this.end_drag();
-                    }
-                    this.drag_to(e.position, window);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.drag.is_some() || this.drop_at.take().is_some() {
-                        this.end_drag();
-                        cx.notify();
-                    }
-                }),
-            )
             .on_mouse_down(
                 MouseButton::Navigate(NavigationDirection::Back),
                 cx.listener(|this, _, _, cx| {
                     this.back();
                     cx.notify();
                 }),
-            );
+            )
+            .child(Self::drag_tracker(cx));
 
         if self.gate.is_some() {
             return root.child(self.gate_view(cx)).child(self.titlebar(window, cx)).children(self.toast_view());
@@ -271,10 +254,117 @@ impl Render for Sakura {
 }
 
 impl Sakura {
+    /// Follows a drag across the whole window. Listeners on an element only fire while nothing covers it,
+    /// and the player, sidebars and dialogs all cover the root, so these are registered on the window.
+    /// It is the first child: in the bubble phase the drop targets run before it clears `drop_at`.
+    fn drag_tracker(cx: &Cx) -> impl IntoElement + use<> {
+        let view = cx.entity();
+        let paint = move |_, _, window: &mut Window, _: &mut App| {
+            let this = view.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture || this.read(cx).drag.is_none() {
+                    return;
+                }
+                this.update(cx, |this, cx| {
+                    // No button held means the release happened outside the window.
+                    if e.pressed_button.is_none() {
+                        this.end_drag();
+                    } else {
+                        this.drag_to(e.position, window);
+                    }
+                    cx.notify();
+                });
+            });
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if e.button != MouseButton::Left {
+                    return;
+                }
+                view.update(cx, |this, cx| {
+                    let done = match phase {
+                        DispatchPhase::Capture => this.drag.is_some(),
+                        DispatchPhase::Bubble => this.drop_at.take().is_some(),
+                    };
+                    if done {
+                        this.end_drag();
+                        cx.notify();
+                    }
+                });
+            });
+        };
+        canvas(|_, _, _| {}, paint).absolute().size_0()
+    }
     fn end_drag(&mut self) {
         self.drag = None;
         if let Some(z) = self.zoom_draft.take() {
             self.settings.zoom = z;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Drag, Sakura};
+    use gpui::{Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+
+    fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) {
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    }
+
+    /// The player and sidebars cover the root, which used to swallow every move after the press.
+    #[gpui::test]
+    fn drags_work_over_covered_parts(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, _| s.playing = false);
+        for (key, expanded) in [("seek", false), ("big-seek", true)] {
+            app.update(cx, |s, cx| {
+                s.expanded = expanded;
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let (b, total) = app.read_with(cx, |s, _| (s.bounds_of(key), s.duration()));
+            assert!(b.size.width > px(100.), "{key} was not laid out: {b:?}");
+            let at = |k: f32| point(b.left() + b.size.width * k, b.center().y);
+            let here = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| s.now() / total);
+            drag(cx, at(0.4), at(0.6));
+            assert!((here(cx) - 0.6).abs() < 0.01, "{key} did not follow the drag: {}", here(cx));
+            // Off the bar, over the page.
+            cx.simulate_mouse_move(point(at(0.5).x, px(300.)), MouseButton::Left, Modifiers::default());
+            assert!((here(cx) - 0.5).abs() < 0.01, "{key} lost the pointer off the bar: {}", here(cx));
+            cx.simulate_mouse_up(at(0.5), MouseButton::Left, Modifiers::default());
+            cx.simulate_mouse_move(at(0.7), None, Modifiers::default());
+            assert!((here(cx) - 0.5).abs() < 0.01, "{key} kept following after release: {}", here(cx));
+        }
+    }
+
+    #[gpui::test]
+    fn volume_follows_the_pointer(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            s.popup = Some(crate::app::Popup::Volume);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let b = app.read_with(cx, |s, _| s.bounds_of("volume"));
+        let at = |k: f32| point(b.center().x, b.bottom() - b.size.height * k);
+        drag(cx, at(0.7), at(0.3));
+        let v = app.read_with(cx, |s, _| s.volume);
+        assert!((v - 0.3).abs() < 0.02, "volume did not follow the drag: {v}");
+    }
+
+    #[gpui::test]
+    fn sidebar_resizes_over_itself(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            s.settings.sidebar_width = 300.;
+            s.drag = Some(Drag::Sidebar);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.simulate_mouse_move(point(px(220.), px(400.)), MouseButton::Left, Modifiers::default());
+        assert!(app.read_with(cx, |s, _| s.settings.sidebar_width) < 300.);
     }
 }
