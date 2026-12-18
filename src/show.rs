@@ -9,6 +9,15 @@ fn pairs() -> Vec<(String, String)> {
     text.split(';').filter_map(|p| p.split_once('=')).map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned())).collect()
 }
 
+/// Whether to use YouTube Music, and if so whether to skip the sign-in (`live=guest`).
+/// Tests and plain screenshots show the made-up library.
+pub fn live() -> Option<bool> {
+    match pairs().iter().find(|p| p.0 == "live") {
+        Some(p) => Some(p.1 == "guest"),
+        None => (!cfg!(test) && std::env::var_os("SAKURA_SHOW").is_none()).then_some(false),
+    }
+}
+
 pub fn window_size() -> (f32, f32) {
     let size = pairs().into_iter().find(|p| p.0 == "size").map(|p| p.1);
     let parsed = size.as_deref().and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
@@ -36,6 +45,11 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
             "gradients" => app.settings.gradients = on,
             "zoom" => app.settings.zoom = v.parse().unwrap_or(1.),
             "play" => app.playing = on,
+            "playkey" => {
+                app.play_key(&v, false);
+                app.touched(cx);
+            }
+            "vol" => app.set_volume(v.parse().unwrap_or(0.)),
             "pos" => app.seek(v.parse().unwrap_or(0.)),
             "tab" => {
                 app.queue_tab = match v.as_str() {

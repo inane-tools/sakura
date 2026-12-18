@@ -265,18 +265,15 @@ impl Sakura {
         let last = track.artists.len().saturating_sub(1);
         let links = track.artists.iter().enumerate().map(|(i, a)| {
             let page = Page::Artist(a.clone());
+            let linked = !a.starts_with('~');
             row()
                 .min_w_0()
-                .child(
-                    div()
-                        .id(SharedString::from(format!("{id}-{}-{a}", track.id)))
-                        .truncate()
-                        .cursor_pointer()
+                .child(div().id(SharedString::from(format!("{id}-{}-{a}", track.id))).truncate().child(self.lib.artist_name(a)).when(linked, |d| {
+                    d.cursor_pointer()
                         .hover(|s| s.underline().text_color(t().white(1.)))
-                        .child(self.lib.artist_name(a))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(act(cx, move |s, _, _| s.go(page.clone()))),
-                )
+                        .on_click(act(cx, move |s, _, _| s.go(page.clone())))
+                }))
                 .when(i < last, |d| d.child(", "))
         });
         row().min_w_0().overflow_hidden().whitespace_nowrap().children(links)

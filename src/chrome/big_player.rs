@@ -43,7 +43,7 @@ impl Sakura {
                 // Stand-in for the video: the artist banner in a 16:9 frame.
                 let w = (l.w - 48.).min((room - 8.) * 16. / 9.).min(1100.);
                 let banner = track.and_then(|t| t.artists.first()).and_then(|a| self.lib.artist(a)).map(|a| a.banner.clone()).unwrap_or_default();
-                centre().flex_1().child(img(SharedString::from(format!("art/{banner}.jpg"))).w(u(w)).h(u(w * 9. / 16.)).object_fit(ObjectFit::Cover).rounded(u(12.)))
+                centre().flex_1().child(wide_art(&banner, w).w(u(w)).h(u(w * 9. / 16.)).rounded(u(12.)))
             }
             Panel::Art => centre().flex_1().child(cover(l.w - 48.)),
             Panel::Queue if wide => beside(self.big_queue(cx).into_any_element()),
@@ -69,21 +69,13 @@ impl Sakura {
             .overflow_hidden()
             .bg(th.surface.solid())
             .when(!self.video, |d| {
-                d.child(
-                    img(SharedString::from(format!("art/blur/{art_id}.jpg")))
-                        .absolute()
-                        .top(relative(-0.05))
-                        .left(relative(-0.05))
-                        .w(relative(1.1))
-                        .h(relative(1.1))
-                        .object_fit(ObjectFit::Cover),
-                )
-                // Surface shade: clear, 75% halfway down, solid at the bottom.
-                .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
-                .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
-                // Glass: a flat tint that turns to the accent from `flat` down.
-                .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
-                .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
+                d.child(blurred_art(&art_id).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)))
+                    // Surface shade: clear, 75% halfway down, solid at the bottom.
+                    .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
+                    .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
+                    // Glass: a flat tint that turns to the accent from `flat` down.
+                    .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
+                    .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
             })
             .when(covers, |d| d.child(div().absolute().inset_0().bg(th.black(0.55))))
             .child(Self::top_shade().when(self.video, |d| d.bg(BLACK.a(0.))));

@@ -4,6 +4,7 @@ mod gate;
 mod search;
 
 use crate::app::*;
+use crate::live::Edit;
 use crate::mock::split;
 use crate::state::*;
 use crate::theme::{WHITE, t};
@@ -46,9 +47,15 @@ fn brand(name: &str, size: f32) -> AnyElement {
 }
 /// Copies a made-up link, so the menu items do something real.
 fn copy_link(host: &'static str, key: &str) -> impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static {
-    let key = key.replace(':', "/");
+    let (kind, id) = split(key);
+    let path = match kind {
+        "song" => format!("watch?v={id}"),
+        "playlist" => format!("playlist?list={}", id.strip_prefix("VL").unwrap_or(id)),
+        "artist" => format!("channel/{id}"),
+        _ => format!("browse/{id}"),
+    };
     move |s, _, cx| {
-        cx.write_to_clipboard(ClipboardItem::new_string(format!("https://{host}/{key}")));
+        cx.write_to_clipboard(ClipboardItem::new_string(format!("https://{host}/{path}")));
         s.notice("Link copied.");
     }
 }
@@ -114,9 +121,11 @@ impl Sakura {
                 rows.extend(self.lib.channels.iter().enumerate().map(|(i, c)| {
                     let end = centre().flex_none().size(u(20.)).when(i == self.channel, |d| d.child(ph("check", 18.).text_color(th.accent2())));
                     Self::app_row(("menu-channel", i), art(&c.art, 20., 10.).into_any_element(), c.name.clone(), Some(end))
-                        .on_click(act(cx, move |s, _, _| {
-                            s.channel = i;
+                        .on_click(act(cx, move |s, _, cx| {
                             s.popup = None;
+                            if s.channel != i {
+                                s.choose_channel(i, cx);
+                            }
                         }))
                         .into_any_element()
                 }));
@@ -198,9 +207,7 @@ impl Sakura {
         let queue = {
             let k = k();
             Entry::new("Add to queue", "queue", move |s, _, _| {
-                let tracks = if k.starts_with("song:") { vec![split(&k).1.to_owned()] } else { s.lib.tracks_of(&k) };
-                s.queue.add(tracks, false);
-                s.notice("Added to queue.");
+                s.enqueue(&k);
             })
         };
         let pin = {
@@ -226,12 +233,11 @@ impl Sakura {
                 ];
                 rows.extend(copies());
                 if let Some(p) = playlist {
+                    let (p, at) = p.rsplit_once('#').map_or((p, None), |(p, i)| (p, i.parse::<usize>().ok()));
                     let p = p.to_owned();
                     rows.push(
                         Entry::new("Remove from this playlist", "minus-circle", move |s, _, _| {
-                            if let Some(list) = s.lib.playlists.iter_mut().find(|x| x.id == p) {
-                                list.tracks.retain(|t| *t != own);
-                            }
+                            s.remove_from(&p, &own, at);
                         })
                         .split(),
                     );
@@ -370,12 +376,46 @@ impl Sakura {
         Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(fade_in(card, id, 120))).with_priority(3).into_any_element())
     }
 
+    fn enqueue(&mut self, key: &str) {
+        let (kind, id) = split(key);
+        let tracks = if kind == "song" { vec![id.to_owned()] } else { self.lib.tracks_of(key) };
+        if tracks.is_empty() {
+            return self.notice("Open it first, so its songs are known.");
+        }
+        self.queue.add(tracks, false);
+        self.notice("Added to queue.");
+    }
+    /// Takes a song out of an own playlist; `at` tells apart copies of the same song.
+    fn remove_from(&mut self, id: &str, track: &str, at: Option<usize>) {
+        let Some(p) = self.lib.playlist(id) else { return };
+        let Some(i) = at.filter(|i| p.tracks.get(*i).is_some_and(|t| t == track)).or_else(|| p.tracks.iter().position(|t| t == track)) else { return };
+        let entry = p.entries.get(i).cloned().unwrap_or_default();
+        if self.live.is_some() && entry.is_empty() && !engine::client::is_liked(id) {
+            return self.notice("The playlist is still being updated. Try again in a moment.");
+        }
+        if !self.edit(Edit::Remove { id: id.to_owned(), track: track.to_owned(), entry }) {
+            return;
+        }
+        if let Some(p) = self.lib.playlists.get_mut(id) {
+            p.tracks.remove(i);
+            if i < p.entries.len() {
+                p.entries.remove(i);
+            }
+        }
+    }
+
     /// Adds a playlist to the library, or takes it out.
     pub fn toggle_saved(&mut self, id: &str) {
+        let kept = (self.lib.sidebar.clone(), self.lib.folders.clone());
         let before = self.lib.sidebar.len() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>();
         self.lib.sidebar.retain(|s| s != id);
         for f in &mut self.lib.folders {
             f.playlists.retain(|p| p != id);
+        }
+        let on = before == self.lib.sidebar.len() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>();
+        if !self.edit(Edit::Save { id: id.to_owned(), on }) {
+            (self.lib.sidebar, self.lib.folders) = kept;
+            return;
         }
         let after = self.lib.sidebar.len() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>();
         if before == after {

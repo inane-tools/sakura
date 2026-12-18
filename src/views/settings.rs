@@ -252,10 +252,17 @@ impl Sakura {
                             .child(heading(me.name.clone(), 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25)))
                             .child(ph(if open { "caret-up" } else { "caret-down" }, 14.).text_color(th.z(500))),
                     )
-                    .child(div().mt(u(2.)).text_size(u(11.)).text_color(th.z(500)).child(format!("{} · {} playlists", me.handle, self.lib.playlists.len()))),
+                    .child(div().mt(u(2.)).text_size(u(11.)).text_color(th.z(500)).child(format!("{} · {} playlists", me.handle, self.library_size()))),
             )
-            .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).on_click(act(cx, |s, _, _| s.notice("Playlists refreshed."))))
-            .child(small_icon_button("sign-out", "Sign out", "sign-out", Tone::Danger).ml(u(-4.)).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))))
+            .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).on_click(act(cx, |s, _, cx| {
+                s.load_library(cx);
+                s.notice("Playlists refreshed.");
+            })))
+            .child(
+                small_icon_button("sign-out", "Sign out", "sign-out", Tone::Danger)
+                    .ml(u(-4.))
+                    .on_click(act(cx, |s, _, _| if s.live.is_some() { s.sign_out() } else { s.gate = Some(Gate::Disclaimer) })),
+            )
             .on_click(act(cx, |s, _, _| {
                 if !s.open_sections.remove("channels") {
                     s.open_sections.insert("channels");
@@ -275,7 +282,11 @@ impl Sakura {
                 .child(art(&c.art, 20., 10.))
                 .child(div().flex_1().truncate().child(c.name.clone()))
                 .when(on, |d| d.child(ph("check", 14.).text_color(th.accent2())))
-                .on_click(act(cx, move |s, _, _| s.channel = i))
+                .on_click(act(cx, move |s, _, cx| {
+                    if s.channel != i {
+                        s.choose_channel(i, cx);
+                    }
+                }))
         });
         let mut names = vec!["Always ask".to_owned()];
         names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| p.title.clone()));

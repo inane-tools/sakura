@@ -14,7 +14,8 @@ impl Sakura {
     pub fn credit_people(&self, track: &Track) -> Vec<(String, Vec<String>, Option<String>)> {
         let mut people: Vec<(String, Vec<String>, Option<String>)> =
             track.artists.iter().map(|id| (self.lib.artist_name(id), vec!["Main artist".to_owned()], Some(id.clone()))).collect();
-        for (title, names) in &self.lib.credits {
+        let credits = if self.live.is_some() { self.lib.credits_of.get(&track.id).map_or(&[][..], Vec::as_slice) } else { &self.lib.credits };
+        for (title, names) in credits {
             let role = match title.as_str() {
                 "Performed by" => "Performer",
                 "Written by" => "Songwriter",
@@ -25,7 +26,7 @@ impl Sakura {
             };
             for name in names {
                 // The mock credits belong to one song: its artist stands for whoever is playing.
-                let name = if name == "Hana Mizuki" { people[0].0.clone() } else { name.clone() };
+                let name = if self.live.is_none() && name == "Hana Mizuki" { people[0].0.clone() } else { name.clone() };
                 match people.iter_mut().find(|p| p.0 == name) {
                     Some(p) if p.1.iter().any(|r| r == role) => {}
                     Some(p) => p.1.push(role.to_owned()),
@@ -133,6 +134,10 @@ impl Sakura {
             }
             None => head(div()).child("Next up"),
         });
+        // Only as many rows as have been scrolled to, plus some: a queue can be thousands long.
+        let handle = self.scroll(scroll);
+        let far = (f32::from(handle.bounds().size.height) - f32::from(handle.offset().y)) / f32::from(self.rem) * 16. / 50.;
+        let next = &next[..next.len().min(far as usize + 60)];
         list.child(col().gap(u(2.)).children(next.iter().filter_map(|(id, track_id)| {
             let (id, track) = (*id, self.lib.track(track_id)?);
             let body = self
@@ -193,7 +198,7 @@ impl Sakura {
                 .child(div().min_w_0().truncate().child(label))
                 .on_click(act(cx, move |s, _, _| s.go(page.clone())))
         };
-        let lead = track.artists.first().and_then(|a| self.lib.artist(a));
+        let lead = track.artists.first().filter(|a| !a.starts_with('~')).and_then(|a| self.lib.artist(a));
         let album = self.lib.album(&track.album);
         let people = self.credit_people(track).into_iter().take(4).map(|(name, roles, artist)| {
             let label = div().truncate().text_size(u(13.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(name.clone());

@@ -1,4 +1,5 @@
 //! Small building blocks shared by every view.
+use crate::covers;
 use crate::glyphs::GLYPHS;
 use crate::theme::t;
 use gpui::prelude::*;
@@ -51,6 +52,13 @@ pub fn phd(name: &str, size: f32) -> Div {
     div().relative().flex_none().size(u(size)).child(layer(back).opacity(0.2)).child(layer(front))
 }
 
+/// A picture from the web if it has arrived, else an empty frame of the same size.
+fn web(picture: Option<std::sync::Arc<RenderImage>>) -> Img {
+    match picture {
+        Some(p) => img(ImageSource::Render(p)),
+        None => img(ImageSource::Custom(std::sync::Arc::new(|_, _| None))),
+    }
+}
 fn art_path(id: &str, px: f32) -> SharedString {
     let dir = if px <= 56. {
         "s/"
@@ -67,7 +75,17 @@ pub fn art(id: &str, px: f32, radius: f32) -> Img {
 }
 /// Artwork filling its parent; `px` only chooses which copy to load.
 pub fn art_fill(id: &str, px: f32, radius: f32) -> Img {
-    img(art_path(id, px)).size_full().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
+    let made_up = !id.is_empty() && !covers::is_web(id);
+    if made_up { img(art_path(id, px)) } else { web(covers::get(id, px)) }.size_full().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
+}
+
+/// A wide picture at its own shape; the caller sizes it.
+pub fn wide_art(id: &str, w: f32) -> Img {
+    if covers::is_web(id) { web(covers::get(id, w)) } else { img(SharedString::from(format!("art/{id}.jpg"))) }.object_fit(ObjectFit::Cover)
+}
+/// Heavily blurred artwork, for the expanded player's backdrop.
+pub fn blurred_art(id: &str) -> Img {
+    if id.is_empty() || covers::is_web(id) { web(covers::blurred(id)) } else { img(SharedString::from(format!("art/blur/{id}.jpg"))) }.object_fit(ObjectFit::Cover)
 }
 
 pub fn fmt_time(s: f32) -> String {

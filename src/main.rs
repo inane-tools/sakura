@@ -1,15 +1,18 @@
-//! Sakura: Cherry's interface in native Rust. Everything shown is made-up data for now.
+//! Sakura: Cherry rebuilt as a native Rust app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
 mod chrome;
+mod covers;
 mod glyphs;
 mod input;
+mod live;
 mod mock;
 mod overlays;
 mod reorder;
 mod shell;
 mod show;
+mod sign_in;
 mod state;
 mod theme;
 mod ui;
@@ -33,6 +36,9 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some(sign_in::FLAG) {
+        return sign_in::run();
+    }
     gpui_platform::application().with_assets(Assets).run(|cx: &mut App| {
         let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone"];
         let fonts = fonts.iter().filter_map(|f| Assets::get(&format!("fonts/{f}.ttf"))).map(|f| f.data).collect();

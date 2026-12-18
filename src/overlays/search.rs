@@ -1,4 +1,4 @@
-//! Search: a pill over the page, with results from the mock library below it.
+//! Search: a pill over the page, with results below it.
 use crate::app::*;
 use crate::mock::{Item, Library};
 use crate::theme::{BLACK, t};
@@ -109,7 +109,24 @@ impl Sakura {
     /// The results and how tall they are, so the panel can hug them.
     fn search_results(&self, query: &str, width: f32, cx: &Cx) -> (Div, f32) {
         let th = t();
-        let found = find(&self.lib, query, self.search_filter);
+        let mut waiting = None;
+        let found = match &self.live {
+            None => find(&self.lib, query, self.search_filter),
+            Some(live) => {
+                let items = |keys: &[String]| keys.iter().filter_map(|k| self.lib.item(k)).collect::<Vec<_>>();
+                let shown = live.results.as_ref();
+                if shown.is_none_or(|r| r.query != query.trim() || r.filter != self.search_filter) {
+                    waiting = Some("Searching…".to_owned());
+                }
+                // Results of the last query stay until the new ones are here.
+                shown.map_or_else(Found::default, |r| {
+                    if !r.error.is_empty() && waiting.is_none() {
+                        waiting = Some(r.error.clone());
+                    }
+                    Found { songs: r.songs.clone(), artists: items(&r.artists), albums: items(&r.albums), playlists: items(&r.playlists) }
+                })
+            }
+        };
         let title = |text: &'static str| div().mt(u(16.)).mb(u(8.)).text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(text);
         const TITLE: f32 = 42.;
         let chips = FILTERS.iter().enumerate().map(|(i, name)| {
@@ -183,7 +200,7 @@ impl Sakura {
             height += TITLE + (items.len() as f32 / 4.).ceil() * (cell + 42.5 + 8.);
         }
         if height < 70. {
-            body = body.child(div().mt(u(16.)).text_size(u(12.)).text_color(th.z(500)).child(format!("Nothing found for “{}”.", query.trim())));
+            body = body.child(div().mt(u(16.)).text_size(u(12.)).text_color(th.z(500)).child(waiting.unwrap_or_else(|| format!("Nothing found for “{}”.", query.trim()))));
             height += 40.;
         }
         (body, height)

@@ -1,7 +1,9 @@
 //! Plain interface state: settings, pages, the queue. No GPUI types, so it can be tested.
 use crate::mock::{Folder, Library, Playlist, split};
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Page {
     Home,
     Explore,
@@ -30,13 +32,13 @@ impl Page {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum ThemeMode {
     System,
     Light,
     Dark,
 }
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Repeat {
     Off,
     All,
@@ -88,7 +90,8 @@ pub mod button {
     pub const MORE: usize = 9;
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub theme: ThemeMode,
     pub gradients: bool,
@@ -166,15 +169,22 @@ pub struct Queue {
     pub current: usize,
     pub source: Option<(String, Page)>,
     next_id: u64,
+    /// Tells this queue from the ones before it, whose entries had the same ids.
+    pub stamp: u64,
 }
 
 impl Queue {
     pub fn new(tracks: Vec<String>, start: usize, source: Option<(String, Page)>) -> Self {
-        let next_id = tracks.len() as u64;
-        Queue { current: start.min(tracks.len().saturating_sub(1)), items: (0..).zip(tracks).collect(), source, next_id }
+        static STAMP: AtomicU64 = AtomicU64::new(1);
+        let (next_id, stamp) = (tracks.len() as u64, STAMP.fetch_add(1, Ordering::Relaxed));
+        Queue { stamp, current: start.min(tracks.len().saturating_sub(1)), items: (0..).zip(tracks).collect(), source, next_id }
     }
     pub fn track(&self) -> Option<&str> {
         self.items.get(self.current).map(|i| i.1.as_str())
+    }
+    /// The playing entry: the same song twice in a queue is two of them.
+    pub fn now(&self) -> Option<(u64, u64)> {
+        self.items.get(self.current).map(|i| (self.stamp, i.0))
     }
     pub fn upcoming(&self) -> &[(u64, String)] {
         self.items.get(self.current + 1..).unwrap_or(&[])
@@ -254,7 +264,7 @@ impl Library {
     pub fn create_playlist(&mut self, title: &str, description: &str, tracks: Vec<String>) -> String {
         let id = format!("new{}", self.playlists.len());
         let art = tracks.first().and_then(|t| self.track(t)).map_or_else(|| "p2".to_owned(), |t| t.art.clone());
-        self.playlists.push(Playlist {
+        self.playlists.put(Playlist {
             id: id.clone(),
             title: title.to_owned(),
             author: self.account.name.split(' ').next().unwrap_or_default().to_owned(),
@@ -263,12 +273,13 @@ impl Library {
             owned: true,
             kind: "playlist".into(),
             tracks,
+            ..Default::default()
         });
         self.sidebar.insert(0, id.clone());
         id
     }
     pub fn delete_playlist(&mut self, id: &str) {
-        self.playlists.retain(|p| p.id != id);
+        self.playlists.remove(id);
         self.sidebar.retain(|s| s != id);
         self.pins.retain(|p| split(p) != ("playlist", id));
         for f in &mut self.folders {

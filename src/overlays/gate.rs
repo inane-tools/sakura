@@ -1,4 +1,4 @@
-//! The signed-out welcome flow, acted out: no account is ever contacted.
+//! The signed-out welcome flow. With the made-up library it is acted out and contacts no one.
 use crate::app::*;
 use crate::theme::t;
 use crate::ui::*;
@@ -83,6 +83,9 @@ impl Sakura {
                         .justify_between()
                         .child(pill_button("gate-back", "Back", Some("arrow-left"), Tone::Plain).h(u(40.)).px(u(16.)).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))))
                         .child(next("gate-sign-in", "Sign in").on_click(act(cx, |s, _, cx| {
+                            if s.live.is_some() {
+                                return s.start_sign_in(cx);
+                            }
                             s.gate = Some(Gate::Waiting);
                             Self::gate_later(Gate::Waiting, Some(Gate::Account), 2600, cx);
                         }))),
@@ -99,7 +102,7 @@ impl Sakura {
                         .child(spinner(64.))
                         .child(div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child("Waiting for sign-in…")),
                 )
-                .child(row().mt(u(24.)).justify_end().child(big("gate-cancel", "Cancel", Tone::Plain).on_click(act(cx, |s, _, _| s.gate = Some(Gate::SignIn))))),
+                .child(row().mt(u(24.)).justify_end().child(big("gate-cancel", "Cancel", Tone::Plain).on_click(act(cx, |s, _, _| s.cancel_sign_in())))),
             Gate::Account => {
                 let rows = self.lib.channels.iter().enumerate().map(|(i, c)| {
                     let on = i == self.channel;
@@ -127,6 +130,7 @@ impl Sakura {
                     .child(text("Select the account that has all your music.").text_color(th.z(500)))
                     .child(col().mt(u(20.)).gap(u(4.)).children(rows))
                     .child(row().mt(u(24.)).justify_end().child(next("gate-account-next", "Next").on_click(act(cx, |s, _, cx| {
+                        s.choose_channel(s.channel, cx);
                         s.gate = Some(Gate::Done);
                         Self::gate_later(Gate::Done, None, 1600, cx);
                     }))))
@@ -150,7 +154,15 @@ impl Sakura {
             .py(u(64.))
             .child(div().absolute().top_0().left_0().right_0().h(u(480f32.min(l.h * 0.7))).child(city_wash(th.accent, self.rem)))
             .child(fly_in(card, "gate-card", 14., 520))
-            .child(div().absolute().bottom(u(20.)).left(u(24.)).text_size(u(11.)).text_color(th.z(500)).child(format!("v{VERSION} {CODENAME} · mock build")))
+            .child(
+                div()
+                    .absolute()
+                    .bottom(u(20.))
+                    .left(u(24.))
+                    .text_size(u(11.))
+                    .text_color(th.z(500))
+                    .child(format!("v{VERSION} {CODENAME}{}", if self.live.is_some() { "" } else { " · mock build" })),
+            )
             .child(inane_mark().absolute().bottom(u(20.)).right(u(24.)).opacity(0.8))
             .into_any_element()
     }
