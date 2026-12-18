@@ -46,6 +46,8 @@ impl Sakura {
         let big = |id: &'static str, label: &'static str, tone: Tone| pill_button(id, label, None, tone).h(u(40.)).px(u(20.));
         let next = |id: &'static str, label: &'static str| big(id, label, Tone::Accent).child(ph("arrow-right", 16.));
         let accepted = self.gate_accepted;
+        // The window is gone, but the gate still waits: the session has arrived.
+        let reading = self.live.as_ref().is_some_and(|l| l.sign_in.is_none());
         let body = match step {
             Gate::Disclaimer => col()
                 .child(title("Disclaimer"))
@@ -92,16 +94,14 @@ impl Sakura {
                 ),
             Gate::Waiting => col()
                 .child(title("Signing in"))
-                .child(text("Finish signing in, in the window that just opened."))
-                .child(
-                    col()
-                        .mt(u(24.))
-                        .py(u(8.))
-                        .items_center()
-                        .gap(u(16.))
-                        .child(spinner(64.))
-                        .child(div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child("Waiting for sign-in…")),
-                )
+                .child(text(if reading { "You’re signed in. Finding your channels and playlists." } else { "Finish signing in, in the window that just opened." }))
+                .child(col().mt(u(24.)).py(u(8.)).items_center().gap(u(16.)).child(spinner(64.)).child(
+                    div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child(if reading {
+                        "Loading your account…"
+                    } else {
+                        "Waiting for sign-in…"
+                    }),
+                ))
                 .child(row().mt(u(24.)).justify_end().child(big("gate-cancel", "Cancel", Tone::Plain).on_click(act(cx, |s, _, _| s.cancel_sign_in())))),
             Gate::Account => {
                 let rows = self.lib.channels.iter().enumerate().map(|(i, c)| {

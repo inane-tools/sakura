@@ -8,9 +8,12 @@ Home (filters, endless scroll), explore, moods, artists, albums, playlists of an
 playback with seeking, song radio, synced lyrics, credits, cover colours, and settings and queue
 surviving a restart.
 
+The sign-in window also completes a real login. Its steps (sites, never secrets) are in `sign-in.log`
+in the data folder.
+
 ## Written, but not yet tried with a real account
 
-Sign-in (its window opens), choosing and switching channels, the library, the profile page, and
+Choosing and switching channels, the library, the profile page, and
 creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
