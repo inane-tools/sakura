@@ -1,9 +1,18 @@
-[package]
-name = "sakura"
-version = "0.1.0"
+[workspace]
+members = ["crates/engine"]
+
+[workspace.package]
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
+
+[package]
+name = "sakura"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 description = "Cherry's interface rebuilt natively in Rust with GPUI"
 
