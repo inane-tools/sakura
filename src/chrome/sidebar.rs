@@ -99,10 +99,23 @@ impl Sakura {
         let base = div().id(SharedString::from(format!("{list}-{}", item.key))).relative();
         let picture = |size: f32, radius: f32| art(&item.art, size, if item.round { size / 2. } else { radius });
         let body = if compact {
-            base.size(u(40.)).flex_none().child(picture(40., 8.)).when(pinned, |d| {
-                d.child(centre().absolute().bottom(u(2.)).right(u(2.)).size(u(14.)).rounded_full().bg(th.accent()).text_color(crate::theme::WHITE.solid()).child(phf("push-pin", 9.)))
-            })
-            .tooltip(tip(item.title.clone()))
+            base.size(u(40.))
+                .flex_none()
+                .child(picture(40., 8.))
+                .when(pinned, |d| {
+                    d.child(
+                        centre()
+                            .absolute()
+                            .bottom(u(2.))
+                            .right(u(2.))
+                            .size(u(14.))
+                            .rounded_full()
+                            .bg(th.accent())
+                            .text_color(crate::theme::WHITE.solid())
+                            .child(phf("push-pin", 9.)),
+                    )
+                })
+                .tooltip(tip(item.title.clone()))
         } else {
             base.flex()
                 .items_center()
@@ -180,13 +193,9 @@ impl Sakura {
                 .when(target, |d| d.bg(th.accent.a(0.1)))
                 .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
                 .child(self.folder_art(folder, 32., 6., 16.))
-                .child(
-                    col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(div().truncate().font_weight(FontWeight::MEDIUM).child(folder.name.clone()))
-                        .child(div().mt(u(2.)).text_size(u(10.)).text_color(th.z(600)).child(if target { "Drop to add".into() } else { format!("{} playlists", folder.playlists.len()) })),
-                )
+                .child(col().flex_1().min_w_0().child(div().truncate().font_weight(FontWeight::MEDIUM).child(folder.name.clone())).child(
+                    div().mt(u(2.)).text_size(u(10.)).text_color(th.z(600)).child(if target { "Drop to add".into() } else { format!("{} playlists", folder.playlists.len()) }),
+                ))
                 .child(ph(if closed { "caret-right" } else { "caret-down" }, 16.).text_color(th.z(500)))
         };
         let head = head
@@ -346,10 +355,13 @@ impl Sakura {
             .cursor_col_resize()
             .occlude()
             .hover(|s| s.bg(th.accent.a(0.5)))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.drag = Some(Drag::Sidebar);
-                cx.stop_propagation();
-            }));
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.drag = Some(Drag::Sidebar);
+                    cx.stop_propagation();
+                }),
+            );
         div()
             .absolute()
             .top(u(top))
@@ -370,23 +382,20 @@ impl Sakura {
         let width = self.lay.w;
         div()
             .absolute()
-            .left_0().right_0()
-            .top(u(BAR_H))
+            .left_0()
+            .right_0()
+            .top_0()
             .bottom_0()
             .occlude()
             .child(div().id("drawer-scrim").absolute().inset_0().bg(BLACK.a(0.7)).on_click(close))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .bg(th.surface.a(0.95))
-                    .p(u(8.))
-                    .child(self.sidebar(true, cx))
-                    .with_animation("drawer", Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()), move |d, k| {
-                        let x = u(width * (1. - k));
-                        if right { d.left(x).right(u(-width * (1. - k))) } else { d.right(x).left(u(-width * (1. - k))) }
-                    }),
-            )
+            .child(div().absolute().inset_0().bg(th.surface.a(0.95)).p(u(8.)).pt(u(BAR_H + 8.)).pb(u(self.lay.player_h + 16.)).child(self.sidebar(true, cx)).with_animation(
+                "drawer",
+                Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()),
+                move |d, k| {
+                    let x = u(width * (1. - k));
+                    if right { d.left(x).right(u(-width * (1. - k))) } else { d.right(x).left(u(-width * (1. - k))) }
+                },
+            ))
             .into_any_element()
     }
 }

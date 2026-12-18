@@ -110,12 +110,28 @@ impl Sakura {
 
     fn contributors(&self) -> Div {
         let th = t();
-        let marks = |a: AnyElement, b: &str| div().relative().flex_none().w(u(32.)).h(u(28.)).child(div().absolute().top_0().left_0().child(a)).child(div().absolute().bottom_0().right_0().child(brand(b, 16.).text_color(th.z(300))));
+        let marks = |a: AnyElement, b: &str| {
+            div()
+                .relative()
+                .flex_none()
+                .w(u(32.))
+                .h(u(28.))
+                .child(div().absolute().top_0().left_0().child(a))
+                .child(div().absolute().bottom_0().right_0().child(brand(b, 16.).text_color(th.z(300))))
+        };
         let entry = |icon: Div, name: &'static str, model: &'static str, text: &'static str| {
             row().gap(u(10.)).child(icon).child(
                 col()
                     .min_w_0()
-                    .child(row().gap(u(4.)).text_size(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(300)).child(name).child(div().font_weight(FontWeight::NORMAL).text_color(th.z(400)).child(model)))
+                    .child(
+                        row()
+                            .gap(u(4.))
+                            .text_size(u(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(th.z(300))
+                            .child(name)
+                            .child(div().font_weight(FontWeight::NORMAL).text_color(th.z(400)).child(model)),
+                    )
                     .child(div().mt(u(2.)).child(text)),
             )
         };
@@ -141,32 +157,25 @@ impl Sakura {
         let (th, l) = (t(), self.lay);
         let wash_h = 480f32.min(l.h * 0.7);
         let tall = l.h >= 900.;
-        let hero = col()
-            .flex_1()
-            .justify_center()
-            .items_center()
-            .py(u(24.))
-            .gap(u(if tall { 24. } else { 16. }))
-            .child(logo(if tall { 128. } else { 112. }))
-            .child(
-                col()
-                    .items_center()
-                    .child(
-                        row()
-                            .gap(u(9.))
-                            .child(heading(format!("{APP_NAME} {}", &VERSION[..3]), 36., FontWeight::EXTRA_BOLD))
-                            .child(heading(CODENAME, 36., FontWeight::EXTRA_BOLD).text_color(th.accent2()))
-                            .line_height(relative(1.25)),
-                    )
-                    .child(div().mt(u(4.)).text_size(u(11.)).text_color(th.z(400)).child(format!("v{VERSION} · mock build")))
-                    .child(
-                        row()
-                            .mt(u(16.))
-                            .gap(u(8.))
-                            .child(pill_button("about-releases", "Releases", None, Tone::Plain).flex_row_reverse().child(brand("github", 16.).text_color(th.z(100))))
-                            .child(small_icon_button("about-source", "Source", "code", Tone::Plain)),
-                    ),
-            );
+        let hero = col().flex_1().justify_center().items_center().py(u(24.)).gap(u(if tall { 24. } else { 16. })).child(logo(if tall { 128. } else { 112. })).child(
+            col()
+                .items_center()
+                .child(
+                    row()
+                        .gap(u(9.))
+                        .child(heading(format!("{APP_NAME} {}", &VERSION[..3]), 36., FontWeight::EXTRA_BOLD))
+                        .child(heading(CODENAME, 36., FontWeight::EXTRA_BOLD).text_color(th.accent2()))
+                        .line_height(relative(1.25)),
+                )
+                .child(div().mt(u(4.)).text_size(u(11.)).text_color(th.z(400)).child(format!("v{VERSION} · mock build")))
+                .child(
+                    row()
+                        .mt(u(16.))
+                        .gap(u(8.))
+                        .child(pill_button("about-releases", "Releases", None, Tone::Plain).flex_row_reverse().child(brand("github", 16.).text_color(th.z(100))))
+                        .child(small_icon_button("about-source", "Source", "code", Tone::Plain)),
+                ),
+        );
         let sub = |text: &'static str| div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(text);
         let half = |range: std::ops::Range<usize>| {
             col().flex_1().min_w_0().children(LICENSES[range].iter().map(|(name, license)| {
@@ -184,10 +193,14 @@ impl Sakura {
             .child(self.contributors())
             .child(ruled().child(sub("Open source software")).child(div().flex().mt(u(12.)).gap(u(24.)).text_size(u(11.)).child(half(0..4)).child(half(4..8))))
             .child(
-                ruled()
-                    .child(sub("Lyrics providers"))
-                    .child(div().mt(u(12.)).text_size(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.accent2()).child("LRCLIB"))
-                    .child(div().mt(u(4.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(400)).child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Cherry.")),
+                ruled().child(sub("Lyrics providers")).child(div().mt(u(12.)).text_size(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.accent2()).child("LRCLIB")).child(
+                    div()
+                        .mt(u(4.))
+                        .text_size(u(11.))
+                        .line_height(relative(1.625))
+                        .text_color(th.z(400))
+                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Cherry."),
+                ),
             );
         let footer = row()
             .flex_wrap()
@@ -200,27 +213,27 @@ impl Sakura {
             .bg(th.card.solid())
             .child(row().min_w_0().gap(u(12.)).child(inane_mark()).child(div().text_size(u(13.)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(TAGLINE)))
             .child(div().ml_auto().child(self.inane_links()));
-        div()
-            .relative()
-            .child(div().absolute().top(u(-BAR_H)).left(u(-24.)).right(u(-24.)).h(u(wash_h)).child(city_wash(th.accent, self.rem)))
-            .child(
+        div().relative().child(div().absolute().top(u(-BAR_H)).left(u(-24.)).right(u(-24.)).h(u(wash_h)).child(city_wash(th.accent, self.rem))).child(
+            col().relative().mx_auto().w_full().max_w(u(896.)).min_h(u(l.h - BAR_H - l.player_h - 40.)).child(hero).child(
                 col()
-                    .relative()
-                    .mx_auto()
-                    .w_full()
-                    .max_w(u(896.))
-                    .min_h(u(l.h - BAR_H - l.player_h - 40.))
-                    .child(hero)
+                    .gap(u(12.))
                     .child(
-                        col()
-                            .gap(u(12.))
-                            .child(
-                                card().bg(th.card.mix(th.accent, 0.14).solid()).child(heading("Disclaimer", 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25)).text_color(th.accent2())).child(div().mt(u(16.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(300)).child(DISCLAIMER)),
-                            )
-                            .child(self.fold_section("credits", "Contributors & Open Source", "The people who helped, and the projects Cherry is built on.", None, || credits.into_any_element(), cx))
-                            .child(footer),
-                    ),
-            )
+                        card()
+                            .bg(th.card.mix(th.accent, 0.14).solid())
+                            .child(heading("Disclaimer", 20., FontWeight::EXTRA_BOLD).line_height(relative(1.25)).text_color(th.accent2()))
+                            .child(div().mt(u(16.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(300)).child(DISCLAIMER)),
+                    )
+                    .child(self.fold_section(
+                        "credits",
+                        "Contributors & Open Source",
+                        "The people who helped, and the projects Cherry is built on.",
+                        None,
+                        || credits.into_any_element(),
+                        cx,
+                    ))
+                    .child(footer),
+            ),
+        )
     }
 }
 

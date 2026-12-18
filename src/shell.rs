@@ -138,11 +138,14 @@ impl Sakura {
                 .occlude()
                 .when(!held, |d| d.opacity(0.).group_hover("scroll", |s| s.opacity(1.)))
                 .child(div().w(u(4.)).h_full().rounded_full().bg(t().scrollbar()))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    let (from, mouse) = (handle.offset().y.into(), e.position.y.into());
-                    this.drag = Some(Drag::Scroll { handle: handle.clone(), from, mouse, ratio: max / travel });
-                    cx.stop_propagation();
-                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                        let (from, mouse) = (handle.offset().y.into(), e.position.y.into());
+                        this.drag = Some(Drag::Scroll { handle: handle.clone(), from, mouse, ratio: max / travel });
+                        cx.stop_propagation();
+                    }),
+                )
                 .into_any_element(),
         )
     }
@@ -228,22 +231,25 @@ impl Render for Sakura {
                     cx.notify();
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                if this.drag.is_some() || this.drop_at.take().is_some() {
-                    this.end_drag();
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.drag.is_some() || this.drop_at.take().is_some() {
+                        this.end_drag();
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Navigate(NavigationDirection::Back),
+                cx.listener(|this, _, _, cx| {
+                    this.back();
                     cx.notify();
-                }
-            }))
-            .on_mouse_down(MouseButton::Navigate(NavigationDirection::Back), cx.listener(|this, _, _, cx| {
-                this.back();
-                cx.notify();
-            }));
+                }),
+            );
 
         if self.gate.is_some() {
-            return root
-                .child(self.gate_view(cx))
-                .child(self.titlebar(window, cx))
-                .children(self.toast_view());
+            return root.child(self.gate_view(cx)).child(self.titlebar(window, cx)).children(self.toast_view());
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(220.)).bg(th.shell_wash()));
         if self.expanded {
@@ -252,26 +258,15 @@ impl Render for Sakura {
             let page = fade_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), 180);
             let padded = div().px(u(24.)).pt(u(BAR_H)).pb(u(l.player_h + 40.)).child(page);
             root = root
-                .child(
-                    col()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(u(l.left))
-                        .right(u(l.right + l.queue))
-                        .child(self.scroll_area("main", padded, cx)),
-                )
+                .child(col().absolute().top_0().bottom_0().left(u(l.left)).right(u(l.right + l.queue)).child(self.scroll_area("main", padded, cx)))
                 .when(l.side > 0., |d| d.child(self.sidebar(false, cx)))
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
+                .when(self.drawer && l.narrow, |d| d.child(self.drawer_view(cx)))
                 .child(self.titlebar(window, cx))
                 .child(self.compact_player(cx))
                 .children(self.up_next(cx));
         }
-        root.when(self.drawer && l.narrow, |d| d.child(self.drawer_view(cx)))
-            .children(self.search_view(cx))
-            .children(self.dialog_view(cx))
-            .children(self.menu_view(cx))
-            .children(self.toast_view())
+        root.children(self.search_view(cx)).children(self.dialog_view(cx)).children(self.menu_view(cx)).children(self.toast_view())
     }
 }
 

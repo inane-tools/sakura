@@ -143,13 +143,7 @@ impl Library {
 
     pub fn item(&self, key: &str) -> Option<Item> {
         let (kind, id) = split(key);
-        let make = |title: &str, subtitle: String, art: &str, round| Item {
-            key: key.to_owned(),
-            title: title.to_owned(),
-            subtitle,
-            art: art.to_owned(),
-            round,
-        };
+        let make = |title: &str, subtitle: String, art: &str, round| Item { key: key.to_owned(), title: title.to_owned(), subtitle, art: art.to_owned(), round };
         match kind {
             "album" => self.album(id).map(|a| make(&a.title, format!("Album • {}", self.artist_name(&a.artist)), &a.art, false)),
             "artist" => self.artist(id).map(|a| make(&a.name, a.subtitle.clone(), &a.art, true)),

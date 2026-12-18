@@ -53,7 +53,13 @@ impl Sakura {
         let width = (l.w - 32.).min(672.);
         let query = self.search_input.read(cx).text().to_owned();
         let shadow = || drop_shadow(16., 48., 0.4);
-        let clear = centre().id("search-clear").text_color(th.z(500)).cursor_pointer().hover(|s| s.text_color(th.z(200))).child(ph("x", 18.)).on_click(act(cx, |s, _, cx| s.search_input.update(cx, |i, cx| i.set_text("", cx))));
+        let clear = centre()
+            .id("search-clear")
+            .text_color(th.z(500))
+            .cursor_pointer()
+            .hover(|s| s.text_color(th.z(200)))
+            .child(ph("x", 18.))
+            .on_click(act(cx, |s, _, cx| s.search_input.update(cx, |i, cx| i.set_text("", cx))));
         let esc = div()
             .id("search-esc")
             .rounded(u(6.))

@@ -38,7 +38,15 @@ impl Sakura {
     fn queue_header(&self, tabs: &[(Tab, &'static str)], tab: Tab, popup: bool, cx: &Cx) -> Div {
         let th = t();
         let tool = |id: &'static str, icon: &str| {
-            centre().id(id).flex_none().size(u(32.)).rounded_full().text_color(th.z(400)).cursor_pointer().hover(|s| s.bg(th.white(0.08)).text_color(th.white(1.))).child(ph(icon, 18.))
+            centre()
+                .id(id)
+                .flex_none()
+                .size(u(32.))
+                .rounded_full()
+                .text_color(th.z(400))
+                .cursor_pointer()
+                .hover(|s| s.bg(th.white(0.08)).text_color(th.white(1.)))
+                .child(ph(icon, 18.))
         };
         let labels = tabs.iter().map(|&(value, label)| {
             let on = value == tab;
@@ -69,26 +77,29 @@ impl Sakura {
             .gap(u(4.))
             .px(u(12.))
             .child(row().flex_1().min_w_0().h_full().gap(u(12.)).children(labels))
-            .when(tab == Tab::Queue && !self.queue.items.is_empty(), |d| d.child(tool("queue-clear", "trash").tooltip(tip("Clear queue")).on_click(act(cx, |s, _, _| s.queue.clear()))))
+            .when(tab == Tab::Queue && !self.queue.items.is_empty(), |d| {
+                d.child(tool("queue-clear", "trash").tooltip(tip("Clear queue")).on_click(act(cx, |s, _, _| s.queue.clear())))
+            })
             .when(popup && tabs.len() > 1, |d| d.child(tool("queue-close", "x").tooltip(tip("Close queue")).on_click(act(cx, |s, _, _| s.popup = None))))
     }
 
     fn queue_row(&self, track: &Track, current: bool) -> Div {
         let th = t();
-        row()
-            .w_full()
-            .h(u(48.))
-            .gap(u(12.))
-            .px(u(8.))
-            .rounded(u(6.))
-            .child(art(&track.art, 40., 4.))
-            .child(
-                col()
-                    .flex_1()
-                    .min_w_0()
-                    .child(div().truncate().text_size(u(13.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM).text_color(if current { th.accent2() } else { th.z(100) }).child(track.title.clone()))
-                    .child(div().truncate().text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(self.lib.artists_of(track))),
-            )
+        row().w_full().h(u(48.)).gap(u(12.)).px(u(8.)).rounded(u(6.)).child(art(&track.art, 40., 4.)).child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(u(13.))
+                        .line_height(u(18.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(if current { th.accent2() } else { th.z(100) })
+                        .child(track.title.clone()),
+                )
+                .child(div().truncate().text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(self.lib.artists_of(track))),
+        )
     }
 
     pub fn queue_list(&self, cx: &Cx) -> Div {
@@ -108,9 +119,16 @@ impl Sakura {
         list = list.child(match &self.queue.source {
             Some((title, page)) => {
                 let page = page.clone();
-                head(row().min_w_0())
-                    .child(div().flex_none().child("Next from:\u{a0}"))
-                    .child(div().id("queue-source").min_w_0().truncate().cursor_pointer().hover(|s| s.underline()).child(title.clone()).on_click(act(cx, move |s, _, _| s.go(page.clone()))))
+                head(row().min_w_0()).child(div().flex_none().child("Next from:\u{a0}")).child(
+                    div()
+                        .id("queue-source")
+                        .min_w_0()
+                        .truncate()
+                        .cursor_pointer()
+                        .hover(|s| s.underline())
+                        .child(title.clone())
+                        .on_click(act(cx, move |s, _, _| s.go(page.clone()))),
+                )
             }
             None => head(div()).child("Next up"),
         });
@@ -200,7 +218,12 @@ impl Sakura {
         let people = self.credit_people(track).into_iter().take(4).map(|(name, roles, artist)| {
             let label = div().truncate().text_size(u(13.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(name.clone());
             let label = match artist {
-                Some(id) => label.id(SharedString::from(format!("credit-{id}"))).cursor_pointer().hover(|s| s.underline()).on_click(act(cx, move |s, _, _| s.go(Page::Artist(id.clone())))).into_any_element(),
+                Some(id) => label
+                    .id(SharedString::from(format!("credit-{id}")))
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .on_click(act(cx, move |s, _, _| s.go(Page::Artist(id.clone()))))
+                    .into_any_element(),
                 None => label.into_any_element(),
             };
             col().min_w_0().child(label).child(div().truncate().text_size(u(12.)).text_color(th.z(400)).child(roles.join(" • ")))
@@ -264,14 +287,7 @@ impl Sakura {
             .right(u(l.right))
             .w(u(l.queue))
             .occlude()
-            .child(
-                col()
-                    .size_full()
-                    .bg(th.chrome())
-                    .shadow(vec![inset_line(1., 0., 0., th.chrome_edge())])
-                    .child(self.queue_header(&tabs, self.queue_tab, false, cx))
-                    .child(body),
-            )
+            .child(col().size_full().bg(th.chrome()).shadow(vec![inset_line(1., 0., 0., th.chrome_edge())]).child(self.queue_header(&tabs, self.queue_tab, false, cx)).child(body))
             .child(resize)
             .into_any_element()
     }

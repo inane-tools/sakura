@@ -46,7 +46,11 @@ impl Sakura {
                 s.scroll_to("filters", true, f32::from(h.offset().x) - dir * f32::from(h.bounds().size.width) * 0.7);
             }))
         };
-        let strip = row().flex_none().gap(u(8.)).child(chip("All", self.home_filter.is_none(), None)).children(self.lib.filters.iter().enumerate().map(|(i, f)| chip(f, self.home_filter == Some(i), Some(i))));
+        let strip = row()
+            .flex_none()
+            .gap(u(8.))
+            .child(chip("All", self.home_filter.is_none(), None))
+            .children(self.lib.filters.iter().enumerate().map(|(i, f)| chip(f, self.home_filter == Some(i), Some(i))));
         row()
             .my(u(20.))
             .gap(u(12.))
@@ -116,16 +120,19 @@ impl Sakura {
                 .hover(|s| s.bg(th.control_hover()))
                 .child(cover)
                 .child(
-                    col().flex_1().min_w_0().child(div().truncate().text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("Personal mix")).child(
-                        row().mt(u(2.)).gap(u(4.)).text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(ph("lock-simple", 12.)).child("Made for you"),
-                    ),
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().truncate().text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("Personal mix"))
+                        .child(row().mt(u(2.)).gap(u(4.)).text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(ph("lock-simple", 12.)).child("Made for you")),
                 )
                 .child(ph("caret-right", 16.).text_color(th.z(500)))
                 .on_click(act(cx, move |s, _, _| s.go(Page::Playlist(id.clone()))))
                 .into_any_element()
         });
-        let buttons = row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, _| s.notice("Profile link copied."))));
-        let text = self.collection_heading("Profile", &me.name, &[me.handle.clone()], None, "", Some(buttons));
+        let buttons =
+            row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, _| s.notice("Profile link copied."))));
+        let text = self.collection_heading("Profile", &me.name, std::slice::from_ref(&me.handle), None, "", Some(buttons));
         let keys = |kind: &str, ids: Vec<&String>| ids.into_iter().map(|i| format!("{kind}:{i}")).collect::<Vec<_>>();
         let songs: Vec<String> = self.lib.tracks.iter().step_by(6).take(16).map(|t| format!("song:{}", t.id)).collect();
         let shelves = [
@@ -204,7 +211,12 @@ impl Sakura {
         let albums = self.lib.albums.iter().filter(|x| x.artist == id).map(|x| format!("album:{}", x.id)).collect();
         let featured = self.lib.playlists.iter().filter(|p| !p.owned).take(8).map(|p| format!("playlist:{}", p.id)).collect();
         let similar = self.lib.artists.iter().filter(|x| x.id != id).map(|x| format!("artist:{}", x.id)).collect();
-        let shelves = [section("Top songs", "songs", songs), section("Albums", "cards", albums), section("Featured on", "cards", featured), section("Fans might also like", "cards", similar)];
+        let shelves = [
+            section("Top songs", "songs", songs),
+            section("Albums", "cards", albums),
+            section("Featured on", "cards", featured),
+            section("Fans might also like", "cards", similar),
+        ];
         col()
             .mx_auto()
             .w_full()
@@ -311,8 +323,18 @@ impl Sakura {
             .gap(u(12.))
             .child(Self::page_title("Library").mr_auto())
             .child(row().gap(u(4.)).p(u(4.)).rounded_full().bg(th.white(0.05)).child(option("sort-custom", "Custom order", false)).child(option("sort-alpha", "A–Z", true)))
-            .child(pill_button("library-folder", "New folder", Some("folder-plus"), Tone::Plain).h(u(40.)).px(u(16.)).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx))))
-            .child(pill_button("library-new", "New playlist", Some("plus"), Tone::Accent).h(u(40.)).px(u(16.)).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Picker(vec![]), w, cx))));
+            .child(
+                pill_button("library-folder", "New folder", Some("folder-plus"), Tone::Plain)
+                    .h(u(40.))
+                    .px(u(16.))
+                    .on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx))),
+            )
+            .child(
+                pill_button("library-new", "New playlist", Some("plus"), Tone::Accent)
+                    .h(u(40.))
+                    .px(u(16.))
+                    .on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Picker(vec![]), w, cx))),
+            );
         col()
             .mx_auto()
             .w_full()

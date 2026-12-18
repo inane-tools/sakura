@@ -2,7 +2,7 @@
 use crate::app::*;
 use crate::shell::Drag;
 use crate::state::{Page, Repeat, Sleep, button};
-use crate::theme::{BLACK, Shift, WHITE, fade, shifted, t};
+use crate::theme::{Shift, WHITE, fade, shifted, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
@@ -54,9 +54,14 @@ impl Sakura {
         let k = if self.duration() > 0. { self.now() / self.duration() } else { 0. };
         let fill = fade(180., th.accent.a(0.2), th.accent2.a(0.2));
         // A narrow fill can't keep the pill's corner radius, so it is clipped by width instead.
-        let filled = div().absolute().top_0().bottom_0().left_0().w(relative(k.max(0.001))).overflow_hidden().child(
-            div().absolute().top_0().bottom_0().left_0().w(self.bounds_of(key).size.width).rounded(u(radius)).bg(fill),
-        );
+        let filled = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(relative(k.max(0.001)))
+            .overflow_hidden()
+            .child(div().absolute().top_0().bottom_0().left_0().w(self.bounds_of(key).size.width).rounded(u(radius)).bg(fill));
         let area = div().id(key).absolute().inset_0().cursor(CursorStyle::ResizeLeftRight).on_mouse_down(MouseButton::Left, Self::start_drag(cx, key, Drag::Seek));
         vec![filled.into_any_element(), self.measure(key).into_any_element(), area.into_any_element()]
     }
@@ -64,7 +69,13 @@ impl Sakura {
     pub fn volume_control(&self, cx: &Cx) -> AnyElement {
         let th = t();
         let v = if self.muted { 0. } else { self.volume };
-        let icon = if v == 0. { phf("speaker-slash", 20.) } else if v < 0.5 { ph("speaker-low", 20.) } else { ph("speaker-high", 20.) };
+        let icon = if v == 0. {
+            phf("speaker-slash", 20.)
+        } else if v < 0.5 {
+            ph("speaker-low", 20.)
+        } else {
+            ph("speaker-high", 20.)
+        };
         let open = self.popup == Some(Popup::Volume) || matches!(self.drag, Some(Drag::Volume(_)));
         let slider = div()
             .id("volume-slider")
@@ -140,7 +151,16 @@ impl Sakura {
             let album = self.lib.album(&tr.album).map(|a| a.title.clone()).unwrap_or_default();
             info = info
                 .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{}", tr.id)))
-                .child(div().id("cover").relative().flex_none().cursor_pointer().child(art(&tr.art, 36., 8.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(act(cx, |s, _, _| s.expand(true))))
+                .child(
+                    div()
+                        .id("cover")
+                        .relative()
+                        .flex_none()
+                        .cursor_pointer()
+                        .child(art(&tr.art, 36., 8.))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(act(cx, |s, _, _| s.expand(true))),
+                )
                 .child(
                     col()
                         .flex_1()
@@ -185,12 +205,22 @@ impl Sakura {
             .flex_none()
             .gap(u(4.))
             .mr(u(-8.))
-            .when(on[button::ADD], |d| d.child(player_button("add", ph("plus-circle", 20.), th.z(400), true).tooltip(tip("Add to playlist")).on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::Picker(vec![id.clone()]), w, cx)))))
+            .when(on[button::ADD], |d| {
+                d.child(
+                    player_button("add", ph("plus-circle", 20.), th.z(400), true)
+                        .tooltip(tip("Add to playlist"))
+                        .on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::Picker(vec![id.clone()]), w, cx))),
+                )
+            })
             .when(on[button::SLEEP], |d| d.child(self.sleep_button(false, cx)))
             .when(on[button::LYRICS] && !pinned, |d| {
                 let lit = self.settings.lyrics;
                 let c = if lit { th.accent() } else { th.z(400) };
-                d.child(player_button("lyrics", phx("microphone-stage", 20., lit), c, !lit).tooltip(tip(if lit { "Hide lyrics" } else { "Show lyrics" })).on_click(act(cx, |s, _, _| s.settings.lyrics = !s.settings.lyrics)))
+                d.child(
+                    player_button("lyrics", phx("microphone-stage", 20., lit), c, !lit)
+                        .tooltip(tip(if lit { "Hide lyrics" } else { "Show lyrics" }))
+                        .on_click(act(cx, |s, _, _| s.settings.lyrics = !s.settings.lyrics)),
+                )
             })
             .when(on[button::QUEUE] && !pinned, |d| {
                 let c = if queue_open { th.accent2() } else { th.z(400) };
@@ -254,6 +284,6 @@ impl Sakura {
 
     /// A dark wash for the top of the expanded player, so its buttons stay readable.
     pub fn top_shade() -> Div {
-        div().absolute().top_0().left_0().right_0().h(u(96.)).bg(fade(180., BLACK.a(0.5), BLACK.a(0.)))
+        div().absolute().top_0().left_0().right_0().h(u(96.)).bg(fade(180., t().black(0.5), t().black(0.)))
     }
 }

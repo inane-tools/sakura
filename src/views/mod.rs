@@ -60,28 +60,24 @@ impl Sakura {
 
     fn shelf_heading(&self, section: &Section, large: bool, cx: &Cx) -> Div {
         let th = t();
-        let title = if large { heading(section.title.clone(), 32., FontWeight::EXTRA_BOLD).line_height(relative(1.25)) } else { heading(section.title.clone(), 19., FontWeight::BOLD).line_height(relative(1.5)) };
+        let title = if large {
+            heading(section.title.clone(), 32., FontWeight::EXTRA_BOLD).line_height(relative(1.25))
+        } else {
+            heading(section.title.clone(), 19., FontWeight::BOLD).line_height(relative(1.5))
+        };
         let mut line = row().id(SharedString::from(format!("shelf-{}", section.title))).max_w_full().gap(u(6.)).child(title.truncate());
         if section.more {
             let page = Page::Browse(section.title.clone());
-            line = line
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.85))
-                .child(ph("caret-right", 16.).text_color(th.white(1.)))
-                .on_click(act(cx, move |s, _, _| s.go(page.clone())));
+            line = line.cursor_pointer().hover(|s| s.opacity(0.85)).child(ph("caret-right", 16.).text_color(th.white(1.))).on_click(act(cx, move |s, _, _| s.go(page.clone())));
         }
-        row()
-            .mb(u(12.))
-            .min_h(u(32.))
-            .gap(u(12.))
-            .pr(u(96.))
-            .when(!section.art.is_empty(), |d| d.child(art(&section.art, 48., if section.round { 24. } else { 8. })))
-            .child(
-                col()
-                    .min_w_0()
-                    .when(!section.subtitle.is_empty(), |d| d.child(div().mb(u(2.)).truncate().text_size(u(11.)).font_weight(FontWeight::MEDIUM).text_color(th.z(400)).child(section.subtitle.clone())))
-                    .child(line),
-            )
+        row().mb(u(12.)).min_h(u(32.)).gap(u(12.)).pr(u(96.)).when(!section.art.is_empty(), |d| d.child(art(&section.art, 48., if section.round { 24. } else { 8. }))).child(
+            col()
+                .min_w_0()
+                .when(!section.subtitle.is_empty(), |d| {
+                    d.child(div().mb(u(2.)).truncate().text_size(u(11.)).font_weight(FontWeight::MEDIUM).text_color(th.z(400)).child(section.subtitle.clone()))
+                })
+                .child(line),
+        )
     }
 
     /// The black circle that fades in over a card's art.
@@ -107,7 +103,13 @@ impl Sakura {
         let th = t();
         let hero = size == Size::Hero;
         let side = width - 16.;
-        let radius = if item.round { side / 2. } else if hero { 16. } else { 12. };
+        let radius = if item.round {
+            side / 2.
+        } else if hero {
+            16.
+        } else {
+            12.
+        };
         let id = format!("{scope}-{}", item.key);
         let key = item.key.clone();
         col()
@@ -152,11 +154,9 @@ impl Sakura {
             .rounded(u(16.))
             .cursor_pointer()
             .hover(|s| s.bg(th.white(0.05)))
-            .child(
-                div().relative().flex_none().child(art(&item.art, 48., 8.)).child(
-                    centre().absolute().inset_0().rounded(u(8.)).bg(BLACK.a(0.65)).text_color(WHITE.solid()).opacity(0.).group_hover("card", |s| s.opacity(1.)).child(phf("play", 18.)),
-                ),
-            )
+            .child(div().relative().flex_none().child(art(&item.art, 48., 8.)).child(
+                centre().absolute().inset_0().rounded(u(8.)).bg(BLACK.a(0.65)).text_color(WHITE.solid()).opacity(0.).group_hover("card", |s| s.opacity(1.)).child(phf("play", 18.)),
+            ))
             .child(
                 col()
                     .flex_1()
@@ -197,9 +197,10 @@ impl Sakura {
         let buttons = section.layout == "buttons";
         let strip: Div = match section.layout.as_str() {
             "buttons" => row().gap(u(12.)).children(section.buttons.iter().map(|b| self.mood_button(b, cx))),
-            "songs" => row().items_start().gap(u(16.)).children(
-                items.chunks(section.rows.max(1)).map(|c| col().flex_none().w(u(336.)).gap(u(8.)).children(c.iter().map(|i| self.song_row(&key, i, cx)))),
-            ),
+            "songs" => row()
+                .items_start()
+                .gap(u(16.))
+                .children(items.chunks(section.rows.max(1)).map(|c| col().flex_none().w(u(336.)).gap(u(8.)).children(c.iter().map(|i| self.song_row(&key, i, cx))))),
             _ => {
                 let (w, size) = if hero { (224., Size::Hero) } else { (160., Size::Normal) };
                 row().items_start().gap(u(12.)).children(items.iter().map(|i| self.card(&key, i, w, size, cx)))
@@ -226,9 +227,7 @@ impl Sakura {
             .relative()
             .mr(u(-24.))
             .when(!buttons, |d| d.ml(u(-8.)))
-            .when(overflows, |d| {
-                d.child(arrow("left", "caret-left", 56., x < 1., -1.)).child(arrow("right", "caret-right", 16., view > 0. && x > max - 1., 1.))
-            })
+            .when(overflows, |d| d.child(arrow("left", "caret-left", 56., x < 1., -1.)).child(arrow("right", "caret-right", 16., view > 0. && x > max - 1., 1.)))
             .child(div().id(SharedString::from(key.clone())).w_full().overflow_hidden().track_scroll(&handle).child(strip.pb(u(4.)).pr(u(24.)).flex_none()).flex())
     }
 
@@ -240,6 +239,7 @@ impl Sakura {
 
     // ---- Entity pages ----
 
+    #[allow(clippy::too_many_arguments)]
     fn entity_header(&self, picture: &str, banner: Option<&str>, round: bool, key: String, text: Div, aside: Option<AnyElement>, cx: &Cx) -> Div {
         let th = t();
         let radius = if round { 72. } else { 12. };
@@ -288,7 +288,9 @@ impl Sakura {
                             .children(creator),
                     )
                     .child(heading(title.to_owned(), 28., FontWeight::EXTRA_BOLD).mt(u(8.)).truncate().line_height(u(36.)))
-                    .when(!description.is_empty(), |d| d.child(div().mt(u(4.)).truncate().text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(description.to_owned()))),
+                    .when(!description.is_empty(), |d| {
+                        d.child(div().mt(u(4.)).truncate().text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(description.to_owned()))
+                    }),
             )
             .children(buttons)
     }
@@ -337,15 +339,12 @@ impl Sakura {
     fn collection_buttons(&self, key: &str, cx: &Cx) -> Div {
         let th = t();
         let (a, b) = (key.to_owned(), key.to_owned());
-        row()
-            .gap(u(8.))
-            .child(self.wide_button("page-play", "Play", phf("play", 18.), true).on_click(act(cx, move |s, _, _| s.play_key(&a, false))))
-            .child(
-                nav_button("page-shuffle", 40., ph("shuffle", 18.))
-                    .when(self.shuffle, |d| d.text_color(th.accent2()))
-                    .tooltip(tip("Shuffle play"))
-                    .on_click(act(cx, move |s, _, _| s.play_key(&b, true))),
-            )
+        row().gap(u(8.)).child(self.wide_button("page-play", "Play", phf("play", 18.), true).on_click(act(cx, move |s, _, _| s.play_key(&a, false)))).child(
+            nav_button("page-shuffle", 40., ph("shuffle", 18.))
+                .when(self.shuffle, |d| d.text_color(th.accent2()))
+                .tooltip(tip("Shuffle play"))
+                .on_click(act(cx, move |s, _, _| s.play_key(&b, true))),
+        )
     }
 
     fn list_header(popular: bool) -> Div {
@@ -378,10 +377,19 @@ impl Sakura {
             let playing = current && self.playing;
             let (all, source) = (list.to_vec(), source.to_owned());
             let number = centre().relative().flex_none().size(u(24.)).text_size(u(12.)).child(
-                centre().group_hover("track", |s| s.opacity(0.)).text_color(if current { th.accent2() } else { th.z(500) }).map(|d| if playing { d.child(phf("speaker-high", 15.)) } else { d.child((i + 1).to_string()) }),
+                centre()
+                    .group_hover("track", |s| s.opacity(0.))
+                    .text_color(if current { th.accent2() } else { th.z(500) })
+                    .map(|d| if playing { d.child(phf("speaker-high", 15.)) } else { d.child((i + 1).to_string()) }),
             );
             let number = number.child(
-                centre().absolute().inset_0().opacity(0.).group_hover("track", |s| s.opacity(1.)).text_color(if playing { th.accent2() } else { th.z(200) }).child(phf(if playing { "pause" } else { "play" }, 16.)),
+                centre()
+                    .absolute()
+                    .inset_0()
+                    .opacity(0.)
+                    .group_hover("track", |s| s.opacity(1.))
+                    .text_color(if playing { th.accent2() } else { th.z(200) })
+                    .child(phf(if playing { "pause" } else { "play" }, 16.)),
             );
             let bars = popular.then(|| {
                 let level = popularity(track.plays, min, max);
@@ -405,7 +413,15 @@ impl Sakura {
                         col()
                             .flex_1()
                             .min_w_0()
-                            .child(div().truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::MEDIUM).text_color(if current { th.accent2() } else { th.z(100) }).child(track.title.clone()))
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(u(13.))
+                                    .line_height(u(19.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(if current { th.accent2() } else { th.z(100) })
+                                    .child(track.title.clone()),
+                            )
                             .child(div().mt(u(2.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(self.artist_links(&format!("{scope}-{i}"), track, cx))),
                     )
                     .children(bars)

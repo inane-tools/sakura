@@ -11,6 +11,9 @@ use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
 
+/// What a menu row or button does.
+type Run = Box<dyn Fn(&mut Sakura, &mut Window, &mut Cx)>;
+
 /// One row of a right-click menu.
 struct Entry {
     label: String,
@@ -18,11 +21,11 @@ struct Entry {
     danger: bool,
     /// Draws a line above the row.
     split: bool,
-    run: Box<dyn Fn(&mut Sakura, &mut Window, &mut Cx)>,
+    run: Run,
 }
 impl Entry {
     fn new(label: impl Into<String>, icon: &str, run: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> Self {
-        Entry { label: label.into(), icon: ph(icon, 18.).into_any_element(), danger: false, split: false, run: Box::new(run) }
+        Entry { label: label.into(), icon: if icon.is_empty() { div() } else { ph(icon, 18.) }.into_any_element(), danger: false, split: false, run: Box::new(run) }
     }
     fn drawn(mut self, icon: AnyElement) -> Self {
         self.icon = icon;
@@ -92,7 +95,9 @@ impl Sakura {
         let rows: Vec<AnyElement> = match self.popup? {
             Popup::Account => vec![
                 Self::app_row("menu-profile", art(&me.art, 20., 10.).into_any_element(), "Profile", None).on_click(act(cx, |s, _, _| s.go(Page::Profile))).into_any_element(),
-                Self::app_row("menu-switch", icon("user-switch"), "Switch account", Some(ph("caret-right", 18.).text_color(th.z(500)))).on_click(act(cx, |s, _, _| s.popup = Some(Popup::Channels))).into_any_element(),
+                Self::app_row("menu-switch", icon("user-switch"), "Switch account", Some(ph("caret-right", 18.).text_color(th.z(500))))
+                    .on_click(act(cx, |s, _, _| s.popup = Some(Popup::Channels)))
+                    .into_any_element(),
                 Self::app_line().into_any_element(),
                 Self::app_row("menu-settings", icon("gear-six"), "Settings", None).on_click(act(cx, |s, _, _| s.go(Page::Settings))).into_any_element(),
                 Self::app_row("menu-keys", icon("keyboard"), "Keyboard shortcuts", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Shortcuts, w, cx))).into_any_element(),
@@ -101,7 +106,10 @@ impl Sakura {
                 Self::app_row("menu-quit", icon("sign-out"), "Quit Cherry", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
             ],
             Popup::Channels => {
-                let back = Self::app_row("menu-back", icon("caret-left"), "Switch account", None).font_weight(FontWeight::SEMIBOLD).text_color(th.z(400)).on_click(act(cx, |s, _, _| s.popup = Some(Popup::Account)));
+                let back = Self::app_row("menu-back", icon("caret-left"), "Switch account", None)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(th.z(400))
+                    .on_click(act(cx, |s, _, _| s.popup = Some(Popup::Account)));
                 let mut rows = vec![back.into_any_element(), Self::app_line().into_any_element()];
                 rows.extend(self.lib.channels.iter().enumerate().map(|(i, c)| {
                     let end = centre().flex_none().size(u(20.)).when(i == self.channel, |d| d.child(ph("check", 18.).text_color(th.accent2())));
@@ -125,8 +133,12 @@ impl Sakura {
             return None;
         }
         let rows = vec![
-            Self::app_row("new-playlist", ph("playlist", 20.).into_any_element(), "New playlist", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::NewPlaylist(vec![]), w, cx))).into_any_element(),
-            Self::app_row("new-folder", ph("folder-plus", 20.).into_any_element(), "New folder", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx))).into_any_element(),
+            Self::app_row("new-playlist", ph("playlist", 20.).into_any_element(), "New playlist", None)
+                .on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::NewPlaylist(vec![]), w, cx)))
+                .into_any_element(),
+            Self::app_row("new-folder", ph("folder-plus", 20.).into_any_element(), "New folder", None)
+                .on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx)))
+                .into_any_element(),
         ];
         Some(self.app_menu("new-menu", rows, 42., self.settings.sidebar_right, cx))
     }
@@ -162,7 +174,9 @@ impl Sakura {
             .child(div().px(u(12.)).pb(u(4.)).pt(u(2.)).text_size(u(10.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(500)).child("SLEEP TIMER"))
             .children(times.iter().map(|(m, text)| item("sleep", (*text).to_owned(), matches!(self.sleep, Sleep::Time(n, _) if n == *m), Sleep::Time(*m, *m as f32 * 60.))))
             .child(item("sleep", "End of track".into(), self.sleep == Sleep::Track, Sleep::Track))
-            .when(self.sleep != Sleep::Off, |d| d.child(div().my(u(4.)).h(px(1.)).bg(th.white(0.1))).child(item("sleep", "Turn off".into(), false, Sleep::Off).text_color(th.rose())))
+            .when(self.sleep != Sleep::Off, |d| {
+                d.child(div().my(u(4.)).h(px(1.)).bg(th.white(0.1))).child(item("sleep", "Turn off".into(), false, Sleep::Off).text_color(th.rose()))
+            })
             .on_mouse_down_out(cx.listener(|s, _, _, cx| {
                 s.close_popup();
                 cx.notify();
@@ -177,7 +191,10 @@ impl Sakura {
         let k = || key.to_owned();
         let own = id.to_owned();
         let pinned = self.lib.pins.iter().any(|p| p == key);
-        let play = { let k = k(); Entry::new("Play", "play", move |s, _, _| s.play_key(&k, false)) };
+        let play = {
+            let k = k();
+            Entry::new("Play", "play", move |s, _, _| s.play_key(&k, false))
+        };
         let queue = {
             let k = k();
             Entry::new("Add to queue", "queue", move |s, _, _| {
@@ -210,17 +227,23 @@ impl Sakura {
                 rows.extend(copies());
                 if let Some(p) = playlist {
                     let p = p.to_owned();
-                    rows.push(Entry::new("Remove from this playlist", "minus-circle", move |s, _, _| {
-                        if let Some(list) = s.lib.playlists.iter_mut().find(|x| x.id == p) {
-                            list.tracks.retain(|t| *t != own);
-                        }
-                    }).split());
+                    rows.push(
+                        Entry::new("Remove from this playlist", "minus-circle", move |s, _, _| {
+                            if let Some(list) = s.lib.playlists.iter_mut().find(|x| x.id == p) {
+                                list.tracks.retain(|t| *t != own);
+                            }
+                        })
+                        .split(),
+                    );
                 }
                 (vec![play, queue, pin, add], rows)
             }
             "playlist" => {
                 let Some(p) = self.lib.playlist(id) else { return (vec![], vec![]) };
-                let shuffle = { let k = k(); Entry::new("Shuffle play", "shuffle", move |s, _, _| s.play_key(&k, true)) };
+                let shuffle = {
+                    let k = k();
+                    Entry::new("Shuffle play", "shuffle", move |s, _, _| s.play_key(&k, true))
+                };
                 let home = self.lib.folders.iter().find(|f| f.playlists.iter().any(|x| x == id));
                 let mut rows = vec![];
                 if p.owned {
@@ -229,7 +252,9 @@ impl Sakura {
                 } else {
                     let a = own.clone();
                     let saved = home.is_some() || self.lib.sidebar.iter().any(|x| x == id);
-                    rows.push(Entry::new(if saved { "Remove from library" } else { "Save to library" }, if saved { "bookmark-simple" } else { "plus" }, move |s, _, _| s.toggle_saved(&a)));
+                    rows.push(Entry::new(if saved { "Remove from library" } else { "Save to library" }, if saved { "bookmark-simple" } else { "plus" }, move |s, _, _| {
+                        s.toggle_saved(&a)
+                    }));
                 }
                 let mut first = true;
                 if let Some(f) = home {
@@ -253,7 +278,11 @@ impl Sakura {
             }
             "album" | "artist" => {
                 let a = k();
-                let open = if kind == "album" { Entry::new("Open album", "vinyl-record", move |s, _, _| s.open_key(&a)) } else { Entry::new("Open artist", "user", move |s, _, _| s.open_key(&a)) };
+                let open = if kind == "album" {
+                    Entry::new("Open album", "vinyl-record", move |s, _, _| s.open_key(&a))
+                } else {
+                    Entry::new("Open artist", "user", move |s, _, _| s.open_key(&a))
+                };
                 let mut rows = vec![open];
                 if kind == "album" {
                     rows.push(queue);
@@ -283,7 +312,7 @@ impl Sakura {
         if rows.is_empty() {
             return None;
         }
-        let run = |f: Box<dyn Fn(&mut Sakura, &mut Window, &mut Cx)>| {
+        let run = |f: Run| {
             act(cx, move |s, w, cx| {
                 s.menu = None;
                 f(s, w, cx);
@@ -375,6 +404,18 @@ impl Sakura {
             }))
     }
     fn danger_button(id: &'static str, label: &'static str) -> Stateful<Div> {
-        div().id(id).rounded(u(8.)).px(u(16.)).py(u(8.)).text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::SEMIBOLD).bg(crate::theme::hex(0xdc2626).solid()).text_color(WHITE.solid()).cursor_pointer().hover(|s| s.bg(crate::theme::hex(0xef4444).solid())).child(label)
+        div()
+            .id(id)
+            .rounded(u(8.))
+            .px(u(16.))
+            .py(u(8.))
+            .text_size(u(12.))
+            .line_height(u(18.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(crate::theme::hex(0xdc2626).solid())
+            .text_color(WHITE.solid())
+            .cursor_pointer()
+            .hover(|s| s.bg(crate::theme::hex(0xef4444).solid()))
+            .child(label)
     }
 }

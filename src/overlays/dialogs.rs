@@ -30,20 +30,33 @@ impl Sakura {
     }
     pub fn dialog_card(body: Div, width: f32, id: &'static str) -> impl IntoElement {
         let th = t();
-        let card = body.w(u(width)).max_w_full().rounded(u(16.)).bg(th.popover.solid()).border_1().border_color(th.white(if th.light { 0. } else { 0.06 })).shadow(drop_shadow(30., 80., 0.72)).occlude();
+        let card = body
+            .w(u(width))
+            .max_w_full()
+            .rounded(u(16.))
+            .bg(th.popover.solid())
+            .border_1()
+            .border_color(th.white(if th.light { 0. } else { 0.06 }))
+            .shadow(drop_shadow(30., 80., 0.72))
+            .occlude();
         fly_in(card, SharedString::from(format!("dialog-{id}")), -10., 220)
     }
     /// The start of a dialog's column: title, description and the close button.
     pub fn dialog_header(&self, title: &str, description: &str, cx: &Cx) -> Div {
         let th = t();
-        col().relative().child(
-            col()
-                .flex_none()
-                .p(u(24.))
-                .pr(u(56.))
-                .child(heading(title.to_owned(), 32., FontWeight::EXTRA_BOLD).truncate().line_height(relative(1.5)))
-                .when(!description.is_empty(), |d| d.child(div().mt(u(4.)).truncate().text_size(u(12.)).line_height(relative(1.625)).text_color(th.z(500)).child(description.to_owned()))),
-        ).child(self.close_button(cx))
+        col()
+            .relative()
+            .child(
+                col()
+                    .flex_none()
+                    .p(u(24.))
+                    .pr(u(56.))
+                    .child(heading(title.to_owned(), 32., FontWeight::EXTRA_BOLD).truncate().line_height(relative(1.5)))
+                    .when(!description.is_empty(), |d| {
+                        d.child(div().mt(u(4.)).truncate().text_size(u(12.)).line_height(relative(1.625)).text_color(th.z(500)).child(description.to_owned()))
+                    }),
+            )
+            .child(self.close_button(cx))
     }
     /// A dialog's scrolling part. Its height is the content's, up to what the window leaves.
     pub fn dialog_scroll(&self, key: &'static str, content: Div, height: f32, taken: f32, cx: &Cx) -> Div {
@@ -58,7 +71,14 @@ impl Sakura {
             .justify_end()
             .gap(u(8.))
             .p(u(24.))
-            .child(button("dialog-cancel", "Cancel").font_weight(FontWeight::MEDIUM).bg(th.white(0.06)).text_color(th.z(300)).hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.))).on_click(act(cx, |s, w, cx| s.close_dialog(w, cx))))
+            .child(
+                button("dialog-cancel", "Cancel")
+                    .font_weight(FontWeight::MEDIUM)
+                    .bg(th.white(0.06))
+                    .text_color(th.z(300))
+                    .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                    .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx))),
+            )
             .child(
                 button("dialog-confirm", confirm)
                     .font_weight(FontWeight::SEMIBOLD)
@@ -119,7 +139,18 @@ impl Sakura {
                     .gap(u(16.))
                     .child(
                         div().relative().flex_none().group("cover").child(picture).child(
-                            centre().flex_col().absolute().inset_0().gap(u(4.)).rounded(u(8.)).bg(BLACK.a(0.55)).text_color(WHITE.solid()).opacity(0.).group_hover("cover", |s| s.opacity(1.)).child(ph("upload-simple", 20.)).child(div().text_size(u(9.)).child("Upload")),
+                            centre()
+                                .flex_col()
+                                .absolute()
+                                .inset_0()
+                                .gap(u(4.))
+                                .rounded(u(8.))
+                                .bg(BLACK.a(0.55))
+                                .text_color(WHITE.solid())
+                                .opacity(0.)
+                                .group_hover("cover", |s| s.opacity(1.))
+                                .child(ph("upload-simple", 20.))
+                                .child(div().text_size(u(9.)).child("Upload")),
                         ),
                     )
                     .child(
@@ -160,7 +191,19 @@ impl Sakura {
                     .text_color(th.z(300))
                     .child(format!("Permanently delete “{}” from your YouTube Music account?", p.title))
                     .child("This deletes the playlist itself, not just its library entry. It cannot be undone. The songs will not be deleted.");
-                let cancel = div().id("dialog-cancel").rounded(u(8.)).px(u(16.)).py(u(8.)).text_size(u(12.)).line_height(u(18.)).bg(th.white(0.06)).text_color(th.z(200)).cursor_pointer().hover(|s| s.bg(th.white(0.1))).child("Cancel").on_click(act(cx, |s, w, cx| s.close_dialog(w, cx)));
+                let cancel = div()
+                    .id("dialog-cancel")
+                    .rounded(u(8.))
+                    .px(u(16.))
+                    .py(u(8.))
+                    .text_size(u(12.))
+                    .line_height(u(18.))
+                    .bg(th.white(0.06))
+                    .text_color(th.z(200))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(th.white(0.1)))
+                    .child("Cancel")
+                    .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx)));
                 let delete = Self::danger_button("dialog-delete", "Delete permanently").on_click(act(cx, |s, w, cx| s.confirm_dialog(w, cx)));
                 ("delete", 448., self.dialog_header("Delete playlist?", "", cx).child(text).child(row().justify_end().gap(u(8.)).p(u(24.)).child(cancel).child(delete)))
             }
@@ -199,11 +242,23 @@ impl Sakura {
             }
             Dialog::Shortcuts => {
                 let rows = SHORTCUTS.iter().map(|(label, keys)| {
-                    row().h(u(22.)).justify_between().text_color(th.z(300)).child(*label).child(div().rounded(u(6.)).border_1().border_color(th.white(0.1)).bg(th.white(0.04)).px(u(6.)).py(u(2.)).text_size(u(10.)).line_height(u(15.)).child(*keys))
+                    row().h(u(22.)).justify_between().text_color(th.z(300)).child(*label).child(
+                        div().rounded(u(6.)).border_1().border_color(th.white(0.1)).bg(th.white(0.04)).px(u(6.)).py(u(2.)).text_size(u(10.)).line_height(u(15.)).child(*keys),
+                    )
                 });
                 let list = col().px(u(24.)).pb(u(24.)).gap(u(6.)).text_size(u(12.)).children(rows);
                 let height = SHORTCUTS.len() as f32 * 28. + 18.;
-                ("shortcuts", 448., self.dialog_header("Keyboard shortcuts", "Work anywhere in the window, except while typing.", cx).child(self.dialog_scroll("shortcut-list", list, height, 130., cx)))
+                (
+                    "shortcuts",
+                    448.,
+                    self.dialog_header("Keyboard shortcuts", "Work anywhere in the window, except while typing.", cx).child(self.dialog_scroll(
+                        "shortcut-list",
+                        list,
+                        height,
+                        130.,
+                        cx,
+                    )),
+                )
             }
         };
         let close = act(cx, |s, w, cx| s.close_dialog(w, cx));

@@ -37,11 +37,13 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
             "zoom" => app.settings.zoom = v.parse().unwrap_or(1.),
             "play" => app.playing = on,
             "pos" => app.seek(v.parse().unwrap_or(0.)),
-            "tab" => app.queue_tab = match v.as_str() {
-                "lyrics" => Tab::Lyrics,
-                "queue" => Tab::Queue,
-                _ => Tab::Song,
-            },
+            "tab" => {
+                app.queue_tab = match v.as_str() {
+                    "lyrics" => Tab::Lyrics,
+                    "queue" => Tab::Queue,
+                    _ => Tab::Song,
+                }
+            }
             "expanded" => {
                 app.expand(true);
                 app.panel = match v.as_str() {
@@ -50,15 +52,17 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
                     _ => Panel::Art,
                 };
             }
-            "popup" => app.popup = match v.as_str() {
-                "account" => Some(Popup::Account),
-                "channels" => Some(Popup::Channels),
-                "new" => Some(Popup::New),
-                "volume" => Some(Popup::Volume),
-                "sleep" => Some(Popup::Sleep),
-                "queue" => Some(Popup::UpNext),
-                _ => None,
-            },
+            "popup" => {
+                app.popup = match v.as_str() {
+                    "account" => Some(Popup::Account),
+                    "channels" => Some(Popup::Channels),
+                    "new" => Some(Popup::New),
+                    "volume" => Some(Popup::Volume),
+                    "sleep" => Some(Popup::Sleep),
+                    "queue" => Some(Popup::UpNext),
+                    _ => None,
+                }
+            }
             "menu" => app.menu = Some(Menu { at: Point { x: px(420.), y: px(260.) }, key: v, playlist: None }),
             "dialog" => {
                 let (kind, arg) = v.split_once('/').unwrap_or((&v, ""));
@@ -78,13 +82,15 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
                 app.open_search(window, cx);
                 app.search_input.update(cx, |i, cx| i.set_text(&v, cx));
             }
-            "gate" => app.gate = Some(match v.as_str() {
-                "signin" => Gate::SignIn,
-                "waiting" => Gate::Waiting,
-                "account" => Gate::Account,
-                "done" => Gate::Done,
-                _ => Gate::Disclaimer,
-            }),
+            "gate" => {
+                app.gate = Some(match v.as_str() {
+                    "signin" => Gate::SignIn,
+                    "waiting" => Gate::Waiting,
+                    "account" => Gate::Account,
+                    "done" => Gate::Done,
+                    _ => Gate::Disclaimer,
+                })
+            }
             "compact" => app.settings.compact_sidebar = on,
             "right" => app.settings.sidebar_right = on,
             "noqueue" => app.settings.queue_hidden = on,

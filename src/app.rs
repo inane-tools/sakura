@@ -324,11 +324,7 @@ impl Sakura {
     /// Plays a `kind:id` reference.
     pub fn play_key(&mut self, key: &str, shuffle: bool) {
         let tracks = self.lib.tracks_of(key);
-        let source = if key.starts_with("song:") {
-            self.lib.item(key).map(|i| (format!("{} radio", i.title), Page::Home))
-        } else {
-            source_of(&self.lib, key)
-        };
+        let source = if key.starts_with("song:") { self.lib.item(key).map(|i| (format!("{} radio", i.title), Page::Home)) } else { source_of(&self.lib, key) };
         self.shuffle |= shuffle;
         let start = if shuffle { tracks.len() / 3 } else { 0 };
         self.play(tracks, start, source);
@@ -503,9 +499,7 @@ impl Sakura {
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
         let k = &e.keystroke;
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
-        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input]
-            .iter()
-            .any(|i| i.read(cx).focus_handle(cx).is_focused(window));
+        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input].iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
             if self.menu.take().is_some() || self.popup.take().is_some() {
             } else if self.dialog.is_some() || self.search_open {

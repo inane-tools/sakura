@@ -32,7 +32,13 @@ impl Sakura {
             Gate::Done => 2,
         };
         let dots = row().mt(u(8.)).gap(u(6.)).children((0..3).map(|i| {
-            let (w, c) = if i == at { (24., th.accent()) } else if i < at { (6., th.accent.a(0.6)) } else { (6., th.white(0.15)) };
+            let (w, c) = if i == at {
+                (24., th.accent())
+            } else if i < at {
+                (6., th.accent.a(0.6))
+            } else {
+                (6., th.white(0.15))
+            };
             div().h(u(6.)).w(u(w)).rounded_full().bg(c)
         }));
         let title = |text: &'static str| div().mt(u(16.)).text_size(u(18.)).line_height(u(28.)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(text);
@@ -52,13 +58,13 @@ impl Sakura {
                         .text_size(u(13.))
                         .text_color(th.z(200))
                         .cursor_pointer()
-                        .child(
-                            centre()
-                                .size(u(16.))
-                                .rounded(u(3.))
-                                .border_1()
-                                .map(|d| if accepted { d.bg(th.accent()).border_color(th.accent()).text_color(crate::theme::WHITE.solid()).child(ph("check", 12.)) } else { d.border_color(th.white(0.35)) }),
-                        )
+                        .child(centre().size(u(16.)).rounded(u(3.)).border_1().map(|d| {
+                            if accepted {
+                                d.bg(th.accent()).border_color(th.accent()).text_color(crate::theme::WHITE.solid()).child(ph("check", 12.))
+                            } else {
+                                d.border_color(th.white(0.35))
+                            }
+                        }))
                         .child("I have read and accept this")
                         .on_click(act(cx, |s, _, _| s.gate_accepted ^= true)),
                 )
@@ -84,7 +90,15 @@ impl Sakura {
             Gate::Waiting => col()
                 .child(title("Signing in"))
                 .child(text("Finish signing in, in the window that just opened."))
-                .child(col().mt(u(24.)).py(u(8.)).items_center().gap(u(16.)).child(spinner(64.)).child(div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child("Waiting for sign-in…")))
+                .child(
+                    col()
+                        .mt(u(24.))
+                        .py(u(8.))
+                        .items_center()
+                        .gap(u(16.))
+                        .child(spinner(64.))
+                        .child(div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child("Waiting for sign-in…")),
+                )
                 .child(row().mt(u(24.)).justify_end().child(big("gate-cancel", "Cancel", Tone::Plain).on_click(act(cx, |s, _, _| s.gate = Some(Gate::SignIn))))),
             Gate::Account => {
                 let rows = self.lib.channels.iter().enumerate().map(|(i, c)| {
@@ -108,12 +122,14 @@ impl Sakura {
                         .when(on, |d| d.child(ph("check", 16.).text_color(th.accent2())))
                         .on_click(act(cx, move |s, _, _| s.channel = i))
                 });
-                col().child(title("Brand account")).child(text("Select the account that has all your music.").text_color(th.z(500))).child(col().mt(u(20.)).gap(u(4.)).children(rows)).child(
-                    row().mt(u(24.)).justify_end().child(next("gate-account-next", "Next").on_click(act(cx, |s, _, cx| {
+                col()
+                    .child(title("Brand account"))
+                    .child(text("Select the account that has all your music.").text_color(th.z(500)))
+                    .child(col().mt(u(20.)).gap(u(4.)).children(rows))
+                    .child(row().mt(u(24.)).justify_end().child(next("gate-account-next", "Next").on_click(act(cx, |s, _, cx| {
                         s.gate = Some(Gate::Done);
                         Self::gate_later(Gate::Done, None, 1600, cx);
-                    }))),
-                )
+                    }))))
             }
             Gate::Done => col().child(title("Done.")).child(text("Welcome to Cherry :3")),
         };
