@@ -150,7 +150,8 @@ const PHOTOS: [Photo; 18] = [
 ];
 
 fn index(version: &str) -> usize {
-    let mut parts = version.split('.').map(|n| n.parse::<usize>().unwrap_or(0));
+    let numbers = version.split('-').next().unwrap_or_default();
+    let mut parts = numbers.split('.').map(|n| n.parse::<usize>().unwrap_or(0));
     let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
     (major.max(1) - 1) * 10 + minor
 }
@@ -181,9 +182,18 @@ mod tests {
 
     #[test]
     fn names_advance_with_the_minor_version() {
-        for (version, city) in
-            [("1.0.0", "Utashinai"), ("2.4.2", "Wakkanai"), ("2.5.0", "Abashiri"), ("3.0.0", "Chitose"), ("3.0.9", "Chitose"), ("3.1.0", "Otaru"), ("4.7.0", "Ōita"), ("4.8.0", "")]
-        {
+        for (version, city) in [
+            ("1.0.0", "Utashinai"),
+            ("2.4.2", "Wakkanai"),
+            ("2.5.0", "Abashiri"),
+            ("3.0.0", "Chitose"),
+            ("3.0.9", "Chitose"),
+            ("3.1.0", "Otaru"),
+            ("4.7.0", "Ōita"),
+            ("4.8.0", ""),
+            ("3.0.0-rc1", "Chitose"),
+            ("3.1-rc2", "Otaru"),
+        ] {
             assert_eq!(codename(version), city, "{version}");
         }
         assert_eq!(major_minor("3.10.2"), "3.10");
