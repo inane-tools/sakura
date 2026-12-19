@@ -1,11 +1,12 @@
 //! Music videos in the expanded player: which song has one, the picture, the controls that step
 //! aside for it, and lyrics as captions. Collapsed, the same song plays as plain sound.
 use crate::app::*;
+use crate::chrome::{Sung, Zoom, words_progress};
 use crate::live::Load;
+use crate::motion::*;
 use crate::state::*;
 use crate::theme::{BLACK, WHITE, fade, t};
 use crate::ui::*;
-use engine::model::Word;
 use engine::video::{Frame, SUPPORTED, Screen};
 use gpui::prelude::*;
 use gpui::*;
@@ -15,6 +16,8 @@ use std::time::{Duration, Instant};
 /// The pointer rests this long before the controls step aside.
 const IDLE: Duration = Duration::from_millis(1500);
 const FADE: f32 = 0.24;
+/// The caption after the sung one is shown at this size.
+const NEXT: f32 = 0.5;
 const HEIGHTS: [u32; 6] = [144, 240, 360, 480, 720, 1080];
 const QUALITY: Popup = Popup::Dropdown("video-quality");
 
@@ -217,7 +220,7 @@ impl Sakura {
         self.show.stand_in = false;
         // The choice holds for this song.
         self.show.stood_in_for = self.queue.now();
-        self.lyric_line.set(None);
+        self.lyric_line.borrow_mut().clear();
     }
 
     // ---- Drawing ----
@@ -289,67 +292,97 @@ impl Sakura {
             .child(place().top_0().h(relative(0.3)).child(shade(180., 0.85, 0.4)).child(shade(180., 0.4, 0.)))
     }
 
-    /// The sung line and the next, over the bottom of the video. They move down by `drop` when the
-    /// controls are out of the way.
+    /// The sung line with the next one half its size below, over the bottom of the video. Each line is
+    /// one thing that changes roles: the next grows into the sung one's place as that lifts away.
+    /// They all move down by `drop` when the controls are out of the way.
     pub fn video_captions(&self, drop: f32) -> Option<AnyElement> {
         if !self.settings.video_lyrics {
             return None;
         }
-        let note = self.show.untimed.filter(|n| Some(n.0) == self.queue.now() && n.1.elapsed() < Duration::from_millis(1600));
-        if note.is_some() {
-            let text = div().px(u(16.)).py(u(6.)).rounded_full().bg(BLACK.a(0.45)).text_size(u(14.)).text_color(WHITE.a(0.85)).child("No lyrics timed to this video.");
-            return Some(centre().absolute().left_0().right_0().bottom_0().child(fade_in(text, "untimed", 240)).into_any_element());
+        let place = div().absolute().left_0().right_0().bottom(u(-drop * (1. - self.controls_shown())));
+        // A short note, gone after a second.
+        let since = self.show.untimed.filter(|n| Some(n.0) == self.queue.now()).map(|n| n.1.elapsed().as_secs_f32()).filter(|s| *s < 1.3);
+        if let Some(since) = since {
+            again();
+            let note = div().text_center().text_size(u(12.)).line_height(u(18.)).child(Sung::new("No lyrics timed to this video.", WHITE.a(0.85)).edged());
+            return Some(place.opacity(1. - sine(((since - 1.) / 0.3).clamp(0., 1.))).child(note).into_any_element());
         }
         let lines = self.lyrics()?;
-        let now = self.now();
+        let (now, unit) = (self.now(), f32::from(self.rem) / 16.);
         let at = lines.iter().rposition(|l| l.t <= now);
-        let large = if self.lay.w >= 640. { 34. } else { 26. };
-        let readings = self.lyrics_id().filter(|_| self.settings.romanized).and_then(|id| self.lib.readings.get(&id));
-        let line = |i: usize, sung: bool| {
-            let l = lines.get(i).filter(|l| l.t.is_finite() && !l.text.is_empty())?;
-            let size = if sung { large } else { large * 0.5 };
-            let words: Vec<Word> = if l.words.is_empty() || !self.settings.word_timing {
-                // Without word times the line fills evenly until the next one.
-                let end = lines.get(i + 1).map_or(l.t + 5., |n| n.t);
-                vec![Word { text: l.text.clone(), at: l.t, end }]
-            } else {
-                l.words.clone()
-            };
-            let text: String = words.iter().map(|w| w.text.as_str()).collect();
-            let lit = HighlightStyle { color: Some(t().accent2.mix(WHITE, 0.2).solid()), ..Default::default() };
-            let filled = if sung { crate::chrome::sung(&words, now) } else { 0 };
-            let read = readings.and_then(|r| r.get(i)?.as_ref()).map(|r| {
-                div().mt(u(size * 0.1)).text_size(u(size * 0.5)).line_height(u(size * 0.625)).font_weight(FontWeight::BOLD).text_color(WHITE.a(0.85)).child(r.line.clone())
-            });
-            Some(
-                div()
-                    .max_w(u(896.))
-                    .px(u(18.))
-                    .py(u(6.))
-                    .rounded(u(size))
-                    .bg(BLACK.a(0.3))
-                    .shadow(drop_shadow(0., 20., 0.42))
-                    .text_center()
-                    .text_size(u(size))
-                    .line_height(u(size * 1.25))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(WHITE.a(if sung { 0.78 } else { 0.66 }))
-                    .child(StyledText::new(text).with_highlights([(0..filled, lit)]))
-                    .children(read),
-            )
-        };
+        let size = if self.lay.w >= 640. { 34. } else { 26. };
+        let song = self.lyrics_id()?;
+        let readings = self.settings.romanized.then(|| self.lib.readings.get(&song)).flatten();
         let next = at.map_or(0, |i| i + 1);
-        let shown = col()
-            .absolute()
-            .left_0()
-            .right_0()
-            .bottom(u(-drop * (1. - self.controls_shown())))
-            .items_center()
-            .gap(u(8.))
-            .px(u(24.))
-            .children(at.and_then(|i| line(i, true)).map(|d| fly_in(d, ("caption", next), 14., 320)))
-            .children(line(next, false).map(|d| fade_in(d, ("caption-next", next), 320)));
-        Some(shown.into_any_element())
+        let exists = |i: usize| lines.get(i).is_some_and(|l| l.t.is_finite() && !l.text.is_empty());
+        let height = |i: usize| f32::from(self.height(&format!("caption-{song}-{i}")).get()) / unit;
+
+        // The sung line stands on the next one. Until that is measured it stays where it was.
+        let below = self.height("caption-lift");
+        match height(next) {
+            _ if !exists(next) => below.set(px(0.)),
+            h if h > 0. => below.set(px(h * NEXT + 8.)),
+            _ => again(),
+        }
+        let lift = f32::from(below.get());
+        if self.playing {
+            again();
+        }
+        let line = |i: usize| {
+            let (l, name) = (&lines[i], SharedString::from(format!("caption-{song}-{i}")));
+            let (y, scale, alpha) = match at {
+                _ if i == next => (0., NEXT, 0.85),
+                Some(at) if i == at => (lift, 1., 1.),
+                _ => (lift + 28., 0.97, 0.),
+            };
+            let part = |what: &'static str| ElementId::NamedChild(Arc::new(name.clone().into()), what.into());
+            let come = once(part("in"), 380., cubic_out);
+            let y = tween(part("y"), y, 420., glide) - 22. * (1. - come);
+            let scale = tween(part("scale"), scale, 420., glide);
+            let alpha = tween(part("alpha"), alpha, 320., sine) * come;
+
+            let sung = match at {
+                Some(at) if i == at && (l.words.is_empty() || !self.settings.word_timing) => {
+                    // Without word times the line fills evenly until the next one.
+                    let end = lines.get(i + 1).map_or((l.t + 5.).min(self.duration()), |n| n.t);
+                    ((now - l.t) / (end - l.t).max(0.001)).clamp(0., 1.)
+                }
+                Some(at) if i == at => words_progress(&l.words, now),
+                _ => f32::from(u8::from(i < next)),
+            };
+            let zoom = Zoom { scale, around: Default::default() };
+            let read = readings.and_then(|r| r.get(i)?.as_ref()).map(|r| {
+                let text = Sung::new(r.line.clone(), WHITE.a(0.85)).edged().zoom(zoom.clone());
+                div().mt(u(size * 0.1)).text_size(u(size * 0.5)).line_height(u(size * 0.625)).font_weight(FontWeight::BOLD).child(text)
+            });
+            let (around, tall) = (zoom.around.clone(), self.height(&name));
+            let measure = move |b: Bounds<Pixels>, _: &mut Window, _: &mut App| {
+                around.set(point(b.center().x, b.bottom()));
+                tall.set(b.size.height);
+            };
+            // Only a soft shade, all blur, behind the words.
+            let shade = move |b: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
+                let (w, h) = ((b.size.width + px(36. * unit)) * scale, (b.size.height + px(12. * unit)) * scale);
+                let foot = b.bottom() + px(6. * unit * scale);
+                let pill = Bounds { origin: point(b.center().x - w / 2., foot - h), size: gpui::size(w, h) };
+                let blur = BoxShadow { color: BLACK.a(0.42), offset: Point::default(), blur_radius: px(20. * unit * scale), spread_radius: px(0.), inset: false };
+                window.paint_drop_shadows(pill, Corners::all(h / 2.), &[blur]);
+            };
+            let words = Sung::new(l.text.clone(), WHITE.a(0.78)).filled(sung, t().accent2.mix(WHITE, 0.2).solid()).edged().tracking(-0.01).zoom(zoom);
+            let body = div()
+                .relative()
+                .max_w(u(896f32.min(self.lay.w - 48.)))
+                .text_center()
+                .text_size(u(size))
+                .line_height(u(size * 1.25))
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .child(canvas(measure, shade).absolute().inset_0())
+                .child(words)
+                .children(read);
+            centre().absolute().left_0().right_0().bottom(u(y)).opacity(alpha).child(body)
+        };
+        let shown = next.saturating_sub(2)..=next;
+        Some(place.h(px(0.)).children(shown.filter(|i| exists(*i)).map(line)).into_any_element())
     }
 
     /// Quality, or "No video", beside the button that turns videos on.
@@ -383,7 +416,7 @@ impl Sakura {
                         .whitespace_nowrap()
                         .text_color(if chosen { th.white(1.) } else { th.z(300) })
                         .cursor_pointer()
-                        .hover(|s| s.bg(th.white(0.06)).text_color(th.white(1.)))
+                        .glow(|s| s.bg(th.white(0.06)).text_color(th.white(1.)))
                         .child(text)
                         .child(if chosen { ph("check", 14.).text_color(th.accent2()) } else { div().size(u(14.)) })
                         .on_click(act(cx, move |s, _, _| {
@@ -395,7 +428,7 @@ impl Sakura {
                     s.close_popup();
                     cx.notify();
                 }));
-                deferred(div().absolute().top(u(38.)).right_0().child(fade_in(card, "quality-menu", 120)))
+                deferred(div().absolute().top(u(38.)).right_0().child(self.stage.popup.place(card, -4.)))
             });
             let button = row()
                 .id("video-quality")
@@ -409,7 +442,7 @@ impl Sakura {
                 .text_color(th.white(1.))
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .hover(|s| s.bg(th.glass_hover()))
+                .glow(|s| s.bg(th.glass_hover()))
                 .tooltip(tip("Video quality"))
                 .child(label)
                 .child(ph("caret-down", 12.).text_color(th.z(400)))

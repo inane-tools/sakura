@@ -1,6 +1,7 @@
 //! Search: a pill over the page, with results below it.
 use crate::app::*;
 use crate::mock::{Item, Library};
+use crate::motion::*;
 use crate::theme::{BLACK, t};
 use crate::ui::*;
 use gpui::prelude::*;
@@ -57,7 +58,7 @@ impl Sakura {
             .id("search-clear")
             .text_color(th.z(500))
             .cursor_pointer()
-            .hover(|s| s.text_color(th.z(200)))
+            .glow(|s| s.text_color(th.z(200)))
             .child(ph("x", 18.))
             .on_click(act(cx, |s, _, cx| s.search_input.update(cx, |i, cx| i.set_text("", cx))));
         let esc = div()
@@ -70,7 +71,7 @@ impl Sakura {
             .line_height(u(15.))
             .text_color(th.z(500))
             .cursor_pointer()
-            .hover(|s| s.text_color(th.white(1.)))
+            .glow(|s| s.text_color(th.white(1.)))
             .child("esc")
             .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx)));
         let pill = glass(row(), 32.)
@@ -98,10 +99,10 @@ impl Sakura {
                 .items_start()
                 .justify_center()
                 .pt(u(l.h * 0.12))
-                .bg(BLACK.a(0.4))
+                .bg(BLACK.a(0.4 * self.stage.search.k))
                 .occlude()
                 .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx)))
-                .child(fly_in(panel, "search-panel", -10., 220))
+                .child(self.stage.search.place(panel, -10.))
                 .into_any_element(),
         )
     }
@@ -140,7 +141,7 @@ impl Sakura {
                 .line_height(u(18.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(300)).hover(|s| s.bg(th.control_hover())) })
+                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(300)).glow(|s| s.bg(th.control_hover())) })
                 .child(*name)
                 .on_click(act(cx, move |s, _, _| s.search_filter = i))
         });
@@ -166,7 +167,7 @@ impl Sakura {
                     .text_size(u(12.))
                     .text_color(th.z(300))
                     .cursor_pointer()
-                    .hover(|s| s.border_color(th.accent.a(0.5)).text_color(th.white(1.)))
+                    .glow(|s| s.border_color(th.accent.a(0.5)).text_color(th.white(1.)))
                     .child(art(&a.art, 24., 12.))
                     .child(a.title.clone())
                     .on_click(act(cx, move |s, _, _| s.open_key(&key)))
@@ -189,7 +190,7 @@ impl Sakura {
                     .p(u(8.))
                     .rounded(u(8.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(th.white(0.05)))
+                    .glow(|s| s.bg(th.white(0.05)))
                     .child(art(&i.art, cell - 16., 8.))
                     .child(div().mt(u(8.)).truncate().text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM).text_color(th.z(100)).child(i.title.clone()))
                     .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(i.subtitle.trim_start_matches("Album • ").to_owned()))

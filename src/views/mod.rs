@@ -7,6 +7,7 @@ pub use about::{DISCLAIMER, brand, city_wash, inane_mark, logo};
 
 use crate::app::*;
 use crate::mock::{Item, Section};
+use crate::motion::*;
 use crate::state::Page;
 use crate::theme::{BLACK, Shift, WHITE, shifted, t};
 use crate::ui::*;
@@ -70,7 +71,7 @@ impl Sakura {
         let mut line = row().id(SharedString::from(format!("shelf-{}", section.title))).max_w_full().gap(u(6.)).child(title.truncate());
         if section.more {
             let page = more_page(&section.target, &section.title);
-            line = line.cursor_pointer().hover(|s| s.opacity(0.85)).child(ph("caret-right", 16.).text_color(th.white(1.))).on_click(act(cx, move |s, _, _| s.go(page.clone())));
+            line = line.cursor_pointer().glow(|s| s.opacity(0.85)).child(ph("caret-right", 16.).text_color(th.white(1.))).on_click(act(cx, move |s, _, _| s.go(page.clone())));
         }
         row().mb(u(12.)).min_h(u(32.)).gap(u(12.)).pr(u(96.)).when(!section.art.is_empty(), |d| d.child(art(&section.art, 48., if section.round { 24. } else { 8. }))).child(
             col()
@@ -85,6 +86,7 @@ impl Sakura {
     /// The black circle that fades in over a card's art.
     fn card_play(&self, key: &str, id: String, big: bool, cx: &Cx) -> Stateful<Div> {
         let key = key.to_owned();
+        let card = SharedString::from(id.clone());
         centre()
             .id(SharedString::from(format!("play-{id}")))
             .absolute()
@@ -95,7 +97,7 @@ impl Sakura {
             .bg(BLACK.solid())
             .text_color(WHITE.solid())
             .opacity(0.)
-            .group_hover("card", |s| s.opacity(1.))
+            .glow_with(card, |s| s.opacity(1.))
             .child(phf("play", if big { 24. } else { 18. }))
             .on_click(act(cx, move |s, _, _| s.play_key(&key, false)))
     }
@@ -116,14 +118,13 @@ impl Sakura {
         let key = item.key.clone();
         col()
             .id(SharedString::from(id.clone()))
-            .group("card")
             .flex_none()
             .w(u(width))
             .p(u(8.))
             .rounded(u(if hero { 24. } else { 20. }))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)))
-            .child(div().relative().child(art(&item.art, side, radius)).child(self.card_play(&item.key, id, hero, cx)))
+            .glow(|s| s.bg(th.white(0.05)))
+            .child(div().relative().child(art_zoom(&item.art, side, radius, glow_of(SharedString::from(id.clone())))).child(self.card_play(&item.key, id, hero, cx)))
             .child(
                 col()
                     .mt(u(8.))
@@ -147,17 +148,17 @@ impl Sakura {
     fn song_row(&self, scope: &str, item: &Item, cx: &Cx) -> Stateful<Div> {
         let th = t();
         let key = item.key.clone();
+        let id = SharedString::from(format!("{scope}-{}", item.key));
         row()
-            .id(SharedString::from(format!("{scope}-{}", item.key)))
-            .group("card")
+            .id(id.clone())
             .w_full()
             .gap(u(12.))
             .p(u(8.))
             .rounded(u(16.))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)))
+            .glow(|s| s.bg(th.white(0.05)))
             .child(div().relative().flex_none().child(art(&item.art, 48., 8.)).child(
-                centre().absolute().inset_0().rounded(u(8.)).bg(BLACK.a(0.65)).text_color(WHITE.solid()).opacity(0.).group_hover("card", |s| s.opacity(1.)).child(phf("play", 18.)),
+                centre().absolute().inset_0().rounded(u(8.)).bg(BLACK.a(0.65)).text_color(WHITE.solid()).opacity(0.).glow_with(id, |s| s.opacity(1.)).child(phf("play", 18.)),
             ))
             .child(
                 col()
@@ -187,7 +188,7 @@ impl Sakura {
             .text_color(th.z(100))
             .whitespace_nowrap()
             .cursor_pointer()
-            .hover(|s| s.bg(th.control_hover()))
+            .glow(|s| s.bg(th.control_hover()))
             .child(name.to_owned())
             .on_click(act(cx, move |s, _, _| s.go(page.clone())))
     }
@@ -322,7 +323,7 @@ impl Sakura {
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(th.z(200))
             .cursor_pointer()
-            .hover(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
+            .glow(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
             .children(picture.map(|p| art(&p, 20., 10.)))
             .child(name)
             .on_click(act(cx, move |s, _, _| s.go(page.clone())))
@@ -344,7 +345,7 @@ impl Sakura {
             .text_size(u(13.))
             .font_weight(FontWeight::SEMIBOLD)
             .cursor_pointer()
-            .hover(move |s| s.bg(over))
+            .glow(move |s| s.bg(over))
             .child(icon)
             .child(label.to_owned())
     }
@@ -394,9 +395,10 @@ impl Sakura {
             let current = playing_id == Some(id.as_str());
             let playing = current && self.playing;
             let (all, source) = (shared.clone(), source.to_owned());
-            let number = centre().relative().flex_none().size(u(24.)).text_size(u(12.)).child(
+            let row_id = SharedString::from(format!("{scope}-{i}-{id}"));
+            let number = digits(centre()).relative().flex_none().size(u(24.)).text_size(u(12.)).child(
                 centre()
-                    .group_hover("track", |s| s.opacity(0.))
+                    .glow_with(row_id.clone(), |s| s.opacity(0.))
                     .text_color(if current { th.accent2() } else { th.z(500) })
                     .map(|d| if playing { d.child(phf("speaker-high", 15.)) } else { d.child((i + 1).to_string()) }),
             );
@@ -405,7 +407,7 @@ impl Sakura {
                     .absolute()
                     .inset_0()
                     .opacity(0.)
-                    .group_hover("track", |s| s.opacity(1.))
+                    .glow_with(row_id.clone(), |s| s.opacity(1.))
                     .text_color(if playing { th.accent2() } else { th.z(200) })
                     .child(phf(if playing { "pause" } else { "play" }, 16.)),
             );
@@ -415,8 +417,7 @@ impl Sakura {
             });
             Some(
                 row()
-                    .id(SharedString::from(format!("{scope}-{i}-{id}")))
-                    .group("track")
+                    .id(row_id)
                     .w_full()
                     .gap(u(12.))
                     .px(u(12.))
@@ -424,7 +425,7 @@ impl Sakura {
                     .rounded(u(12.))
                     .cursor_pointer()
                     .when(current, |d| d.bg(th.accent.a(0.1)))
-                    .hover(|s| s.bg(if current { th.accent.a(0.15) } else { th.control() }))
+                    .glow(|s| s.bg(if current { th.accent.a(0.15) } else { th.control() }))
                     .child(number)
                     .child(art(&track.art, 40., 8.))
                     .child(
@@ -443,7 +444,7 @@ impl Sakura {
                             .child(div().mt(u(2.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(self.artist_links(&format!("{scope}-{i}"), track, cx))),
                     )
                     .children(bars)
-                    .child(div().flex_none().w(u(48.)).text_right().text_size(u(12.)).text_color(th.z(500)).when(track.seconds > 0., |d| d.child(fmt_time(track.seconds))))
+                    .child(digits(div()).flex_none().w(u(48.)).text_right().text_size(u(12.)).text_color(th.z(500)).when(track.seconds > 0., |d| d.child(fmt_time(track.seconds))))
                     .on_click(act(cx, move |s, _, _| {
                         if current {
                             s.toggle_play();
@@ -514,7 +515,8 @@ impl Sakura {
                     .child(div().id("retry").text_color(th.accent2()).underline().cursor_pointer().child("Retry").on_click(act(cx, |s, _, _| s.reload_page()))),
             ),
             Some(crate::live::Load::Done) => None,
-            _ => empty.then(skeleton),
+            // Placeholders breathe while they wait.
+            _ => empty.then(|| skeleton().opacity(self.breath())),
         }
     }
     fn shelf_skeleton(hero: bool, grid: bool) -> Div {

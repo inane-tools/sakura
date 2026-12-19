@@ -1,5 +1,6 @@
 //! The signed-out welcome flow. With the made-up library it is acted out and contacts no one.
 use crate::app::*;
+use crate::motion::*;
 use crate::release;
 use crate::theme::t;
 use crate::ui::*;
@@ -114,7 +115,7 @@ impl Sakura {
                         .px(u(12.))
                         .py(u(10.))
                         .cursor_pointer()
-                        .map(|d| if on { d.bg(th.accent.a(0.15)) } else { d.hover(|s| s.bg(th.white(0.05))) })
+                        .map(|d| if on { d.bg(th.accent.a(0.15)) } else { d.glow(|s| s.bg(th.white(0.05))) })
                         .child(art(&c.art, 36., 18.))
                         .child(
                             col()
@@ -144,7 +145,10 @@ impl Sakura {
             .p(u(32.))
             .shadow(drop_shadow(18., 50., 0.4))
             .child(div().flex().items_start().justify_between().child(logo(64.)).child(dots))
-            .child(fade_in(body, ("gate-step", step as usize), 260));
+            .child({
+                let k = once(("gate-step", step as usize), 320., cubic_out);
+                body.relative().left(u(24. * (1. - k))).opacity(k)
+            });
         div()
             .absolute()
             .inset_0()

@@ -1,6 +1,7 @@
 //! The queue: pinned sidebar, popup and the expanded player's list, plus the Song tab.
 use crate::app::*;
 use crate::mock::Track;
+use crate::motion::*;
 use crate::reorder::{RowId, act_row};
 use crate::shell::{BAR_H, Drag};
 use crate::state::{Page, Tab};
@@ -47,7 +48,7 @@ impl Sakura {
                 .rounded_full()
                 .text_color(th.z(400))
                 .cursor_pointer()
-                .hover(|s| s.bg(th.white(0.08)).text_color(th.white(1.)))
+                .glow(|s| s.bg(th.white(0.08)).text_color(th.white(1.)))
                 .child(ph(icon, 18.))
         };
         let labels = tabs.iter().map(|&(value, label)| {
@@ -61,7 +62,7 @@ impl Sakura {
                 .line_height(u(15.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(if on { th.white(1.) } else { th.z(400) })
-                .when(tabs.len() > 1, |d| d.cursor_pointer().hover(|s| s.text_color(th.white(1.))))
+                .when(tabs.len() > 1, |d| d.cursor_pointer().glow(|s| s.text_color(th.white(1.))))
                 .child(label)
                 .when(on, |d| d.child(div().absolute().left(u(4.)).right(u(4.)).bottom(u(6.)).h(u(2.)).rounded_full().bg(th.accent())))
                 .on_click(act(cx, move |s, _, _| {
@@ -69,7 +70,7 @@ impl Sakura {
                         s.popup_tab = value;
                     } else {
                         s.queue_tab = value;
-                        s.lyric_line.set(None);
+                        s.lyric_line.borrow_mut().clear();
                     }
                 }))
         });
@@ -144,9 +145,8 @@ impl Sakura {
                 .queue_row(track, false)
                 .id(("queue-row", id))
                 .relative()
-                .group("queue-row")
                 .cursor_pointer()
-                .hover(|s| s.bg(th.white(0.07)))
+                .glow(|s| s.bg(th.white(0.07)))
                 .child(
                     centre()
                         .id(("queue-remove", id))
@@ -155,8 +155,8 @@ impl Sakura {
                         .rounded_full()
                         .text_color(th.z(400))
                         .opacity(0.)
-                        .group_hover("queue-row", |s| s.opacity(1.))
-                        .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                        .glow_with(("queue-row", id), |s| s.opacity(1.))
+                        .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
                         .tooltip(tip("Remove from queue"))
                         .child(ph("x", 16.))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -193,7 +193,7 @@ impl Sakura {
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(th.z(200))
                 .cursor_pointer()
-                .hover(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
+                .glow(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
                 .child(picture)
                 .child(div().min_w_0().truncate().child(label))
                 .on_click(act(cx, move |s, _, _| s.go(page.clone())))
@@ -268,7 +268,7 @@ impl Sakura {
             .cursor_col_resize()
             .occlude()
             .when(matches!(self.drag, Some(Drag::Queue { .. })), |d| d.bg(th.accent.a(0.5)))
-            .hover(|s| s.bg(th.accent.a(0.5)))
+            .glow(|s| s.bg(th.accent.a(0.5)))
             .on_mouse_down(MouseButton::Left, Self::start_resize(cx, true));
         div()
             .absolute()
@@ -308,7 +308,7 @@ impl Sakura {
             }))
             .child(self.queue_header(&tabs, self.popup_tab, true, cx))
             .child(body);
-        Some(div().absolute().bottom(u(l.player_h + 8.)).right(u(12. + l.right)).child(fly_in(card, "up-next", 8., 200)).into_any_element())
+        Some(div().absolute().bottom(u(l.player_h + 8.)).right(u(12. + l.right)).child(self.stage.popup.place(card, 8.)).into_any_element())
     }
 
     /// The expanded player's queue column.

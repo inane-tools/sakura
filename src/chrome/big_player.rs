@@ -1,5 +1,6 @@
 //! The expanded player: the cover over its own blur, with the queue or lyrics beside it.
 use crate::app::*;
+use crate::motion::*;
 use crate::shell::BAR_H;
 use crate::state::{Panel, button};
 use crate::theme::{Shift, fade, shifted, t};
@@ -8,11 +9,12 @@ use gpui::prelude::*;
 use gpui::*;
 
 impl Sakura {
-    pub fn big_player(&self, window: &Window, cx: &Cx) -> AnyElement {
-        shifted(Shift::Player, || self.big_player_inner(window, cx))
+    /// `k` is how far it has come up.
+    pub fn big_player(&self, k: f32, window: &Window, cx: &Cx) -> AnyElement {
+        shifted(Shift::Player, || self.big_player_inner(k, window, cx))
     }
 
-    fn big_player_inner(&self, window: &Window, cx: &Cx) -> AnyElement {
+    fn big_player_inner(&self, up: f32, window: &Window, cx: &Cx) -> AnyElement {
         let (th, l) = (t(), self.lay);
         let track = self.queue.track().and_then(|id| self.lib.track(id));
         let art_id = track.map_or_else(String::new, |t| t.art.clone());
@@ -24,9 +26,14 @@ impl Sakura {
         // What's left for the panel between the bars, for sizing the square art.
         let room = l.h - top - 12. - 32. - bar_h - 16.;
 
+        let front = self.crossfade("cover", &art_id, |id| !crate::covers::is_web(id) || crate::covers::get(id, 352.).is_some());
+        let back = self.crossfade("backdrop", &art_id, |id| !crate::covers::is_web(id) || crate::covers::blurred(id).is_some());
         let cover = |limit: f32| {
             let side = limit.min(room - 32.).clamp(80., 352.);
-            div().flex_none().rounded(u(16.)).shadow(drop_shadow(20., 60., 0.35)).child(art(&art_id, side, 16.))
+            div().flex_none().rounded(u(16.)).shadow(drop_shadow(20., 60., 0.35)).relative().child(art(&front.1, side, 16.)).when(!front.0.is_empty(), |d| {
+                // The last cover on top, on its way out, so the frame never shows through.
+                d.child(div().absolute().inset_0().opacity(1. - front.2).child(art(&front.0, side, 16.)))
+            })
         };
         let beside = |panel: AnyElement| {
             row()
@@ -38,7 +45,7 @@ impl Sakura {
                 .child(centre().flex_none().w(u(400.)).child(cover(352.)))
                 .child(col().flex_1().min_w_0().min_h_0().child(panel))
         };
-        let covers = self.panel != Panel::Art && !wide && !self.video;
+        let dim = tween("panel-dim", f32::from(u8::from(self.panel != Panel::Art && !wide && !self.video)), 240., glide);
         let body = match self.panel {
             Panel::Art if self.video => div().relative().flex_1().w_full().children(self.video_captions(bar_h + 16.)),
             Panel::Art => centre().flex_1().child(cover(l.w - 48.)),
@@ -66,7 +73,9 @@ impl Sakura {
             .bg(th.surface.solid())
             .when(self.video, |d| d.child(self.video_backdrop()))
             .when(!self.video, |d| {
-                d.child(blurred_art(&art_id).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)))
+                let layer = |id: &str| blurred_art(id).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1));
+                d.child(layer(&back.1))
+                    .when(!back.0.is_empty(), |d| d.child(layer(&back.0).opacity(1. - back.2)))
                     // Surface shade: clear, 75% halfway down, solid at the bottom.
                     .child(div().absolute().left_0().right_0().top(relative(0.15)).h(relative(0.425)).bg(fade(0., th.surface.a(0.75), th.surface.a(0.))))
                     .child(div().absolute().left_0().right_0().top(relative(0.575)).bottom_0().bg(fade(0., th.surface.a(1.), th.surface.a(0.75))))
@@ -74,7 +83,7 @@ impl Sakura {
                     .child(div().absolute().left_0().right_0().top_0().h(relative(flat)).bg(th.popover.a(0.72)))
                     .child(div().absolute().left_0().right_0().top(relative(flat)).bottom_0().bg(fade(0., tint.a(0.72), th.popover.a(0.72))))
             })
-            .when(covers, |d| d.child(div().absolute().inset_0().bg(th.black(0.55))))
+            .when(dim > 0., |d| d.child(div().absolute().inset_0().bg(th.black(0.55 * dim))))
             .when(!self.video, |d| d.child(Self::top_shade()));
 
         let mut info = row()
@@ -108,7 +117,11 @@ impl Sakura {
                                 .when(!album.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(th.z(400)).child(format!(" · {album}")))),
                         ),
                 )
-                .child(div().flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!("{} / {}", fmt_time(self.now()), fmt_time(self.duration()))));
+                .child(digits(div()).flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!(
+                    "{} / {}",
+                    fmt_time(self.now()),
+                    fmt_time(self.duration())
+                )));
         }
         let full = window.is_fullscreen();
         let captions = self.settings.video_lyrics;
@@ -135,9 +148,15 @@ impl Sakura {
         } else {
             col().w_full().gap(u(12.)).child(info).child(row().justify_between().child(transport).child(extras))
         };
+        let y = 36. * (1. - up);
         col()
+            .id("big")
             .absolute()
-            .inset_0()
+            .left_0()
+            .right_0()
+            .top(u(y))
+            .bottom(u(-y))
+            .opacity(up)
             .occlude()
             .child(backdrop)
             .child(col().relative().size_full().pt(u(top + 12.)).child(div().flex().flex_col().mx_auto().mb(u(32.)).min_h_0().w_full().max_w(u(max_w)).flex_1().child(body)).child(
@@ -148,10 +167,6 @@ impl Sakura {
                     place.child(div().mx_auto().w_full().max_w(u(896.)).child(bar))
                 },
             ))
-            .with_animation(("expand", self.expand_count), Animation::new(std::time::Duration::from_millis(280)).with_easing(ease_out_quint()), |d, k| {
-                let y = u(36. * (1. - k));
-                d.top(y).bottom(-y).opacity(k.min(1.))
-            })
             .into_any_element()
     }
 }

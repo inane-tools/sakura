@@ -8,6 +8,7 @@ mod glyphs;
 mod input;
 mod live;
 mod mock;
+mod motion;
 mod os;
 mod overlays;
 mod release;
@@ -45,10 +46,17 @@ fn main() {
         return sign_in::run();
     }
     gpui_platform::application().with_assets(Assets).run(|cx: &mut App| {
-        let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone"];
+        let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone", "MPLUS2", "Pretendard", "NotoSansSC"];
         let fonts = fonts.iter().filter_map(|f| Assets::get(&format!("fonts/{f}.ttf"))).map(|f| f.data).collect();
         if let Err(e) = cx.text_system().add_fonts(fonts) {
             eprintln!("could not load the bundled fonts: {e:#}");
+        }
+        // A font Windows doesn't find is replaced without a word, so say it here.
+        if cfg!(debug_assertions) {
+            let known = cx.text_system().all_font_names();
+            for name in ["Onest", "Onest Tight"].into_iter().chain(ui::OTHER_FONTS).filter(|n| !known.iter().any(|k| k == n)) {
+                eprintln!("the font {name:?} is missing: another one stands in for it");
+            }
         }
         // Names the app in the system's media panel and notifications.
         cx.set_app_identity("tools.inane.sakura", app::APP_NAME);

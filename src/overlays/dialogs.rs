@@ -1,6 +1,7 @@
 //! Modal dialogs: playlists, folders, credits and keyboard shortcuts.
 use crate::app::*;
 use crate::live::Edit;
+use crate::motion::*;
 use crate::state::Page;
 use crate::theme::{BLACK, WHITE, t};
 use crate::ui::*;
@@ -27,9 +28,9 @@ const SHORTCUTS: [(&str, &str); 14] = [
 impl Sakura {
     /// The dimmed layer behind a dialog; pressing it closes the dialog.
     pub fn scrim(&self, id: &'static str, close: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Stateful<Div> {
-        centre().id(SharedString::from(format!("scrim-{id}"))).absolute().inset_0().p(u(16.)).bg(BLACK.a(0.6)).occlude().on_click(close)
+        centre().id(SharedString::from(format!("scrim-{id}"))).absolute().inset_0().p(u(16.)).bg(BLACK.a(0.6 * self.stage.dialog.k)).occlude().on_click(close)
     }
-    pub fn dialog_card(body: Div, width: f32, id: &'static str) -> impl IntoElement {
+    pub fn dialog_card(&self, body: Div, width: f32) -> Div {
         let th = t();
         let card = body
             .w(u(width))
@@ -40,7 +41,7 @@ impl Sakura {
             .border_color(th.white(if th.light { 0. } else { 0.06 }))
             .shadow(drop_shadow(30., 80., 0.72))
             .occlude();
-        fly_in(card, SharedString::from(format!("dialog-{id}")), -10., 220)
+        self.stage.dialog.place(card, -10.)
     }
     /// The start of a dialog's column: title, description and the close button.
     pub fn dialog_header(&self, title: &str, description: &str, cx: &Cx) -> Div {
@@ -77,7 +78,7 @@ impl Sakura {
                     .font_weight(FontWeight::MEDIUM)
                     .bg(th.white(0.06))
                     .text_color(th.z(300))
-                    .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                    .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
                     .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx))),
             )
             .child(
@@ -212,7 +213,7 @@ impl Sakura {
                     .bg(th.white(0.06))
                     .text_color(th.z(200))
                     .cursor_pointer()
-                    .hover(|s| s.bg(th.white(0.1)))
+                    .glow(|s| s.bg(th.white(0.1)))
                     .child("Cancel")
                     .on_click(act(cx, |s, w, cx| s.close_dialog(w, cx)));
                 let delete = Self::danger_button("dialog-delete", "Delete permanently").on_click(act(cx, |s, w, cx| s.confirm_dialog(w, cx)));
@@ -273,7 +274,7 @@ impl Sakura {
             }
         };
         let close = act(cx, |s, w, cx| s.close_dialog(w, cx));
-        Some(self.scrim(id, close).child(Self::dialog_card(body, width, id)).into_any_element())
+        Some(self.scrim(id, close).child(self.dialog_card(body, width)).into_any_element())
     }
 
     /// Add to playlist; without tracks it only offers a new playlist.
@@ -298,7 +299,7 @@ impl Sakura {
             .font_weight(FontWeight::MEDIUM)
             .text_color(th.z(200))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.07)))
+            .glow(|s| s.bg(th.white(0.07)))
             .child(ph("plus", 18.))
             .child("New playlist")
             .on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::NewPlaylist(new.clone()), w, cx)));
@@ -312,14 +313,13 @@ impl Sakura {
             let (id, title, tracks) = (p.id.clone(), p.title.clone(), tracks.to_vec());
             row()
                 .id(SharedString::from(format!("pick-{}", p.id)))
-                .group("pick")
                 .w_full()
                 .h(u(56.))
                 .gap(u(12.))
                 .rounded(u(8.))
                 .px(u(10.))
                 .cursor_pointer()
-                .hover(|s| s.bg(th.white(0.06)))
+                .glow(|s| s.bg(th.white(0.06)))
                 .child(art(&p.art, 40., 8.))
                 .child(
                     col()
@@ -332,7 +332,7 @@ impl Sakura {
                             format!("{} songs", p.tracks.len())
                         })),
                 )
-                .child(ph("caret-right", 18.).text_color(th.z(600)).opacity(0.).group_hover("pick", |s| s.opacity(1.)))
+                .child(ph("caret-right", 18.).text_color(th.z(600)).opacity(0.).glow_with(SharedString::from(format!("pick-{}", p.id)), |s| s.opacity(1.)))
                 .on_click(act(cx, move |s, w, cx| {
                     s.close_dialog(w, cx);
                     if !s.edit(Edit::Add { id: id.clone(), tracks: tracks.clone() }) {

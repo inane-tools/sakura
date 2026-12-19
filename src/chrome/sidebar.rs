@@ -1,6 +1,7 @@
 //! The library sidebar: pins, folders and playlists, reordered by dragging.
 use crate::app::*;
 use crate::mock::{Folder, Item, split};
+use crate::motion::*;
 use crate::reorder::{RowId, act_row};
 use crate::shell::{BAR_H, Drag};
 use crate::state::Page;
@@ -47,7 +48,7 @@ impl Sakura {
         let body = self
             .side_face(item, pinned, nested, compact)
             .id(SharedString::from(format!("{}-{}", if pinned { "pin" } else { "row" }, item.key)))
-            .when(!compact, |d| d.text_color(th.z(400)).hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
+            .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
             .when(compact, |d| d.tooltip(tip(item.title.clone())))
             .cursor_pointer()
             .on_click(act_row(cx, move |s, _, _| s.open_key(&key)))
@@ -115,7 +116,7 @@ impl Sakura {
             .id(SharedString::from(format!("folder-{}", folder.id)))
             .cursor_pointer()
             .when(target, |d| d.rounded(u(8.)).bg(th.accent.a(0.25)))
-            .when(!compact, |d| d.text_color(th.z(400)).hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
+            .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
             .when(compact, |d| d.tooltip(tip(folder.name.clone())))
             .on_click(act_row(cx, move |s, _, _| {
                 if !s.collapsed.remove(&id) {
@@ -126,8 +127,12 @@ impl Sakura {
         // The header is what you grab; the whole folder is what slides.
         let row_id = RowId::Folder(folder.id.clone());
         let head = self.movable_head(&row_id, "sidebar", head, cx);
-        let rows: Vec<_> = if closed { vec![] } else { folder.playlists.iter().filter_map(|id| Some(self.side_row(&self.playlist_item(id)?, false, true, compact, cx))).collect() };
-        let empty = !closed && folder.playlists.is_empty();
+        // Open, closed, or on the way.
+        let fold = SharedString::from(format!("fold-{}", folder.id));
+        let rest = self.slid(fold.clone(), !closed);
+        let rows: Vec<_> =
+            if rest <= 0. { vec![] } else { folder.playlists.iter().filter_map(|id| Some(self.side_row(&self.playlist_item(id)?, false, true, compact, cx))).collect() };
+        let empty = rest > 0. && folder.playlists.is_empty();
         let block = if compact {
             col()
                 .relative()
@@ -137,14 +142,12 @@ impl Sakura {
                 .rounded(u(12.))
                 .when(!rows.is_empty(), |d| d.border_1().border_color(th.accent.a(0.3)).bg(th.accent.a(0.18)).p(u(4.)))
                 .child(head)
-                .when(!rows.is_empty(), |d| d.child(col().gap(u(8.)).children(rows)))
+                .when(!rows.is_empty(), |d| d.child(self.slide_open(fold, rest, col().gap(u(8.)).children(rows))))
         } else {
-            col()
-                .relative()
-                .when(!closed, |d| d.border_t_1().border_b_1().border_color(th.accent.a(0.3)).bg(th.accent.a(0.12)))
-                .child(head)
-                .children(rows)
-                .when(empty, |d| d.child(div().ml(u(48.)).mr(u(8.)).py(u(4.)).text_size(u(11.)).text_color(th.z(600)).child("Empty — drag a playlist here.")))
+            col().relative().when(rest > 0., |d| d.border_t_1().border_b_1().border_color(th.accent.a(0.3 * rest)).bg(th.accent.a(0.12 * rest))).child(head).when(rest > 0., |d| {
+                let note = || div().ml(u(48.)).mr(u(8.)).py(u(4.)).text_size(u(11.)).text_color(th.z(600)).child("Empty — drag a playlist here.");
+                d.child(self.slide_open(fold, rest, col().w_full().children(rows).when(empty, |d| d.child(note()))))
+            })
         };
         self.slide(row_id, "sidebar", block)
     }
@@ -161,7 +164,7 @@ impl Sakura {
                 .bg(th.white(if on { 0.1 } else { 0.06 }))
                 .text_color(if on { white } else { th.z(300) })
                 .cursor_pointer()
-                .hover(|s| s.bg(th.white(0.1)).text_color(white))
+                .glow(|s| s.bg(th.white(0.1)).text_color(white))
                 .tooltip(tip(if id == "new" { "New playlist or folder" } else { label }))
                 .child(phx(icon, 20., on));
         }
@@ -175,7 +178,7 @@ impl Sakura {
             .text_color(if on { white } else { th.z(400) })
             .when(on, |d| d.bg(th.white(0.05)))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)).text_color(white))
+            .glow(|s| s.bg(th.white(0.05)).text_color(white))
             .child(centre().flex_none().size(u(32.)).rounded(u(6.)).bg(th.white(0.05)).text_color(if on { white } else { th.z(300) }).child(phx(icon, 20., on)))
             .child(label)
     }
@@ -237,7 +240,7 @@ impl Sakura {
             .cursor_col_resize()
             .occlude()
             .when(matches!(self.drag, Some(Drag::Sidebar { .. })), |d| d.bg(th.accent.a(0.5)))
-            .hover(|s| s.bg(th.accent.a(0.5)))
+            .glow(|s| s.bg(th.accent.a(0.5)))
             .on_mouse_down(MouseButton::Left, Self::start_resize(cx, false));
         div()
             .absolute()
@@ -252,11 +255,12 @@ impl Sakura {
             .into_any_element()
     }
 
-    pub fn drawer_view(&self, cx: &Cx) -> AnyElement {
+    /// `k` is how far it has slid in.
+    pub fn drawer_view(&self, k: f32, cx: &Cx) -> AnyElement {
         let th = t();
         let close = act(cx, |s, _, _| s.drawer = false);
         let right = self.settings.sidebar_right;
-        let width = self.lay.w;
+        let off = self.lay.w * (1. - k);
         div()
             .absolute()
             .left_0()
@@ -264,15 +268,11 @@ impl Sakura {
             .top_0()
             .bottom_0()
             .occlude()
-            .child(div().id("drawer-scrim").absolute().inset_0().bg(BLACK.a(0.7)).on_click(close))
-            .child(div().absolute().inset_0().bg(th.surface.a(0.95)).p(u(8.)).pt(u(BAR_H + 8.)).pb(u(self.lay.player_h + 16.)).child(self.sidebar(true, cx)).with_animation(
-                "drawer",
-                Animation::new(std::time::Duration::from_millis(220)).with_easing(ease_out_quint()),
-                move |d, k| {
-                    let x = u(width * (1. - k));
-                    if right { d.left(x).right(u(-width * (1. - k))) } else { d.right(x).left(u(-width * (1. - k))) }
-                },
-            ))
+            .child(div().id("drawer-scrim").absolute().inset_0().bg(BLACK.a(0.7 * k)).on_click(close))
+            .child({
+                let d = div().absolute().inset_0().bg(th.surface.a(0.95)).p(u(8.)).pt(u(BAR_H + 8.)).pb(u(self.lay.player_h + 16.)).child(self.sidebar(true, cx));
+                if right { d.left(u(off)).right(u(-off)) } else { d.right(u(off)).left(u(-off)) }
+            })
             .into_any_element()
     }
 }

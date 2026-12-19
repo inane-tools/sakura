@@ -1,9 +1,12 @@
 //! Window layout: where the bars, the page and the overlays go, plus scrolling and drags.
-use crate::app::{Cx, Sakura};
+use crate::app::{Cx, Popup, Sakura, Stages};
+use crate::motion::*;
 use crate::theme::t;
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Instant;
 
 /// Cherry renders its desktop layout 10% larger than the browser's.
@@ -43,6 +46,7 @@ pub struct Smooth {
     from: f32,
     to: f32,
     start: Instant,
+    secs: f32,
 }
 
 /// Sizes for this frame, in layout pixels (see [`u`]).
@@ -65,17 +69,21 @@ impl Sakura {
         self.scrolls.borrow_mut().entry(key.to_owned()).or_default().clone()
     }
     pub fn scroll_to(&self, key: &str, horizontal: bool, to: f32) {
+        self.scroll_over(key, horizontal, to, 0.32);
+    }
+    /// Scrolls to a place in `secs` seconds.
+    pub fn scroll_over(&self, key: &str, horizontal: bool, to: f32, secs: f32) {
         let handle = self.scroll(key);
         let (off, max) = (handle.offset(), handle.max_offset());
         let (from, max): (f32, f32) = if horizontal { (off.x.into(), max.x.into()) } else { (off.y.into(), max.y.into()) };
         let mut list = self.smooth.borrow_mut();
         list.retain(|s| s.horizontal != horizontal || s.handle.bounds() != handle.bounds());
-        list.push(Smooth { handle, horizontal, from, to: to.clamp(-max.abs(), 0.), start: Instant::now() });
+        list.push(Smooth { handle, horizontal, from, to: to.clamp(-max.abs(), 0.), start: Instant::now(), secs });
     }
     fn step_smooth(&self, window: &Window) {
         let mut list = self.smooth.borrow_mut();
         list.retain(|s| {
-            let k = (s.start.elapsed().as_secs_f32() / 0.32).min(1.);
+            let k = (s.start.elapsed().as_secs_f32() / s.secs).min(1.);
             let v = px(s.from + (s.to - s.from) * (1. - (1. - k).powi(3)));
             let off = s.handle.offset();
             s.handle.set_offset(if s.horizontal { point(v, off.y) } else { point(off.x, v) });
@@ -172,7 +180,7 @@ impl Sakura {
                 .justify_end()
                 .pr(u(2.))
                 .occlude()
-                .when(!held, |d| d.opacity(0.).group_hover("scroll", |s| s.opacity(1.)))
+                .when(!held, |d| d.opacity(0.).glow_with(SharedString::from(format!("over-{key}")), |s| s.opacity(1.)))
                 .child(div().w(u(4.)).h_full().rounded_full().bg(t().scrollbar()))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -194,7 +202,7 @@ impl Sakura {
             .flex_1()
             .min_h_0()
             .w_full()
-            .group("scroll")
+            .child(div().id(SharedString::from(format!("over-{key}"))).absolute().inset_0().glow(|s| s))
             .child(div().id(SharedString::from(key.to_owned())).size_full().overflow_y_scroll().track_scroll(&self.scroll(key)).child(content))
             .children(self.scrollbar(key, inset, cx))
     }
@@ -220,8 +228,7 @@ impl Sakura {
 
     fn toast_view(&self) -> Option<AnyElement> {
         let th = t();
-        let (text, at) = self.toast.as_ref()?;
-        let id = SharedString::from(format!("toast-{at:?}"));
+        let (text, _) = self.toast.as_ref()?;
         let card = glass(row(), 12.)
             .gap(u(12.))
             .max_w(u(576.))
@@ -234,12 +241,98 @@ impl Sakura {
             .shadow(drop_shadow(8., 20., 0.3))
             .child(ph("info", 16.).text_color(th.accent()))
             .child(text.clone());
-        Some(div().absolute().left_0().right_0().top(u(56.)).flex().justify_center().px(u(16.)).child(fly_in(card, id, -12., 240)).into_any_element())
+        Some(div().absolute().left_0().right_0().top(u(56.)).flex().justify_center().px(u(16.)).child(self.stage.toast.place(card, -12.)).into_any_element())
+    }
+}
+
+impl Sakura {
+    /// Builds the frame with what was just closed still in it, while that fades.
+    fn with_leavers(&mut self, build: impl FnOnce(&mut Self) -> Stateful<Div>) -> Stateful<Div> {
+        let enter = match self.popup {
+            Some(Popup::UpNext) => 200.,
+            Some(Popup::Volume) => 150.,
+            _ => 170.,
+        };
+        let search = self.search_open.then_some(());
+        let (popup, at_popup) = self.kept.popup.step(self.popup.as_ref(), |p| format!("popup-{p:?}"), enter, 110.);
+        let (menu, at_menu) = self.kept.menu.step(self.menu.as_ref(), |m| format!("menu-{:?}", m.at), 170., 100.);
+        let (dialog, mut at_dialog) = self.kept.dialog.step(self.dialog.as_ref(), |d| format!("dialog-{d:?}"), 220., 140.);
+        let (folder, at_folder) = self.kept.folder.step(self.folder_open.as_ref(), |f| format!("folder-{f}"), 220., 140.);
+        let (found, at_search) = self.kept.search.step(search.as_ref(), |_| "search".into(), 220., 140.);
+        let (toast, at_toast) = self.kept.toast.step(self.toast.as_ref(), |t| format!("toast-{:?}", t.1), 240., 240.);
+        if dialog.is_none() {
+            at_dialog = at_folder;
+        }
+        self.stage = Stages { popup: at_popup, menu: at_menu, dialog: at_dialog, search: at_search, toast: at_toast };
+        let popup = std::mem::replace(&mut self.popup, popup);
+        let menu = std::mem::replace(&mut self.menu, menu);
+        let dialog = std::mem::replace(&mut self.dialog, dialog);
+        let folder = std::mem::replace(&mut self.folder_open, folder);
+        let toast = std::mem::replace(&mut self.toast, toast);
+        self.search_open = found.is_some();
+        let built = build(self);
+        (self.popup, self.menu, self.dialog, self.folder_open, self.toast) = (popup, menu, dialog, folder, toast);
+        self.search_open = search.is_some();
+        built
+    }
+    /// How far something that slides open has got: 0 is closed.
+    pub fn slid(&self, name: SharedString, open: bool) -> f32 {
+        tween(name, f32::from(u8::from(open)), 200., cubic_out)
+    }
+    /// The measured height of something, remembered by name.
+    pub fn height(&self, name: &str) -> Rc<Cell<Pixels>> {
+        self.heights.borrow_mut().entry(name.to_owned().into()).or_default().clone()
+    }
+    /// `body` shown down to `k` of its height.
+    pub fn slide_open(&self, name: SharedString, k: f32, body: impl IntoElement) -> Div {
+        let cell = self.height(&name);
+        let full = cell.get();
+        let note = move |b: Bounds<Pixels>, _: &mut Window, _: &mut App| cell.set(b.size.height);
+        let inner = div().relative().w_full().flex_none().child(canvas(note, |_, _, _, _| {}).absolute().inset_0()).child(body);
+        if k >= 1. {
+            return div().w_full().child(inner);
+        }
+        div().w_full().flex_none().overflow_hidden().h(full * k).child(inner)
+    }
+    /// The last picture in a place, the one it has now, and how far the change has got.
+    pub fn crossfade(&self, place: &'static str, id: &str, ready: impl Fn(&str) -> bool) -> (String, String, f32) {
+        let mut all = self.pictures.borrow_mut();
+        let (last, now) = all.entry(place).or_insert_with(|| (String::new(), id.to_owned()));
+        // The old one stays until the new one is here, though not for a picture that never comes.
+        if now != id && (ready(id) || once(SharedString::from(format!("{place}-wait-{id}")), 3000., sine) >= 1.) {
+            *last = std::mem::replace(now, id.to_owned());
+        }
+        if last.is_empty() {
+            return (String::new(), now.clone(), 1.);
+        }
+        let k = once(SharedString::from(format!("{place}-{now}")), 300., sine);
+        if k >= 1. {
+            last.clear();
+        }
+        (last.clone(), now.clone(), k)
+    }
+    /// The slow pulse of placeholders, from 1 to 0.45 and back in 1.8 seconds.
+    pub fn breath(&self) -> f32 {
+        again();
+        let t = self.started.elapsed().as_secs_f32() / 1.8 % 1.;
+        1. - 0.55 * sine(1. - (t * 2. - 1.).abs())
     }
 }
 
 impl Render for Sakura {
     fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        begin_frame();
+        let root = self.with_leavers(|this| this.build(window, cx));
+        forget_hovers();
+        if busy() {
+            window.request_animation_frame();
+        }
+        root
+    }
+}
+
+impl Sakura {
+    fn build(&mut self, window: &mut Window, cx: &mut Cx) -> Stateful<Div> {
         self.measure_layout(window);
         crate::covers::begin_frame(window);
         self.update_theme(window);
@@ -249,7 +342,7 @@ impl Render for Sakura {
         self.step_rows(window);
         let (th, l) = (t(), self.lay);
 
-        let mut root = div()
+        let mut root = app_font(div())
             .id("root")
             .key_context("Sakura")
             .track_focus(&self.focus)
@@ -257,7 +350,6 @@ impl Render for Sakura {
             .size_full()
             .overflow_hidden()
             .bg(th.surface.solid())
-            .font_family("Onest")
             .text_size(u(16.))
             .line_height(relative(1.5))
             .text_color(th.z(100))
@@ -275,20 +367,24 @@ impl Render for Sakura {
             return root.child(self.gate_view(cx)).child(self.titlebar(window, cx)).children(self.toast_view());
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(220.)).bg(th.shell_wash()));
-        if self.expanded {
-            root = root.child(self.big_player(window, cx)).child(self.titlebar(window, cx));
-        } else {
+        // Both players are there while one gives way to the other.
+        let up = tween("expanded", f32::from(u8::from(self.expanded)), if self.expanded { 280. } else { 200. }, cubic_out);
+        if up < 1. {
             let page = fade_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), 180);
             let padded = div().px(u(24.)).pt(u(BAR_H)).pb(u(l.player_h + 40.)).child(page);
+            let drawer = tween("drawer", f32::from(u8::from(self.drawer && l.narrow)), 220., cubic_out);
             root = root
                 .child(col().absolute().top_0().bottom_0().left(u(l.left)).right(u(l.right + l.queue)).child(self.scroll_area("main", padded, cx)))
                 .when(l.side > 0., |d| d.child(self.sidebar(false, cx)))
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
-                .when(self.drawer && l.narrow, |d| d.child(self.drawer_view(cx)))
-                .child(self.titlebar(window, cx))
-                .child(self.compact_player(cx))
+                .when(drawer > 0., |d| d.child(self.drawer_view(drawer, cx)))
+                .child(self.compact_player(up, cx))
                 .children(self.up_next(cx));
         }
+        if up > 0. {
+            root = root.child(self.big_player(up, window, cx));
+        }
+        root = root.child(self.titlebar(window, cx));
         root.children(self.search_view(cx))
             .children(self.dialog_view(cx))
             .children(self.menu_view(cx))
@@ -441,5 +537,53 @@ mod tests {
         drag(cx, from, far);
         let end = lay(cx);
         assert!(end.side > start.side && end.queue >= 259.9, "side {} queue {}", end.side, end.queue);
+    }
+
+    /// What was closed stays in the picture while it fades, but no longer counts as open.
+    #[gpui::test]
+    fn closed_things_fade_out(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            s.popup = Some(crate::app::Popup::Account);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        app.update(cx, |s, cx| {
+            s.close_popup();
+            cx.notify();
+        });
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| assert!(s.stage.popup.leaving && s.popup.is_none(), "{:?}", s.stage.popup));
+        std::thread::sleep(std::time::Duration::from_millis(130));
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| assert!(!s.stage.popup.leaving));
+    }
+
+    /// Hovering lights something up over a few frames, and scrolled-away or left things go dark again.
+    #[gpui::test]
+    fn hovers_ease_in_and_out(cx: &mut TestAppContext) {
+        use crate::motion::glow_of;
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.run_until_parked();
+        let frame = |cx: &mut VisualTestContext| {
+            app.update(cx, |_, cx| cx.notify());
+            cx.run_until_parked();
+        };
+        // The thin layer over the page that tells its scrollbar to show.
+        cx.simulate_mouse_move(point(px(600.), px(400.)), None, Modifiers::default());
+        glow_of("over-main");
+        frame(cx);
+        glow_of("over-main");
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let part = glow_of("over-main");
+        assert!(part > 0. && part < 1., "{part}");
+        cx.simulate_mouse_move(point(px(5.), px(5.)), None, Modifiers::default());
+        frame(cx);
+        std::thread::sleep(std::time::Duration::from_millis(320));
+        assert_eq!(glow_of("over-main"), 0.);
     }
 }

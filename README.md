@@ -19,6 +19,7 @@ cargo run --release
 ## Tools
 
 - `tools/shot.py OUT name="page=library" …`: screenshots of those states (Windows).
+- `tools/make_cjk.py PATH_TO_CHERRY`: rebuilds the Japanese, Korean and Chinese fonts.
 - `tools/make_fonts.py PATH_TO_CHERRY`: rebuilds the icon table. Run it after using a new icon.
 - `tools/make_mock.py`: regenerates the made-up library and its covers.
 

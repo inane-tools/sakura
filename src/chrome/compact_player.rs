@@ -1,5 +1,6 @@
 //! The player bar along the bottom: transport, the title pill that is also the seek bar, extras.
 use crate::app::*;
+use crate::motion::*;
 use crate::shell::Drag;
 use crate::state::{Page, Repeat, Sleep, button};
 use crate::theme::{Shift, WHITE, fade, shifted, t};
@@ -77,8 +78,12 @@ impl Sakura {
             ph("speaker-high", 20.)
         };
         let open = self.popup == Some(Popup::Volume) || matches!(self.drag, Some(Drag::Volume(_)));
+        // The thumb grows in while the slider is pointed at or held.
+        let held = matches!(self.drag, Some(Drag::Volume(_)));
+        let thumb = 0.5 + 0.5 * tween("volume-thumb", if held { 1. } else { glow_of("volume-slider").ceil() }, 150., glide);
         let slider = div()
             .id("volume-slider")
+            .glow(|s| s)
             .relative()
             .h(u(96.))
             .w(u(20.))
@@ -88,7 +93,10 @@ impl Sakura {
             .child(self.measure("volume"))
             .child(div().w(u(4.)).h_full().rounded_full().bg(th.track()))
             .child(div().absolute().bottom_0().left(u(8.)).w(u(4.)).h(relative(v)).rounded_full().bg(th.accent_gradient(0.)))
-            .child(div().absolute().left(u(4.)).bottom(u(84. * v)).size(u(12.)).rounded_full().bg(WHITE.solid()).shadow(drop_shadow(1., 5., 0.55)))
+            .child({
+                let at = div().absolute().left(u(10. - 6. * thumb)).bottom(u(84. * v + 6. - 6. * thumb)).size(u(12. * thumb));
+                at.opacity(thumb * 2. - 1.).rounded_full().bg(WHITE.solid()).shadow(drop_shadow(1., 5., 0.55))
+            })
             .on_mouse_down(MouseButton::Left, Self::start_drag(cx, "volume", Drag::Volume));
         div()
             .id("volume-wrap")
@@ -110,7 +118,7 @@ impl Sakura {
             .when(open, |d| {
                 let card = glass(centre(), 8.).w(u(36.)).py(u(12.)).shadow(drop_shadow(18., 50., 0.55)).child(slider);
                 // The padding keeps the pointer inside while it crosses to the slider.
-                d.child(deferred(div().absolute().bottom(u(36.)).right_0().child(fade_in(card, "volume-pop", 150))))
+                d.child(deferred(div().absolute().bottom(u(36.)).right_0().child(self.stage.popup.place(card, 0.))))
             })
             .into_any_element()
     }
@@ -127,16 +135,17 @@ impl Sakura {
         if let Sleep::Time(_, left) = self.sleep
             && big
         {
-            b = b.w_auto().px(u(8.)).gap(u(4.)).child(div().text_size(u(11.)).font_weight(FontWeight::MEDIUM).child(fmt_time(left)));
+            b = b.w_auto().px(u(8.)).gap(u(4.)).child(digits(div()).text_size(u(11.)).font_weight(FontWeight::MEDIUM).child(fmt_time(left)));
         }
         div().relative().flex_none().child(b.tooltip(tip(label)).on_click(act(cx, |s, _, _| s.toggle_popup(Popup::Sleep)))).children(self.sleep_menu(cx))
     }
 
-    pub fn compact_player(&self, cx: &Cx) -> AnyElement {
-        shifted(Shift::Player, || self.compact_player_inner(cx))
+    /// `away` is how far it has slid out, for the expanded player.
+    pub fn compact_player(&self, away: f32, cx: &Cx) -> AnyElement {
+        shifted(Shift::Player, || self.compact_player_inner(away, cx))
     }
 
-    fn compact_player_inner(&self, cx: &Cx) -> AnyElement {
+    fn compact_player_inner(&self, away: f32, cx: &Cx) -> AnyElement {
         let (th, l) = (t(), self.lay);
         let on = &self.settings.buttons;
         let track = self.queue.track().and_then(|id| self.lib.track(id));
@@ -179,7 +188,11 @@ impl Sakura {
                                 .when(!album.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(th.z(600)).child(format!(" · {album}")))),
                         ),
                 )
-                .child(div().flex_none().text_size(u(10.)).line_height(u(10.)).text_color(th.z(400)).child(format!("{} / {}", fmt_time(self.now()), fmt_time(self.duration()))))
+                .child(digits(div()).flex_none().text_size(u(10.)).line_height(u(10.)).text_color(th.z(400)).child(format!(
+                    "{} / {}",
+                    fmt_time(self.now()),
+                    fmt_time(self.duration())
+                )))
                 .child(
                     centre()
                         .id("expand")
@@ -189,7 +202,7 @@ impl Sakura {
                         .rounded_full()
                         .text_color(th.z(300))
                         .cursor_pointer()
-                        .hover(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                        .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
                         .tooltip(tip("Expand player"))
                         .child(ph("caret-up", 18.))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -242,10 +255,12 @@ impl Sakura {
             row().gap(u(12.)).child(transport).child(info.flex_1()).child(extras)
         };
         let quiet = matches!(self.page, Page::Settings | Page::About);
-        let line = (!pinned && !quiet && self.settings.lyrics).then(|| self.lyric_pill(cx)).flatten();
+        let shown = tween("lyric-pill", f32::from(u8::from(!pinned && !quiet && self.settings.lyrics)), 180., cubic_out);
+        let line = (shown > 0.).then(|| self.lyric_pill(cx)).flatten();
         div()
+            .id("bar")
             .absolute()
-            .bottom_0()
+            .bottom(u(-(l.player_h + 8.) * away))
             .left_0()
             .right_0()
             .h(u(l.player_h))
@@ -256,7 +271,7 @@ impl Sakura {
             .border_color(th.chrome_edge())
             .occlude()
             .child(body)
-            .children(line.map(|p| centre().absolute().bottom(relative(1.)).mb(u(8.)).left(u(8.)).right(u(8.)).child(p)))
+            .children(line.map(|p| centre().absolute().bottom(relative(1.)).mb(u(8. * shown)).opacity(shown).left(u(8.)).right(u(8.)).child(p)))
             .into_any_element()
     }
 

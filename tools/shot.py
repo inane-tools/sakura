@@ -1,6 +1,8 @@
 """Screenshots of Sakura in given states (Windows): one window per state, a few at a time.
 
     python tools/shot.py out/ home="page=home;theme=dark" album="page=album:a1"
+
+SAKURA_WAIT is the seconds before the picture, SAKURA_FRAMES takes a burst, SAKURA_EXE picks the program.
 """
 import ctypes as C, os, subprocess, sys, time
 from ctypes import wintypes as W
@@ -46,7 +48,11 @@ def shot(job):
         if not h: return f"{name}: no window {p.stderr.read()[-1500:] if p.poll() is not None else ''}"
         time.sleep(float(os.environ.get("SAKURA_WAIT", 2.2)))
         if p.poll() is not None: return f"{name}: crashed {p.stderr.read()[-1500:]}"
-        im = grab(h); path = os.path.join(out, name + ".png"); im.save(path)
+        frames = int(os.environ.get("SAKURA_FRAMES", 1))  # several, as fast as they come, show movement
+        shots = [(time.time(), grab(h)) for _ in range(frames)]
+        im = shots[0][1]
+        for i, (_, s) in enumerate(shots): s.save(os.path.join(out, name + (f"-{i:02}" if frames > 1 else "") + ".png"))
+        if frames > 1: print(name, "at ms", [round((a - shots[0][0]) * 1000) for a, _ in shots])
         p.kill(); said = p.stderr.read()
         return f"{name}: {im.size}" + ("\n" + said[-3000:] if said else "")
     finally:

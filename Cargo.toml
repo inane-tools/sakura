@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/engine"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "3.0.0"
@@ -44,6 +45,10 @@ windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Controls
 
 [dev-dependencies]
 gpui = { version = "=0.3.0", features = ["test-support"] }
+
+[patch.crates-io]
+# 0.3.0 with two changes to its text code: see vendor/README.md.
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 
 [profile.release]
 lto = "thin"

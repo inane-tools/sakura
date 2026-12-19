@@ -2,6 +2,7 @@
 use super::columns;
 use crate::app::*;
 use crate::mock::{Folder, Item, Playlist, Section};
+use crate::motion::*;
 use crate::state::Page;
 use crate::theme::{BLACK, WHITE, t};
 use crate::ui::*;
@@ -31,7 +32,7 @@ impl Sakura {
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(200)).hover(|s| s.bg(th.control_hover())) })
+                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(200)).glow(|s| s.bg(th.control_hover())) })
                 .child(label.to_owned())
                 .on_click(act(cx, move |s, _, _| {
                     s.home_filter = value;
@@ -153,7 +154,7 @@ impl Sakura {
                 .rounded(u(16.))
                 .bg(th.control())
                 .cursor_pointer()
-                .hover(|s| s.bg(th.control_hover()))
+                .glow(|s| s.bg(th.control_hover()))
                 .child(cover)
                 .child(
                     col()
@@ -228,7 +229,8 @@ impl Sakura {
         let list = if let Some(waiting) = self.waiting(p.tracks.is_empty(), || col().child(Self::list_header(false)).child(Self::list_skeleton(9)), cx) {
             waiting
         } else if p.tracks.is_empty() {
-            div().text_size(u(12.)).text_color(th.z(500)).child("Nothing playable in this playlist.")
+            let text = if p.owned { "Right-click a song and choose Add to playlist." } else { "Nothing in it can be played right now." };
+            empty_note("music-notes", if p.owned { "No songs yet" } else { "This playlist is empty" }, text)
         } else {
             let first = self.lib.track(&p.tracks[0]).map(|t| self.lib.artists_of(t)).unwrap_or_default();
             col()
@@ -316,7 +318,7 @@ impl Sakura {
             .p(u(8.))
             .rounded(u(12.))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)))
+            .glow(|s| s.bg(th.white(0.05)))
             .child(art(&p.art, w - 16., 12.))
             .child(div().mt(u(8.)).truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(p.title.clone()))
             .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(p.author.clone()))
@@ -340,7 +342,7 @@ impl Sakura {
             .p(u(8.))
             .rounded(u(12.))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)))
+            .glow(|s| s.bg(th.white(0.05)))
             .child(
                 div()
                     .relative()
@@ -387,7 +389,7 @@ impl Sakura {
                 .text_size(u(12.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .map(|d| if on { d.bg(th.white(0.1)).text_color(th.white(1.)) } else { d.text_color(th.z(400)).hover(|s| s.text_color(th.white(1.))) })
+                .map(|d| if on { d.bg(th.white(0.1)).text_color(th.white(1.)) } else { d.text_color(th.z(400)).glow(|s| s.text_color(th.white(1.))) })
                 .child(label)
                 .on_click(act(cx, move |s, _, _| s.library_sorted = value))
         };
@@ -437,6 +439,6 @@ impl Sakura {
         let height = if rows == 0 { 90. } else { rows as f32 * (w + 44. + 8.) + 20. };
         let close = act(cx, |s, _, _| s.folder_open = None);
         let body = self.dialog_header(&folder.name, &count(folder.playlists.len()), cx).child(self.dialog_scroll("folder-popup", content.px(u(16.)).pb(u(20.)), height, 140., cx));
-        Some(self.scrim("folder", close).child(Self::dialog_card(body, width, "folder")).into_any_element())
+        Some(self.scrim("folder", close).child(self.dialog_card(body, width)).into_any_element())
     }
 }

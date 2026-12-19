@@ -1,6 +1,7 @@
 //! Settings, section by section. Choices take effect on the interface right away.
 use super::about::{brand, logo};
 use crate::app::*;
+use crate::motion::*;
 use crate::release;
 use crate::shell::Drag;
 use crate::state::*;
@@ -122,7 +123,9 @@ impl Sakura {
                     s.open_sections.insert(key);
                 }
             }));
-        card().child(header).when(open, |d| d.child(fade_in(div().mt(u(16.)).child(body()), SharedString::from(format!("{key}-body")), 200)))
+        let name = SharedString::from(format!("fold-{key}"));
+        let k = self.slid(name.clone(), open);
+        card().child(header).when(k > 0., |d| d.child(self.slide_open(name, k, div().pt(u(16.)).child(body()))))
     }
 
     /// A small pill switch under its heading.
@@ -141,7 +144,7 @@ impl Sakura {
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .map(|d| if i == on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.text_color(th.z(400)).hover(|s| s.text_color(th.white(1.))) })
+                .map(|d| if i == on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.text_color(th.z(400)).glow(|s| s.text_color(th.white(1.))) })
                 .child(icon)
                 .child(text)
                 .on_click(act(cx, move |s, _, _| set(s, i)))
@@ -173,7 +176,7 @@ impl Sakura {
                     .whitespace_nowrap()
                     .text_color(if i == on { th.white(1.) } else { th.z(300) })
                     .cursor_pointer()
-                    .hover(|s| s.bg(th.white(0.06)).text_color(th.white(1.)))
+                    .glow(|s| s.bg(th.white(0.06)).text_color(th.white(1.)))
                     .child(text)
                     .child(if i == on { ph("check", 14.).text_color(th.accent2()) } else { div().size(u(14.)) })
                     .on_click(act(cx, move |s, _, _| {
@@ -185,7 +188,7 @@ impl Sakura {
                 s.close_popup();
                 cx.notify();
             }));
-            deferred(div().absolute().top(u(38.)).right_0().child(fade_in(card, SharedString::from(format!("{id}-menu")), 120)))
+            deferred(div().absolute().top(u(38.)).right_0().child(self.stage.popup.place(card, -4.)))
         });
         div().relative().flex_none().child(button).children(menu)
     }
@@ -227,7 +230,7 @@ impl Sakura {
             .rounded(u(12.))
             .bg(th.card.solid())
             .cursor_pointer()
-            .hover(|s| s.bg(th.on_card(0.06)))
+            .glow(|s| s.bg(th.on_card(0.06)))
             .child(logo(32.))
             .child(
                 col()
@@ -295,7 +298,7 @@ impl Sakura {
                 .rounded(u(8.))
                 .text_size(u(11.))
                 .cursor_pointer()
-                .map(|d| if on { d.bg(th.accent.a(0.15)).text_color(th.white(1.)) } else { d.text_color(th.z(400)).hover(|s| s.bg(th.white(0.05))) })
+                .map(|d| if on { d.bg(th.accent.a(0.15)).text_color(th.white(1.)) } else { d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05))) })
                 .child(art(&c.art, 20., 10.))
                 .child(div().flex_1().truncate().child(c.name.clone()))
                 .when(on, |d| d.child(ph("check", 14.).text_color(th.accent2())))
@@ -472,7 +475,7 @@ impl Sakura {
                             .border_color(th.white(0.15))
                             .bg(c.solid())
                             .cursor_pointer()
-                            .hover(|s| s.border_color(th.white(0.6)))
+                            .glow(|s| s.border_color(th.white(0.6)))
                             .tooltip(tip(c.to_hex()))
                             .on_click(act(cx, move |s, _, _| s.settings.accent = Some(c.to_hex())))
                     }))),
@@ -735,7 +738,7 @@ impl Sakura {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(th.z(300))
                     .cursor_pointer()
-                    .hover(|s| s.text_color(th.white(1.)))
+                    .glow(|s| s.text_color(th.white(1.)))
                     .child(ph(if open { "caret-down" } else { "caret-right" }, 14.))
                     .child("Release notes")
                     .on_click(act(cx, |s, _, _| {

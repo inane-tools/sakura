@@ -2,6 +2,7 @@
 //! pages in `views` and everything floating in `overlays`.
 use crate::input::TextInput;
 use crate::mock::{self, Library};
+use crate::motion::{Keep, Stage};
 use crate::reorder::{RowDrag, Rows};
 use crate::shell::{Drag, Lay, Smooth};
 use crate::state::*;
@@ -30,7 +31,7 @@ pub enum Popup {
     Dropdown(&'static str),
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Dialog {
     /// New playlist, with tracks to put in it.
     NewPlaylist(Vec<String>),
@@ -53,11 +54,31 @@ pub enum Gate {
 }
 
 /// A right-click menu for a `kind:id` reference.
+#[derive(Clone)]
 pub struct Menu {
     pub at: Point<Pixels>,
     pub key: String,
     /// The playlist page a song row was opened from.
     pub playlist: Option<String>,
+}
+
+/// Things that stay a moment after they are closed.
+#[derive(Default)]
+pub struct Kept {
+    pub popup: Keep<Popup>,
+    pub menu: Keep<Menu>,
+    pub dialog: Keep<Dialog>,
+    pub search: Keep<()>,
+    pub folder: Keep<String>,
+    pub toast: Keep<(SharedString, Instant)>,
+}
+#[derive(Default, Clone, Copy)]
+pub struct Stages {
+    pub popup: Stage,
+    pub menu: Stage,
+    pub dialog: Stage,
+    pub search: Stage,
+    pub toast: Stage,
 }
 
 pub struct Sakura {
@@ -86,7 +107,6 @@ pub struct Sakura {
     pub queue_tab: Tab,
     pub popup_tab: Tab,
     pub expanded: bool,
-    pub expand_count: u64,
     pub panel: Panel,
     /// The playing song is shown as its music video.
     pub video: bool,
@@ -140,9 +160,18 @@ pub struct Sakura {
     pub bounds: RefCell<HashMap<&'static str, Rc<Cell<Bounds<Pixels>>>>>,
     /// Where parts of long pages were last drawn, so far-away ones can be skipped.
     pub seen: RefCell<HashMap<String, Rc<Cell<Bounds<Pixels>>>>>,
-    pub lyric_line: Cell<Option<usize>>,
+    /// The line each lyrics view was last moved to.
+    pub lyric_line: RefCell<HashMap<&'static str, Option<usize>>>,
     /// The user scrolled the lyrics: leave them alone for a moment.
     pub lyrics_held: Option<Instant>,
+    /// What floated last, while it leaves, and how far each of them has come in.
+    pub kept: Kept,
+    pub stage: Stages,
+    pub started: Instant,
+    /// Natural heights of parts that slide open.
+    pub heights: RefCell<HashMap<SharedString, Rc<Cell<Pixels>>>>,
+    /// The last picture shown in places that crossfade.
+    pub pictures: RefCell<HashMap<&'static str, (String, String)>>,
     theme_from: Theme,
     theme_to: Theme,
     theme_at: Option<Instant>,
@@ -199,7 +228,6 @@ impl Sakura {
             queue_tab: Tab::Song,
             popup_tab: Tab::Queue,
             expanded: false,
-            expand_count: 0,
             panel: Panel::Art,
             video: false,
             show: Default::default(),
@@ -242,7 +270,12 @@ impl Sakura {
             smooth: Default::default(),
             bounds: Default::default(),
             seen: Default::default(),
-            lyric_line: Cell::new(None),
+            lyric_line: Default::default(),
+            kept: Default::default(),
+            stage: Default::default(),
+            started: Instant::now(),
+            heights: Default::default(),
+            pictures: Default::default(),
             lyrics_held: None,
             theme_from: start,
             theme_to: start,
@@ -426,10 +459,9 @@ impl Sakura {
     }
     pub fn expand(&mut self, on: bool) {
         self.expanded = on;
-        self.expand_count += u64::from(on);
         self.popup = None;
         self.drawer = false;
-        self.lyric_line.set(None);
+        self.lyric_line.borrow_mut().clear();
     }
     pub fn open_search(&mut self, window: &mut Window, cx: &mut Cx) {
         self.search_open = true;

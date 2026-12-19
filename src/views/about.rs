@@ -1,5 +1,6 @@
 //! About Cherry: the codename city as dots, the disclaimer, the credits.
 use crate::app::*;
+use crate::motion::*;
 use crate::release;
 use crate::shell::BAR_H;
 use crate::theme::{Rgb, t};
@@ -16,7 +17,7 @@ The software is provided as is, without warranty of any kind.";
 
 const TAGLINE: &str = "“fully automated selfish and hedonistic software development”";
 
-const LICENSES: [(&str, &str, &str); 19] = [
+const LICENSES: [(&str, &str, &str); 22] = [
     ("GPUI", "Apache-2.0", "https://github.com/zed-industries/gpui"),
     ("image", "MIT OR Apache-2.0", "https://github.com/image-rs/image"),
     ("rust-embed", "MIT", "https://pyrossh.dev/repos/rust-embed"),
@@ -35,6 +36,9 @@ const LICENSES: [(&str, &str, &str); 19] = [
     ("WanaKana", "MIT", "https://github.com/PSeitz/wana_kana_rust"),
     ("Phosphor Icons", "MIT", "https://phosphoricons.com"),
     ("Onest", "OFL-1.1", "https://github.com/simpals/onest"),
+    ("M PLUS 2", "OFL-1.1", "https://github.com/coz-m/MPLUS_FONTS"),
+    ("Pretendard", "OFL-1.1", "https://github.com/orioncactus/pretendard"),
+    ("Noto Sans SC", "OFL-1.1", "https://github.com/notofonts/noto-cjk"),
     ("Lobe Icons", "MIT", "https://github.com/lobehub/lobe-icons"),
 ];
 
@@ -109,7 +113,7 @@ impl Sakura {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(th.z(400))
                 .cursor_pointer()
-                .hover(|s| s.text_color(th.white(1.)))
+                .glow(|s| s.text_color(th.white(1.)))
                 .child(icon)
                 .when(!label.is_empty(), |d| d.child(label))
                 .on_click(move |_, _, cx| cx.open_url(to))
@@ -205,7 +209,7 @@ impl Sakura {
                 let source = *source;
                 row()
                     .id(SharedString::from(name.clone()))
-                    .when(!source.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(th.white(0.04))).on_click(move |_, _, cx| cx.open_url(source)))
+                    .when(!source.is_empty(), |d| d.cursor_pointer().glow(|s| s.bg(th.white(0.04))).on_click(move |_, _, cx| cx.open_url(source)))
                     .justify_between()
                     .gap(u(8.))
                     .py(u(6.))
