@@ -1,8 +1,14 @@
+<img src="assets/brand/logo.png" alt="Sakura's icon" width="128">
+
 # Sakura
 
 [Cherry](https://github.com/inane-tools/cherry), the desktop YouTube Music client, rebuilt in native Rust with
 [GPUI](https://www.gpui.rs/). It looks and works like Cherry, without a browser running behind it, so it
 uses about a third of the memory.
+
+![Sakura's home page](https://inane.tools/screenshot-compact.webp)
+
+<sub>Taken in Cherry. Sakura looks the same.</sub>
 
 > ### 🌸 This is an early test version
 > Expect bugs and missing pieces. For everyday listening, use [Cherry](https://github.com/inane-tools/cherry).
@@ -20,6 +26,16 @@ uses about a third of the memory.
 if there are none yet, build it yourself as shown below. The installer is not signed, so Windows may warn about an
 unknown publisher. Sakura installs for your user only and is removed under Installed apps.
 
+## Memory use
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/memory-dark.svg">
+  <img src="docs/images/memory-light.svg" alt="Private memory in MB, Cherry and Sakura: home 201 and 69, large playlist 203 and 75, song playing 269 and 91, lyrics with romaji 429 and 93, 1080p music video 482 and 194, paused afterwards 345 and 115">
+</picture>
+
+Measured on one Windows 11 computer on 19 December 2026, with both windows the same size. Each number is the middle of
+three short runs.
+
 ## Known problems
 
 - Some songs may stop early or not play. YouTube limits clients without its own playback token, and Sakura
@@ -35,13 +51,6 @@ unknown publisher. Sakura installs for your user only and is removed under Insta
 [Open an issue](https://github.com/inane-tools/sakura/issues) with what you did, what happened, and the song or
 playlist if it matters. The error log in the account menu often helps. Read it through before posting, and never
 post the files from Sakura's data folder: one of them holds your sign-in, encrypted.
-
-## Privacy
-
-Sakura has no tracking and no server of its own. It talks to YouTube and Google, to
-[LRCLIB](https://lrclib.net) for lyrics (title, artist, album and length only), to GitHub for updates, and to
-Last.fm if you connect it. Discord gets what you play only through the Discord app on your computer. Your sign-in
-is stored encrypted by Windows.
 
 ## Build it
 

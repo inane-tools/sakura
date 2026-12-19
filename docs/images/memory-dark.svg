@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 390" width="760" height="390" role="img" aria-label="Sakura needs 2.5 to 4.6 times less memory than Cherry" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif" font-size="13">
+<text x="0" y="20" font-size="17" font-weight="600" fill="#f0f6fc">Sakura needs 2.5 to 4.6 times less memory than Cherry</text>
+<text x="0" y="50" fill="#9198a1">Private memory, MB</text>
+<rect x="160" y="39" width="12" height="12" rx="2" fill="#4a515a"/><text x="178" y="50" fill="#9198a1">Cherry 2.4.2</text>
+<rect x="278" y="39" width="12" height="12" rx="2" fill="#ff85b2"/><text x="296" y="50" fill="#9198a1">Sakura 3.0.0</text>
+<text x="758" y="50" text-anchor="end" fill="#9198a1">Cherry ÷ Sakura</text>
+<text x="146" y="100" text-anchor="end" fill="#f0f6fc">Home</text>
+<rect x="160" y="78" width="179.3" height="16" fill="#4a515a"/><text x="346.3" y="91" fill="#9198a1">201</text>
+<rect x="160" y="96" width="61.6" height="16" fill="#ff85b2"/><text x="228.6" y="109" font-weight="600" fill="#f0f6fc">69</text>
+<text x="758" y="100" text-anchor="end" font-weight="600" fill="#f0f6fc">2.9×</text>
+<text x="146" y="152" text-anchor="end" fill="#f0f6fc">Large playlist</text>
+<rect x="160" y="130" width="181.1" height="16" fill="#4a515a"/><text x="348.1" y="143" fill="#9198a1">203</text>
+<rect x="160" y="148" width="66.9" height="16" fill="#ff85b2"/><text x="233.9" y="161" font-weight="600" fill="#f0f6fc">75</text>
+<text x="758" y="152" text-anchor="end" font-weight="600" fill="#f0f6fc">2.7×</text>
+<text x="146" y="204" text-anchor="end" fill="#f0f6fc">Song playing</text>
+<rect x="160" y="182" width="240.0" height="16" fill="#4a515a"/><text x="407.0" y="195" fill="#9198a1">269</text>
+<rect x="160" y="200" width="81.2" height="16" fill="#ff85b2"/><text x="248.2" y="213" font-weight="600" fill="#f0f6fc">91</text>
+<text x="758" y="204" text-anchor="end" font-weight="600" fill="#f0f6fc">3.0×</text>
+<text x="146" y="256" text-anchor="end" fill="#f0f6fc">Lyrics with romaji</text>
+<rect x="160" y="234" width="382.7" height="16" fill="#4a515a"/><text x="549.7" y="247" fill="#9198a1">429</text>
+<rect x="160" y="252" width="83.0" height="16" fill="#ff85b2"/><text x="250.0" y="265" font-weight="600" fill="#f0f6fc">93</text>
+<text x="758" y="256" text-anchor="end" font-weight="600" fill="#f0f6fc">4.6×</text>
+<text x="146" y="308" text-anchor="end" fill="#f0f6fc">1080p music video</text>
+<rect x="160" y="286" width="430.0" height="16" fill="#4a515a"/><text x="597.0" y="299" fill="#9198a1">482</text>
+<rect x="160" y="304" width="173.1" height="16" fill="#ff85b2"/><text x="340.1" y="317" font-weight="600" fill="#f0f6fc">194</text>
+<text x="758" y="308" text-anchor="end" font-weight="600" fill="#f0f6fc">2.5×</text>
+<text x="146" y="360" text-anchor="end" fill="#f0f6fc">Paused afterwards</text>
+<rect x="160" y="338" width="307.8" height="16" fill="#4a515a"/><text x="474.8" y="351" fill="#9198a1">345</text>
+<rect x="160" y="356" width="102.6" height="16" fill="#ff85b2"/><text x="269.6" y="369" font-weight="600" fill="#f0f6fc">115</text>
+<text x="758" y="360" text-anchor="end" font-weight="600" fill="#f0f6fc">3.0×</text>
+</svg>
