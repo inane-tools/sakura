@@ -118,10 +118,19 @@ pub struct Found {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    /// With the space after it, if any.
+    pub text: String,
+    pub at: f32,
+    pub end: f32,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
     pub text: String,
     /// Seconds into the song, or none for plain lyrics.
     pub at: Option<f32>,
+    /// When each word is sung, for the few songs where that is known.
+    pub words: Vec<Word>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct Lyrics {

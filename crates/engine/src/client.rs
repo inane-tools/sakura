@@ -348,6 +348,22 @@ impl Client {
         }
         Ok(parse::lyrics(&self.call(App::Music, "browse", json!({"browseId": id}))?))
     }
+    /// Any timed lyrics beat plain ones: LRCLIB's first, then YouTube Music's own.
+    pub fn song_lyrics(&self, video: &str, song: &crate::lyrics::Song) -> Result<Option<Lyrics>> {
+        let mut own = None;
+        let found = crate::lyrics::lookup(&self.agent, song, || {
+            own = Some(self.lyrics(video));
+            own.clone()?.ok()?
+        });
+        if found.as_ref().is_some_and(|l| l.synced) {
+            return Ok(found);
+        }
+        match own.unwrap_or_else(|| self.lyrics(video)) {
+            Ok(Some(l)) if l.synced || found.is_none() => Ok(Some(l)),
+            Err(e) if found.is_none() => Err(e),
+            _ => Ok(found),
+        }
+    }
     pub fn credits(&self, video: &str, known: Option<&str>) -> Result<Vec<(String, Vec<String>)>> {
         let id = match known {
             Some(id) => Some(id.to_owned()),

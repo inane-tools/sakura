@@ -18,8 +18,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip", "json"] }
 cpal = "0.18"
+# Japanese words and readings for romanized lyrics. The dictionary is in the program file,
+# so only the parts in use take up memory.
+lindera = { version = "7.4", default-features = false, features = ["embed-ipadic"] }
+md-5 = "0.11"
+regex-lite = "0.1"
 sha1 = "0.11"
 symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4"] }
+unicode-normalization = "0.1"
+wana_kana = { version = "5", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }

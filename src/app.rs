@@ -14,8 +14,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const APP_NAME: &str = "Cherry";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const CODENAME: &str = "Sakura";
+pub use crate::release::VERSION;
 const THEME_EASE_MS: f32 = 300.;
 
 pub type Cx<'a> = Context<'a, Sakura>;
@@ -118,7 +117,16 @@ pub struct Sakura {
     pub name_input: Entity<TextInput>,
     pub text_input: Entity<TextInput>,
     pub accent_input: Entity<TextInput>,
+    pub key_input: Entity<TextInput>,
+    pub secret_input: Entity<TextInput>,
 
+    /// The system around the window; only with a live library.
+    pub os: Option<crate::os::Os>,
+    pub lastfm: crate::os::Lastfm,
+    pub update: Update,
+    /// A made-up update being shown, by its step (Settings → Experimental).
+    pub spoof: Option<usize>,
+    title: String,
     pub lay: Lay,
     pub rem: Pixels,
     /// The zoom being chosen on the Settings slider.
@@ -149,8 +157,10 @@ impl Sakura {
         let name_input = input("Name", cx);
         let text_input = input("Description (optional)", cx);
         let accent_input = input("#ff4d5e", cx);
+        let key_input = input("API key", cx);
+        let secret_input = cx.new(|cx| TextInput::new("Shared secret", cx).secret());
         let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
-        for i in [&search_input, &name_input, &text_input, &accent_input] {
+        for i in [&search_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
             subs.push(cx.observe(i, |_, _, cx| cx.notify()));
         }
         let ticker = cx.spawn(async move |this, cx| {
@@ -212,6 +222,13 @@ impl Sakura {
             name_input,
             text_input,
             accent_input,
+            key_input,
+            secret_input,
+            os: None,
+            lastfm: Default::default(),
+            update: Update::Unknown,
+            spoof: None,
+            title: String::new(),
             lay: Lay::default(),
             rem: px(16.),
             zoom_draft: None,
@@ -232,6 +249,7 @@ impl Sakura {
         this.greeting = this.make_greeting();
         if let Some(guest) = crate::show::live() {
             this.go_live(cx);
+            this.start_os(window, cx);
             if guest {
                 this.gate = None;
             }
@@ -513,12 +531,23 @@ impl Sakura {
         }
     }
 
+    /// Names the window after the song. Called with every frame, so it only acts on a change.
+    pub fn update_title(&mut self, window: &mut Window) {
+        let title = self.window_title();
+        if title != self.title {
+            window.set_window_title(&title);
+            self.title = title;
+        }
+    }
+
     // ---- Keyboard ----
 
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
         let k = &e.keystroke;
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
-        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input].iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window));
+        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]
+            .iter()
+            .any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
             if self.cancel_row() || self.menu.take().is_some() || self.popup.take().is_some() {
             } else if self.dialog.is_some() || self.search_open {
@@ -536,7 +565,9 @@ impl Sakura {
             if self.dialog.is_some() {
                 self.confirm_dialog(window, cx);
             } else if !self.search_open {
-                self.apply_accent_input(cx);
+                if self.accent_input.read(cx).focus_handle(cx).is_focused(window) {
+                    self.apply_accent_input(cx);
+                }
                 self.focus.focus(window, cx);
             }
             self.touched(cx);

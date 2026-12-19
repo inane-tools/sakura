@@ -35,16 +35,25 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 const SIGN_IN: &str = "sign-in.bin";
-/// Keeps the sign-in for next time. `false` if this system has no safe place: it then lasts until exit.
+/// Keeps something secret for next time. `false` if this system has no safe place: it then lasts until exit.
+pub fn save_secret<T: Serialize>(folder: &Path, name: &str, value: &T) -> bool {
+    let Some(sealed) = serde_json::to_vec(value).ok().and_then(|b| seal(&b, true)) else { return false };
+    write(&folder.join(name), &sealed).is_ok()
+}
+pub fn load_secret<T: DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
+    serde_json::from_slice(&seal(&std::fs::read(folder.join(name)).ok()?, false)?).ok()
+}
+pub fn forget_secret(folder: &Path, name: &str) {
+    _ = std::fs::remove_file(folder.join(name));
+}
 pub fn save_account(folder: &Path, account: &Account) -> bool {
-    let Some(sealed) = serde_json::to_vec(account).ok().and_then(|b| seal(&b, true)) else { return false };
-    write(&folder.join(SIGN_IN), &sealed).is_ok()
+    save_secret(folder, SIGN_IN, account)
 }
 pub fn load_account(folder: &Path) -> Option<Account> {
-    serde_json::from_slice(&seal(&std::fs::read(folder.join(SIGN_IN)).ok()?, false)?).ok()
+    load_secret(folder, SIGN_IN)
 }
 pub fn forget_account(folder: &Path) {
-    _ = std::fs::remove_file(folder.join(SIGN_IN));
+    forget_secret(folder, SIGN_IN);
 }
 
 /// Encrypts (or decrypts) for the signed-in Windows user, as browsers do with their cookies.

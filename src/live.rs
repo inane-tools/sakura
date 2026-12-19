@@ -73,6 +73,8 @@ pub struct Live {
     pending: Option<(String, bool)>,
     /// A list whose further songs also go into the queue with this stamp.
     growing: Option<(String, u64)>,
+    /// Lists to put in the queue once all their songs are known.
+    queueing: Vec<String>,
     radio_wanted: Option<(u64, String)>,
     radio_next: Option<(u64, String)>,
 
@@ -350,6 +352,7 @@ impl Sakura {
             failures: 0,
             pending: None,
             growing: None,
+            queueing: vec![],
             radio_wanted: None,
             radio_next: None,
             edits: vec![],
@@ -369,8 +372,6 @@ impl Sakura {
             self.restore(s);
         }
         self.live = Some(live);
-        // Not wired up yet, so never shown as connected.
-        (self.settings.discord, self.settings.lastfm) = (false, false);
         self.gate = (!signed_in).then_some(if self.gate_accepted { Gate::SignIn } else { Gate::Disclaimer });
         self.greeting = self.make_greeting();
         self.queue_tab = Tab::Queue;
@@ -536,6 +537,7 @@ impl Sakura {
     /// After anything the user did: starts what it calls for, and saves it soon.
     pub fn touched(&mut self, cx: &mut Cx) {
         self.settle(cx);
+        self.sync_os(cx);
         if let Some(live) = &mut self.live {
             let soon = Instant::now() + Duration::from_secs(2);
             live.save_at = Some(live.save_at.map_or(soon, |at| at.min(soon)));
@@ -548,6 +550,7 @@ impl Sakura {
         self.settle(cx);
         self.tick_search(cx);
         self.tick_scroll(cx);
+        self.sync_os(cx);
         let Some(live) = &self.live else { return };
         if live.save_at.is_some_and(|at| at <= Instant::now()) {
             self.save_state();
@@ -670,9 +673,9 @@ impl Sakura {
             // The songs that did arrive still play.
             Err(e) if !first => {
                 self.notice(format!("Some songs could not be loaded. {e}"));
-                return self.finish(&key, None);
+                return self.collected(&key, None);
             }
-            Err(e) => return self.finish(&key, Some(e.to_string())),
+            Err(e) => return self.collected(&key, Some(e.to_string())),
         };
         let next = c.next.clone();
         let new = self.lib.put_collection(kind, &id, c, first);
@@ -695,8 +698,44 @@ impl Sakura {
         }
         match next {
             Some(token) => self.ask(cx, move |c| c.more_tracks(&token), move |this, answer, cx| this.take_collection(kind, id, answer, false, cx)),
-            None => self.finish(&key, None),
+            None => self.collected(&key, None),
         }
+    }
+    /// A list is complete, or failed: puts it in the queue if that was asked for.
+    fn collected(&mut self, key: &str, error: Option<String>) {
+        self.finish(key, error.clone());
+        let Some(live) = &mut self.live else { return };
+        let before = live.queueing.len();
+        live.queueing.retain(|k| k != key);
+        for _ in live.queueing.len()..before {
+            match &error {
+                Some(e) => self.notice(format!("Could not add to queue: {e}")),
+                None => self.queue_up(self.lib.tracks_of(key)),
+            }
+        }
+    }
+    pub fn queue_up(&mut self, tracks: Vec<String>) {
+        match tracks.len() {
+            0 => return self.notice("No playable songs found."),
+            1 => self.notice("Added to queue"),
+            n => self.notice(format!("Added {n} songs to queue")),
+        }
+        self.queue.add(tracks, false);
+    }
+    /// Puts a song, album or playlist at the end of the queue, opened before or not.
+    pub fn enqueue(&mut self, key: &str, cx: &mut Cx) {
+        let (kind, id) = split(key);
+        if kind == "song" {
+            return self.queue_up(vec![id.to_owned()]);
+        }
+        let Some(live) = &mut self.live else { return self.queue_up(self.lib.tracks_of(key)) };
+        match live.loads.get(key) {
+            Some(Load::Done) => return self.queue_up(self.lib.tracks_of(key)),
+            Some(Load::Failed(_)) => _ = live.loads.remove(key),
+            _ => {}
+        }
+        live.queueing.push(key.to_owned());
+        self.load_collection(if kind == "album" { "album" } else { "playlist" }, id, cx);
     }
 
     /// Home goes on as its end comes near.
@@ -995,20 +1034,59 @@ impl Sakura {
             self.load_shelves(format!("artist:{artist}"), Target { id: artist, ..Default::default() }, cx);
         }
         let key = format!("lyrics:{id}");
-        if self.settings.lyrics && (self.playing || self.panel == Panel::Lyrics || self.queue_tab == Tab::Lyrics) && self.begin(&key) {
-            let ask = id.clone();
+        let shown = self.lyrics_shown();
+        if (self.settings.lyrics || shown) && (self.playing || shown) && self.begin(&key) {
+            let (ask, id) = (id.clone(), id.clone());
+            let song = self.lib.track(&id).cloned().unwrap_or_default();
+            let artist = song.artists.first().and_then(|a| self.lib.artist(a)).map(|a| a.name.clone()).unwrap_or_default();
+            let album = self.lib.album(&song.album).map(|a| a.title.clone()).unwrap_or_default();
             self.ask(
                 cx,
-                move |c| c.lyrics(&ask),
+                move |c| c.song_lyrics(&ask, &engine::lyrics::Song { title: &song.title, artist: &artist, album: &album, seconds: song.seconds }),
                 move |this, answer, _| {
                     this.finish(&key, answer.as_ref().err().map(ToString::to_string));
                     if let Ok(Some(l)) = answer {
-                        let lines = l.lines.into_iter().map(|x| LyricLine { t: x.at.filter(|_| l.synced).unwrap_or(f32::INFINITY), text: x.text });
+                        let lines = l.lines.into_iter().map(|x| LyricLine { t: x.at.filter(|_| l.synced).unwrap_or(f32::INFINITY), text: x.text, words: x.words });
                         this.lib.lyrics.insert(id.clone(), lines.collect());
                         this.lib.lyrics_from.insert(id, l.source);
                     }
                 },
             );
+        }
+        // The dictionary is only opened for Japanese lyrics someone is looking at.
+        if shown
+            && self.settings.romanized
+            && let Some(lines) = self.lib.lyrics.get(&id)
+        {
+            let key = format!("romaji:{id}");
+            if self.load_state(&key).is_some() {
+                return;
+            }
+            let lines: Vec<String> = lines.iter().map(|l| l.text.clone()).collect();
+            if !engine::romaji::is_japanese(&lines) || !self.begin(&key) {
+                return;
+            }
+            self.aside(
+                cx,
+                move || engine::romaji::read_lines(&lines),
+                move |this, read, _| {
+                    if let Some(read) = read {
+                        this.lib.readings.insert(id, read);
+                    }
+                },
+            );
+        }
+    }
+
+    /// Whether the full lyrics are on screen somewhere.
+    fn lyrics_shown(&self) -> bool {
+        (self.expanded && self.panel == Panel::Lyrics)
+            || (self.lay.queue > 0. && self.queue_tab == Tab::Lyrics)
+            || (self.popup == Some(Popup::UpNext) && self.popup_tab == Tab::Lyrics)
+    }
+    pub fn retry_lyrics(&mut self) {
+        if let (Some(id), Some(live)) = (self.queue.track(), &mut self.live) {
+            live.loads.remove(&format!("lyrics:{id}"));
         }
     }
 
@@ -1225,6 +1303,7 @@ impl Sakura {
         live.epoch += 1;
         live.loads.clear();
         (live.home_next, live.home_shown, live.filters) = (None, None, vec![]);
+        live.queueing.clear();
         (live.pending, live.growing, live.radio_wanted, live.radio_next, live.results) = (None, None, None, None, None);
         live.search_asked = Default::default();
         live.client.set_account(account);
@@ -1280,13 +1359,6 @@ impl Sakura {
     pub fn stored_mb(&self) -> f32 {
         self.live.as_ref().map_or(86.4, |l| l.stored as f32 / 1e6)
     }
-    /// Turns on a connection to another service; those are not part of this version yet.
-    pub fn connect(&mut self, name: &str, change: impl FnOnce(&mut Settings)) {
-        if self.live.is_some() {
-            return self.notice(format!("{name} is not in this version yet."));
-        }
-        change(&mut self.settings);
-    }
     /// Removes only what can be fetched again.
     pub fn clear_cache(&mut self) {
         if let Some(live) = &mut self.live {
@@ -1307,7 +1379,8 @@ impl Sakura {
             return self.notice("This signs you out and erases settings, pins and folders. Press again to confirm.");
         }
         self.clear_cache();
-        self.settings = Settings { discord: false, ..Settings::default() };
+        self.clear_lastfm();
+        self.settings = Settings::default();
         self.gate_accepted = false;
         self.sign_out();
         self.gate = Some(Gate::Disclaimer);

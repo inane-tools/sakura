@@ -1,5 +1,6 @@
 //! About Cherry: the codename city as dots, the disclaimer, the credits.
 use crate::app::*;
+use crate::release;
 use crate::shell::BAR_H;
 use crate::theme::{Rgb, t};
 use crate::ui::*;
@@ -15,33 +16,44 @@ The software is provided as is, without warranty of any kind.";
 
 const TAGLINE: &str = "“fully automated selfish and hedonistic software development”";
 
-const LICENSES: [(&str, &str); 8] = [
-    ("GPUI", "Apache-2.0"),
-    ("image", "MIT OR Apache-2.0"),
-    ("rust-embed", "MIT"),
-    ("serde", "MIT OR Apache-2.0"),
-    ("Phosphor Icons", "MIT"),
-    ("Onest", "OFL-1.1"),
-    ("Lobe Icons", "MIT"),
-    ("Wakkanai photo by Kitayama", "CC BY-SA 4.0"),
+const LICENSES: [(&str, &str, &str); 19] = [
+    ("GPUI", "Apache-2.0", "https://github.com/zed-industries/gpui"),
+    ("image", "MIT OR Apache-2.0", "https://github.com/image-rs/image"),
+    ("rust-embed", "MIT", "https://pyrossh.dev/repos/rust-embed"),
+    ("serde", "MIT OR Apache-2.0", "https://github.com/serde-rs/serde"),
+    ("Boa", "Unlicense OR MIT", "https://github.com/boa-dev/boa"),
+    ("Oxc", "MIT", "https://github.com/oxc-project/oxc"),
+    ("Symphonia", "MPL-2.0", "https://github.com/pdeljanov/Symphonia"),
+    ("cpal", "Apache-2.0", "https://github.com/RustAudio/cpal"),
+    ("ureq", "MIT OR Apache-2.0", "https://github.com/algesten/ureq"),
+    ("rustls", "Apache-2.0 OR ISC OR MIT", "https://github.com/rustls/rustls"),
+    ("Wry", "Apache-2.0 OR MIT", "https://github.com/tauri-apps/wry"),
+    ("tray-icon", "MIT OR Apache-2.0", "https://github.com/tauri-apps/tray-icon"),
+    ("Souvlaki", "MIT", "https://github.com/Sinono3/souvlaki"),
+    ("Lindera", "MIT", "https://github.com/lindera/lindera"),
+    ("IPADIC", "NAIST-2003", "https://github.com/taku910/mecab/tree/master/mecab-ipadic"),
+    ("WanaKana", "MIT", "https://github.com/PSeitz/wana_kana_rust"),
+    ("Phosphor Icons", "MIT", "https://phosphoricons.com"),
+    ("Onest", "OFL-1.1", "https://github.com/simpals/onest"),
+    ("Lobe Icons", "MIT", "https://github.com/lobehub/lobe-icons"),
 ];
 
-/// Size of a dot's cell, and the part of the photo the wash is centred on.
+/// Size of a dot's cell.
 const CELL: f32 = 7.;
-const FOCUS_Y: f32 = 0.6;
 
 /// Dot strengths, row by row: the darkness of the photo part covering the grid.
 fn dots(cols: u32, rows: u32) -> Option<Vec<f32>> {
     static PHOTO: OnceLock<Option<image::GrayImage>> = OnceLock::new();
     let photo = PHOTO.get_or_init(|| {
-        let file = crate::Assets::get("brand/city.jpg")?;
+        let file = crate::Assets::get(&release::photo(VERSION)?.path())?;
         Some(image::load_from_memory(&file.data).ok()?.to_luma8())
     });
     let photo = photo.as_ref()?;
+    let focus_y = release::photo(VERSION)?.focus_y;
     let (w, h) = (photo.width() as f32, photo.height() as f32);
     let scale = (cols as f32 / w).max(rows as f32 / h);
     let (sw, sh) = (cols as f32 / scale, rows as f32 / scale);
-    let (sx, sy) = ((w - sw) / 2., (FOCUS_Y * h - sh / 2.).clamp(0., h - sh));
+    let (sx, sy) = ((w - sw) / 2., (focus_y * h - sh / 2.).clamp(0., h - sh));
     let at = |x: u32, y: u32| {
         let px = ((sx + (x as f32 + 0.5) / scale) as u32).min(photo.width() - 1);
         let py = ((sy + (y as f32 + 0.5) / scale) as u32).min(photo.height() - 1);
@@ -87,7 +99,7 @@ pub fn brand(name: &str, size: f32) -> Svg {
 impl Sakura {
     fn inane_links(&self) -> Div {
         let th = t();
-        let link = |id: &'static str, icon: AnyElement, label: &'static str| {
+        let link = |id: &'static str, icon: AnyElement, label: &'static str, to: &'static str| {
             centre()
                 .id(id)
                 .h(u(28.))
@@ -100,12 +112,13 @@ impl Sakura {
                 .hover(|s| s.text_color(th.white(1.)))
                 .child(icon)
                 .when(!label.is_empty(), |d| d.child(label))
+                .on_click(move |_, _, cx| cx.open_url(to))
         };
         row()
             .gap(u(8.))
-            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "@inanetools").tooltip(tip("inane.tools on X")))
-            .child(link("link-web", ph("globe", 16.).into_any_element(), "").tooltip(tip("The inane.tools website")))
-            .child(link("link-github", brand("github", 16.).text_color(th.z(400)).into_any_element(), "").tooltip(tip("inane.tools on GitHub")))
+            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "@inanetools", "https://x.com/inanetools").tooltip(tip("inane.tools on X")))
+            .child(link("link-web", ph("globe", 16.).into_any_element(), "", "https://inane.tools").tooltip(tip("The inane.tools website")))
+            .child(link("link-github", brand("github", 16.).text_color(th.z(400)).into_any_element(), "", "https://github.com/inane-tools").tooltip(tip("inane.tools on GitHub")))
     }
 
     fn contributors(&self) -> Div {
@@ -163,27 +176,40 @@ impl Sakura {
                 .child(
                     row()
                         .gap(u(9.))
-                        .child(heading(format!("{APP_NAME} {}", &VERSION[..3]), 36., FontWeight::EXTRA_BOLD))
-                        .child(heading(CODENAME, 36., FontWeight::EXTRA_BOLD).text_color(th.accent2()))
+                        .child(heading(format!("{APP_NAME} {}", release::major_minor(VERSION)), 36., FontWeight::EXTRA_BOLD))
+                        .child(heading(release::codename(VERSION), 36., FontWeight::EXTRA_BOLD).text_color(th.accent2()))
                         .line_height(relative(1.25)),
                 )
-                .child(div().mt(u(4.)).text_size(u(11.)).text_color(th.z(400)).child(format!("v{VERSION} · mock build")))
+                .child(div().mt(u(4.)).text_size(u(11.)).text_color(th.z(400)).child(format!("v{VERSION} · {} · {}", release::codename(VERSION), release::BUILD_DATE)))
                 .child(
                     row()
                         .mt(u(16.))
                         .gap(u(8.))
-                        .child(pill_button("about-releases", "Releases", None, Tone::Plain).flex_row_reverse().child(brand("github", 16.).text_color(th.z(100))))
-                        .child(small_icon_button("about-source", "Source", "code", Tone::Plain)),
+                        .child(
+                            pill_button("about-releases", "Releases", None, Tone::Plain)
+                                .flex_row_reverse()
+                                .child(brand("github", 16.).text_color(th.z(100)))
+                                .on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/cherry/releases")),
+                        )
+                        .child(small_icon_button("about-source", "Source", "code", Tone::Plain).on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/cherry"))),
                 ),
         );
         let sub = |text: &'static str| div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(text);
+        let mut licenses: Vec<(String, &str, &str)> = LICENSES.iter().map(|(name, license, page)| ((*name).to_owned(), *license, *page)).collect();
+        if let Some(p) = release::photo(VERSION) {
+            licenses.push((format!("{} photo by {}", release::codename(VERSION), p.author), p.license, p.source));
+        }
+        let middle = licenses.len().div_ceil(2);
         let half = |range: std::ops::Range<usize>| {
-            col().flex_1().min_w_0().children(LICENSES[range].iter().map(|(name, license)| {
+            col().flex_1().min_w_0().children(licenses[range].iter().map(|(name, license, source)| {
+                let source = *source;
                 row()
+                    .id(SharedString::from(name.clone()))
+                    .when(!source.is_empty(), |d| d.cursor_pointer().hover(|s| s.bg(th.white(0.04))).on_click(move |_, _, cx| cx.open_url(source)))
                     .justify_between()
                     .gap(u(8.))
                     .py(u(6.))
-                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(th.z(300)).child(*name))
+                    .child(div().min_w_0().truncate().font_weight(FontWeight::MEDIUM).text_color(th.z(300)).child(name.clone()))
                     .child(div().flex_none().text_size(u(10.)).text_color(th.z(600)).child(*license))
             }))
         };
@@ -191,7 +217,9 @@ impl Sakura {
         let credits = col()
             .child(sub("Contributors").mb(u(12.)))
             .child(self.contributors())
-            .child(ruled().child(sub("Open source software")).child(div().flex().mt(u(12.)).gap(u(24.)).text_size(u(11.)).child(half(0..4)).child(half(4..8))))
+            .child(
+                ruled().child(sub("Open source software")).child(div().flex().mt(u(12.)).gap(u(24.)).text_size(u(11.)).child(half(0..middle)).child(half(middle..licenses.len()))),
+            )
             .child(
                 ruled().child(sub("Lyrics providers")).child(div().mt(u(12.)).text_size(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.accent2()).child("LRCLIB")).child(
                     div()

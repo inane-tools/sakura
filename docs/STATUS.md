@@ -5,22 +5,30 @@
 ## Works, checked against the real service without an account
 
 Home (filters, endless scroll), explore, moods, artists, albums, playlists of any length, search,
-playback with seeking, song radio, synced lyrics, credits, cover colours, and settings and queue
-surviving a restart.
+playback with seeking, song radio, credits, cover colours, and settings and queue surviving a restart.
+Adding an album or playlist to the queue without opening it first.
+
+Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
+
+On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
+window title, and the update check. An update is only announced: Download opens its page.
 
 The sign-in window also completes a real login. Its steps (sites, never secrets) are in `sign-in.log`
 in the data folder.
 
 ## Written, but not yet tried with a real account
 
+Last.fm (connecting, now playing, scrobbles kept until sent), tested only for what counts as a play.
+Discord, tested only against a stand-in for its local pipe. Word-by-word lyrics, tested only with
+made-up timing, because few songs have it.
+
 Choosing and switching channels, the library, the profile page, and
 creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
 
-- Media keys and the system's media panel, Discord, Last.fm, the tray, update checks
-- Music videos, playlist cover upload, romanized and word-timed lyrics, the visualizer
-- Liking songs, adding a closed playlist or album to the queue, saving albums to the library
+- Music videos, playlist cover upload, the visualizer
+- The default save playlist, the jump list, and installing updates from inside the app
 - Importing from Cherry 1.x ("Migrate" does nothing)
 - Linux and macOS: untried. The sign-in is only remembered on Windows; Linux has no sign-in window.
 
@@ -51,5 +59,5 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 ## Next
 
 1. Try everything in the second list with a real account.
-2. Media keys, then Discord, Last.fm and the tray.
+2. Music videos, then playlist cover upload and the visualizer.
 3. Linux and macOS.

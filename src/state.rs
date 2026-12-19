@@ -64,6 +64,16 @@ pub enum Sleep {
     Track,
 }
 
+/// What is known about a newer version.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Update {
+    Unknown,
+    Checking,
+    Current,
+    Found(engine::updates::Release),
+    Failed(String),
+}
+
 /// The buttons that can be shown in the player bar, in order.
 pub const PLAYER_BUTTONS: [(&str, &str, bool); 10] = [
     ("Shuffle", "shuffle", true),
@@ -123,8 +133,6 @@ pub struct Settings {
     pub lastfm_min: usize,
     pub yt_playlists: bool,
     pub save_to: usize,
-    /// Which step of an update the Updates section shows.
-    pub update_stage: usize,
 }
 
 impl Default for Settings {
@@ -147,7 +155,7 @@ impl Default for Settings {
             romanized: false,
             video_fit: false,
             auto_hide: true,
-            discord: true,
+            discord: false,
             discord_status: 0,
             lastfm: false,
             visualizer: false,
@@ -158,7 +166,6 @@ impl Default for Settings {
             lastfm_min: 1,
             yt_playlists: true,
             save_to: 0,
-            update_stage: 1,
         }
     }
 }

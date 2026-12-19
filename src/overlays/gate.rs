@@ -1,5 +1,6 @@
 //! The signed-out welcome flow. With the made-up library it is acted out and contacts no one.
 use crate::app::*;
+use crate::release;
 use crate::theme::t;
 use crate::ui::*;
 use crate::views::{DISCLAIMER, city_wash, inane_mark, logo};
@@ -154,15 +155,11 @@ impl Sakura {
             .py(u(64.))
             .child(div().absolute().top_0().left_0().right_0().h(u(480f32.min(l.h * 0.7))).child(city_wash(th.accent, self.rem)))
             .child(fly_in(card, "gate-card", 14., 520))
-            .child(
-                div()
-                    .absolute()
-                    .bottom(u(20.))
-                    .left(u(24.))
-                    .text_size(u(11.))
-                    .text_color(th.z(500))
-                    .child(format!("v{VERSION} {CODENAME}{}", if self.live.is_some() { "" } else { " · mock build" })),
-            )
+            .child(div().absolute().bottom(u(20.)).left(u(24.)).text_size(u(11.)).text_color(th.z(500)).child(format!(
+                "v{VERSION} {} · {}",
+                release::codename(VERSION),
+                release::BUILD_DATE
+            )))
             .child(inane_mark().absolute().bottom(u(20.)).right(u(24.)).opacity(0.8))
             .into_any_element()
     }

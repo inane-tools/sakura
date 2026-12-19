@@ -243,6 +243,7 @@ impl Render for Sakura {
         self.measure_layout(window);
         crate::covers::begin_frame(window);
         self.update_theme(window);
+        self.update_title(window);
         self.step_smooth(window);
         self.step_rows(window);
         let (th, l) = (t(), self.lay);

@@ -22,6 +22,9 @@ gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 engine = { path = "crates/engine" }
+raw-window-handle = "0.6"
+souvlaki = "0.9"
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 smallvec = "1"
@@ -34,6 +37,10 @@ unicode-segmentation = "1"
 # Only used by the short-lived sign-in window.
 tao = "0.38"
 wry = "0.58"
+
+[target.'cfg(windows)'.dependencies]
+# The buttons under the taskbar preview. The same version GPUI uses.
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Controls", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 gpui = { version = "=0.3.0", features = ["test-support"] }

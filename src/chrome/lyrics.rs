@@ -5,16 +5,34 @@ use crate::mock::LyricLine;
 use crate::state::Panel;
 use crate::theme::t;
 use crate::ui::*;
+use engine::model::Word;
+use engine::romaji::Reading;
 use gpui::prelude::*;
 use gpui::*;
 use std::time::{Duration, Instant};
 
-/// How far the line before `next` has been sung, as a count of its characters.
-/// The mock lyrics only time whole lines, so words share the line's time by length.
-fn sung(text: &str, start: f32, next: f32, now: f32) -> usize {
-    let span = ((next - start) * 0.8).clamp(0.5, 5.);
-    let total = text.chars().count();
-    ((now - start) / span * total as f32).clamp(0., total as f32) as usize
+/// How much of a line has been sung, in bytes of its joined words.
+fn sung(words: &[Word], now: f32) -> usize {
+    let mut at = 0;
+    for w in words {
+        let k = ((now - w.at) / (w.end - w.at).max(0.001)).clamp(0., 1.);
+        let letters = w.text.chars().count() as f32 * k;
+        at += w.text.char_indices().nth(letters as usize).map_or(w.text.len(), |c| c.0);
+        if k < 1. {
+            break;
+        }
+    }
+    at
+}
+
+/// Romaji under each word, like furigana below the line.
+fn ruby(read: &Reading, size: f32) -> Div {
+    let pieces = read.pieces.iter().map(|(text, romaji, space)| {
+        col().items_center().when(*space, |d| d.mr(u(size * 0.3))).child(text.clone()).when(!romaji.is_empty(), |d| {
+            d.child(div().text_size(u(size * 0.45)).line_height(u(size * 0.675)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(romaji.clone()))
+        })
+    });
+    div().flex().flex_wrap().justify_center().children(pieces)
 }
 
 impl Sakura {
@@ -29,9 +47,13 @@ impl Sakura {
     /// Opens the expanded player's lyrics.
     pub fn lyric_pill(&self, cx: &Cx) -> Option<AnyElement> {
         let th = t();
-        let lines = self.lyrics().filter(|l| l.iter().any(|x| x.t.is_finite()))?;
+        let lines = self.lyrics()?;
         let at = self.lyric_at();
-        let text = at.map(|i| lines[i].text.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "♪".into());
+        let text = if lines.iter().any(|x| x.t.is_finite()) {
+            at.map(|i| lines[i].text.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "♪".into())
+        } else {
+            "Timing unavailable, Open Lyrics".into()
+        };
         let open = act(cx, |s, _, _| {
             s.panel = Panel::Lyrics;
             s.expand(true);
@@ -81,17 +103,22 @@ impl Sakura {
         let th = t();
         let Some(lines) = self.lyrics() else {
             let id = self.queue.track().unwrap_or_default();
-            let text = match self.load_state(&format!("lyrics:{id}")) {
-                Some(Load::Busy) => "Loading lyrics…".to_owned(),
-                Some(Load::Failed(e)) => e.clone(),
-                _ => "Lyrics aren’t available for this track.".to_owned(),
+            let note = centre().id("lyrics-note").flex_1().px(u(16.)).text_size(u(12.)).text_color(th.z(400));
+            return match self.load_state(&format!("lyrics:{id}")) {
+                Some(Load::Busy) => note.child("Loading lyrics…").into_any_element(),
+                Some(Load::Failed(_)) => note
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(th.white(1.)))
+                    .child("Couldn’t load lyrics · Retry")
+                    .on_click(act(cx, |s, _, _| s.retry_lyrics()))
+                    .into_any_element(),
+                _ => note.child("Lyrics aren’t available for this track.").into_any_element(),
             };
-            return centre().flex_1().px(u(16.)).text_size(u(12.)).text_color(th.z(400)).child(text).into_any_element();
         };
         let active = self.lyric_at();
         self.follow_lyrics(key, active, window);
-        let words = self.settings.word_timing;
-        if words && self.playing {
+        let readings = self.queue.track().filter(|_| self.settings.romanized).and_then(|id| self.lib.readings.get(id));
+        if self.playing && self.settings.word_timing && active.is_some_and(|i| !lines[i].words.is_empty()) {
             window.request_animation_frame();
         }
         let big = !compact && self.lay.w >= 640.;
@@ -111,20 +138,34 @@ impl Sakura {
                 cx.notify();
             }))
             .child(div().h(u(edge)));
+        // Children before the first line would shift which one is followed, so this goes inside it.
+        let untimed = !lines.iter().any(|l| l.t.is_finite());
         for (i, line) in lines.iter().enumerate() {
             let on = active == Some(i);
             let text: SharedString = if line.text.is_empty() { "♪".into() } else { line.text.clone().into() };
-            let next = lines.get(i + 1).map_or(line.t + 6., |l| l.t);
-            let label: AnyElement = if on && words && !line.text.is_empty() {
-                let chars = sung(&line.text, line.t, next, now);
-                let split = line.text.char_indices().nth(chars).map_or(line.text.len(), |c| c.0);
-                let lit = HighlightStyle { color: Some(th.accent()), ..Default::default() };
-                StyledText::new(text).with_highlights([(0..split, lit)]).into_any_element()
-            } else {
-                text.into_any_element()
+            let words = self.settings.word_timing && !line.words.is_empty();
+            let read = readings.and_then(|r| r.get(i)?.as_ref());
+            let label: AnyElement = match read {
+                _ if on && words => {
+                    let text: String = line.words.iter().map(|w| w.text.as_str()).collect();
+                    let lit = HighlightStyle { color: Some(th.accent()), ..Default::default() };
+                    StyledText::new(text).with_highlights([(0..sung(&line.words, now), lit)]).into_any_element()
+                }
+                Some(read) if !words => ruby(read, size).into_any_element(),
+                _ => text.into_any_element(),
             };
+            // A line that fills word by word has its romaji below it instead.
+            let below = read
+                .filter(|_| words)
+                .map(|r| div().mt(u(size * 0.15)).text_size(u(size * 0.6)).line_height(u(size * 0.81)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(r.line.clone()));
             let at = line.t;
-            let rest = if compact { th.z(400) } else { th.white(0.42) };
+            let rest = if untimed {
+                th.z(200)
+            } else if compact {
+                th.z(400)
+            } else {
+                th.white(0.42)
+            };
             let color = if on { if words { th.z(200) } else { th.accent() } } else { rest };
             list = list.child(
                 div()
@@ -139,7 +180,9 @@ impl Sakura {
                     .text_color(color)
                     .cursor_pointer()
                     .when(!on, |d| d.hover(|s| s.text_color(th.z(200))))
+                    .when(untimed && i == 0, |d| d.child(div().mb(u(20.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(400)).child("Lyrics · Timing unavailable")))
                     .child(label)
+                    .children(below)
                     .on_click(act(cx, move |s, _, _| {
                         if at.is_finite() {
                             s.seek(at);
@@ -156,15 +199,14 @@ impl Sakura {
 
 #[cfg(test)]
 mod tests {
-    use super::sung;
+    use super::{Word, sung};
 
     #[test]
     fn words_fill_over_the_line() {
-        assert_eq!(sung("hello world", 10., 14., 9.), 0);
-        assert_eq!(sung("hello world", 10., 14., 10.), 0);
-        assert_eq!(sung("hello world", 10., 14., 14.), 11);
-        let half = sung("hello world", 10., 14., 11.6);
-        assert!((4..=6).contains(&half), "{half}");
-        assert_eq!(sung("", 1., 1., 5.), 0);
+        let word = |text: &str, at, end| Word { text: text.into(), at, end };
+        let line = [word("夢を ", 10., 11.), word("world", 12., 13.)];
+        let filled: Vec<usize> = [9., 10.4, 11., 11.5, 12.5, 13., 20.].map(|now| sung(&line, now)).to_vec();
+        assert_eq!(filled, [0, 3, 7, 7, 9, 12, 12]);
+        assert_eq!(sung(&[], 5.), 0);
     }
 }
