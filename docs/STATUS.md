@@ -65,7 +65,8 @@ Choosing and switching channels, the profile page, and creating, editing, deleti
 - Linux and macOS: untried, and without music videos. The sign-in is only remembered on Windows; Linux has no sign-in window.
 
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and
-Sakura does not imitate one.
+Sakura does not imitate one. Measured 2026-12-20: signed in, 28 of 28 songs were served whole. Signed out, or with a
+sign-in Google no longer takes (YouTube does not say so), one file per song was: itag 18 from the Music app.
 
 ## Memory
 

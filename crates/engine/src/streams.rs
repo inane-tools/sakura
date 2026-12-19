@@ -48,6 +48,27 @@ pub struct Streams {
     known: Mutex<Known>,
 }
 
+/// What asking for a file told about it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Check {
+    /// It would be sent, and is this long.
+    Served(u64),
+    Refused,
+    /// No answer, or the server had trouble. That says nothing about the file.
+    Unsure,
+}
+/// Asks again after an unsure answer. A file still unsure counts as served if its length is `listed`:
+/// playing it tries again, and giving up here would blame YouTube for a short network problem.
+fn settle(ask: impl Fn() -> Check, listed: Option<u64>) -> Check {
+    match ask() {
+        Check::Unsure => match (ask(), listed) {
+            (Check::Unsure, Some(bytes)) => Check::Served(bytes),
+            (c, _) => c,
+        },
+        c => c,
+    }
+}
+
 /// AAC in MP4, the only kind decoded here: sound alone by quality, then the old files with video.
 fn rank(itag: u64) -> Option<u32> {
     Some(match itag {
@@ -102,6 +123,17 @@ impl Streams {
 
     /// An address for a song. `rejected` asks for another one after the last failed.
     pub fn find(&self, video: &str, rejected: bool) -> Result<Stream> {
+        match self.find_once(video, rejected) {
+            // Signed out, or with a sign-in YouTube no longer takes, a single file is served whole.
+            // One refusal of it is no reason to give up, so ask once more as a new visitor.
+            Err(Error::Capped | Error::Network(_)) => {
+                self.client.forget_site();
+                self.find_once(video, rejected)
+            }
+            found => found,
+        }
+    }
+    fn find_once(&self, video: &str, rejected: bool) -> Result<Stream> {
         let mut avoid = None;
         let best = {
             let mut known = self.known.lock().unwrap();
@@ -266,7 +298,7 @@ impl Streams {
         let code = self.code()?;
         let mut solver = Solver::new(&code).map_err(Error::Unavailable)?;
         let site = self.client.site()?;
-        let mut capped = false;
+        let (mut capped, mut unsure) = (false, false);
         for f in formats {
             let cipher = f.text("signatureCipher");
             let part = |k: &str| query(cipher).find(|p| p.0 == k).map_or(String::new(), |p| decode(p.1));
@@ -285,22 +317,41 @@ impl Streams {
                 url = with(&url, &sp, &sig);
             }
             url = with(&url, "cver", &app.version(&site));
-            let Some(bytes) = self.accepted(&url, app) else {
-                capped = true;
-                continue;
+            let bytes = match settle(|| self.check(&url, app), f.text("contentLength").parse().ok()) {
+                Check::Served(bytes) => bytes,
+                Check::Refused => {
+                    capped = true;
+                    continue;
+                }
+                Check::Unsure => {
+                    unsure = true;
+                    continue;
+                }
             };
             let ms: f32 = f.text("approxDurationMs").parse().unwrap_or(0.);
             let listed: f32 = raw.text("videoDetails.lengthSeconds").parse().unwrap_or(0.);
             return Ok(Some(Stream { url, itag: itag(f), bytes, seconds: if ms > 0. { ms / 1000. } else { listed }, app }));
         }
-        if capped { Err(Error::Capped) } else { Ok(None) }
+        // A file that might have been served matters more than those that were refused.
+        if unsure {
+            Err(Error::Network("no answer about the file".into()))
+        } else if capped {
+            Err(Error::Capped)
+        } else {
+            Ok(None)
+        }
     }
 
-    /// Asks for the whole file but reads only the headers. Returns its length if it would be served.
-    fn accepted(&self, url: &str, app: App) -> Option<u64> {
-        let answer = self.client.agent.get(url).header("User-Agent", app.agent()).header("Range", "bytes=0-").call().ok()?;
-        let total = answer.headers().get("Content-Range")?.to_str().ok()?.rsplit('/').next()?.parse().ok()?;
-        Some(total)
+    /// Asks for the whole file but reads only the headers.
+    fn check(&self, url: &str, app: App) -> Check {
+        match self.client.agent.get(url).header("User-Agent", app.agent()).header("Range", "bytes=0-").call() {
+            Ok(a) => {
+                let total = a.headers().get("Content-Range").and_then(|r| r.to_str().ok()?.rsplit('/').next()?.parse().ok());
+                total.map_or(Check::Unsure, Check::Served)
+            }
+            Err(ureq::Error::StatusCode(400..500)) => Check::Refused,
+            Err(_) => Check::Unsure,
+        }
     }
 
     /// The unscrambling code of the current player, from memory, disk or the site.
@@ -334,6 +385,23 @@ impl Streams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_check_is_not_a_refusal() {
+        let run = |answers: &[Check], listed| {
+            let left = std::cell::RefCell::new(answers.to_vec());
+            let end = settle(|| left.borrow_mut().remove(0), listed);
+            assert!(left.borrow().is_empty(), "asked too seldom");
+            end
+        };
+        use Check::{Refused, Served, Unsure};
+        assert_eq!(run(&[Served(5)], None), Served(5));
+        assert_eq!(run(&[Refused], Some(9)), Refused);
+        assert_eq!(run(&[Unsure, Served(5)], None), Served(5));
+        assert_eq!(run(&[Unsure, Refused], Some(9)), Refused);
+        assert_eq!(run(&[Unsure, Unsure], Some(9)), Served(9));
+        assert_eq!(run(&[Unsure, Unsure], None), Unsure);
+    }
 
     #[test]
     fn addresses() {
