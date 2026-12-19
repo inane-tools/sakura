@@ -5,6 +5,10 @@ pub const OPEN: &str = "--open-playlist=";
 /// What a start without a wish asks of a copy that is already running.
 pub const SHOW: &str = "show";
 
+/// Asks it to close, for an update.
+#[cfg(any(windows, test))]
+pub const QUIT: &str = "quit";
+
 /// What this start was asked to do, as a command for [`crate::os`].
 pub fn wish(args: impl Iterator<Item = String>) -> String {
     let list = args.filter_map(|a| a.strip_prefix(OPEN).map(str::to_owned)).find(|id| is_id(id));
@@ -13,7 +17,7 @@ pub fn wish(args: impl Iterator<Item = String>) -> String {
 /// The same, from another copy: nothing else is taken.
 #[cfg(any(windows, test))]
 fn heard(text: &str) -> Option<String> {
-    (text == SHOW || text.strip_prefix("open:").is_some_and(is_id)).then(|| text.to_owned())
+    (text == SHOW || text == QUIT || text.strip_prefix("open:").is_some_and(is_id)).then(|| text.to_owned())
 }
 
 #[cfg(windows)]
@@ -108,7 +112,8 @@ mod tests {
         assert_eq!(of(&["sakura", "--open-playlist=../x"]), "show");
         assert_eq!(heard("open:VLPL1").as_deref(), Some("open:VLPL1"));
         assert_eq!(heard("show").as_deref(), Some("show"));
-        for bad in ["", "quit", "open:", "open:a b", "song:x"] {
+        assert_eq!(heard("quit").as_deref(), Some("quit"));
+        for bad in ["", "exit", "open:", "open:a b", "song:x"] {
             assert_eq!(heard(bad), None, "{bad}");
         }
     }

@@ -41,6 +41,7 @@ wry = "0.58"
 
 [target.'cfg(windows)'.dependencies]
 # The buttons under the taskbar preview. The same version GPUI uses.
+windows-registry = "0.6"
 windows = { version = "0.62", features = [
     "Win32_Security",
     "Win32_Storage_EnhancedStorage",
