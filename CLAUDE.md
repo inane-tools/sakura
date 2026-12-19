@@ -19,6 +19,8 @@ Read `docs/STATUS.md` first.
 - With `SAKURA_SHOW` set, and in tests, the app shows made-up data unless it has `live=1` or `live=guest`
   (no sign-in). A step such as `8s:expanded=art` waits first, and `log=NOTE` prints what
   plays. Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
+- Try the sign-in helper only unseen: `SAKURA_FAKE_SIGN_IN=page|bad|good sakura --sign-in` (debug builds)
+  never shows its window. A visible one invites a real login into a test.
 - Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.
 - Long pages are built only near the screen (`lazy`, `rows_near`), and web pictures come from
   `covers.rs`, which keeps a bounded amount. Don't load pictures through GPUI's own URL loader.

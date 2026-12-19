@@ -17,8 +17,9 @@ Music videos in the expanded player (Windows): up to 1080p, the quality menu, fi
 step aside, lyrics over the picture, and switching between song and video at the same position. Collapsed,
 only the sound plays.
 
-The sign-in window also completes a real login. Its steps (sites, never secrets) are in `sign-in.log`
-in the data folder.
+The sign-in window. It opens Google's form directly and closes as soon as YouTube accepts the session, on
+whatever page that happens. Its steps and their times (sites, never secrets) are in `sign-in.log` in the data
+folder. This faster version has only been tried with made-up cookies; the one before it with a real login.
 
 ## Written, but not yet tried with a real account
 

@@ -1,38 +1,58 @@
 //! Signing in on YouTube's own page. It runs as a second, short-lived copy of the app
 //! (`sakura --sign-in`), so the memory a web view takes is gone once it is done. The copy hands the
 //! session over through a pipe: it is never written to disk or shown.
-use engine::client::Account;
-use std::io::{self, Read};
+use engine::client::{Account, Client};
+use engine::model::Channel;
+use serde::{Deserialize, Serialize};
+use std::io::{self, BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 pub const FLAG: &str = "--sign-in";
+
+/// What the window found.
+#[derive(Serialize, Deserialize)]
+pub struct Session {
+    pub account: Account,
+    /// Empty if YouTube had not confirmed the session yet.
+    pub channels: Vec<Channel>,
+}
+/// Tells the app. It reads one line, because the browser's own processes can keep the pipe open for longer.
+fn hand_over(session: Option<&Session>) {
+    let text = session.and_then(|s| serde_json::to_string(s).ok()).unwrap_or_default();
+    let mut out = io::stdout();
+    _ = writeln!(out, "{text}").and_then(|()| out.flush());
+}
 
 /// The open sign-in window. Dropping it closes the window.
 pub struct Window(Arc<Mutex<Child>>);
 
 impl Window {
     /// `done` gets the session, or nothing if the window was closed first.
-    pub fn open(done: impl FnOnce(Option<Account>) + Send + 'static) -> io::Result<Window> {
+    pub fn open(done: impl FnOnce(Option<Session>) + Send + 'static) -> io::Result<Window> {
         if cfg!(not(any(windows, target_os = "macos"))) {
             return Err(io::Error::other("not available on this system yet"));
         }
         let mut child = Command::new(std::env::current_exe()?).arg(FLAG).stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
         let out = child.stdout.take();
         let child = Arc::new(Mutex::new(child));
-        let own = child.clone();
         std::thread::spawn(move || {
             let mut text = String::new();
-            _ = out.map(|mut o| o.read_to_string(&mut text));
-            _ = own.lock().unwrap().wait();
-            done(serde_json::from_str(&text).ok().filter(Account::signed_in));
+            _ = out.map(|o| BufReader::new(o).read_line(&mut text));
+            done(serde_json::from_str(&text).ok().filter(|s: &Session| s.account.signed_in()));
         });
         Ok(Window(child))
     }
 }
 impl Drop for Window {
     fn drop(&mut self) {
-        _ = self.0.lock().unwrap().kill();
+        // Off the interface's thread: the browser can take a moment to go. It gets that moment first.
+        let child = self.0.clone();
+        std::thread::spawn(move || {
+            let mut child = child.lock().unwrap();
+            _ = child.kill().and_then(|()| child.wait());
+        });
     }
 }
 
@@ -59,18 +79,17 @@ fn place(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or_default()
 }
 
-/// Notes the steps of the last sign-in: places and cookie names, never values.
-struct Steps(std::path::PathBuf);
+/// Notes the steps of the last sign-in and when they came: places, never addresses' secrets or cookies.
+struct Steps(std::path::PathBuf, Instant);
 impl Steps {
     fn new() -> Steps {
         let path = engine::store::folder(false).join("sign-in.log");
         _ = std::fs::write(&path, "");
-        Steps(path)
+        Steps(path, Instant::now())
     }
     fn note(&self, text: &str) {
-        use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&self.0) {
-            _ = writeln!(f, "{text}");
+            _ = writeln!(f, "{:5.1}s {text}", self.1.elapsed().as_secs_f32());
         }
     }
 }
@@ -91,35 +110,72 @@ fn cookie_header(cookies: impl IntoIterator<Item = (String, String)>) -> Option<
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn run() {}
 
+/// What the window does once the cookies of a session are there.
+#[derive(Debug, PartialEq)]
+enum Next {
+    Wait,
+    /// YouTube Music's own page sets whatever is still missing.
+    OpenMusic,
+    Finish,
+}
+/// `since` counts from the first complete set of cookies, `opened` how often YouTube Music was opened.
+fn next(since: Duration, verified: bool, has_login_info: bool, opened: u32) -> Next {
+    // YouTube's last cookie comes a moment after the rest. The session works without it.
+    if verified && (has_login_info || since > Duration::from_millis(2500)) {
+        return Next::Finish;
+    }
+    if since > Duration::from_secs(25) {
+        // The app tries again itself, and can say what is wrong.
+        return Next::Finish;
+    }
+    if !verified && since > Duration::from_secs(u64::from(4 + 8 * opened)) { Next::OpenMusic } else { Next::Wait }
+}
+
 /// The whole life of the second copy.
 #[cfg(any(windows, target_os = "macos"))]
 pub fn run() {
-    use std::time::{Duration, Instant};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use tao::event::{Event, WindowEvent};
     use tao::event_loop::{ControlFlow, EventLoop};
     use tao::window::WindowBuilder;
 
     const MUSIC: &str = "https://music.youtube.com/";
-    // Which of several signed-in Google accounts, and which channel, the page is using.
-    const CONTEXT: &str = "globalThis.ytcfg?.get ? [Number(ytcfg.get('SESSION_INDEX') ?? 0), String(ytcfg.get('DELEGATED_SESSION_ID') ?? '')] : null";
+    // YouTube's own sign-in link, without loading YouTube Music first.
+    const LOGIN: &str = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fmusic.youtube.com%252F";
 
+    // Checks run in a window that is never shown: `page` only loads the form, `bad` has cookies YouTube
+    // refuses, and `good` cookies that pass for real ones.
+    let fake = if cfg!(debug_assertions) { std::env::var("SAKURA_FAKE_SIGN_IN").ok() } else { None };
     let events = EventLoop::new();
     let size = tao::dpi::LogicalSize::new(1020., 780.);
-    let window = match WindowBuilder::new().with_title("Sign in to YouTube Music").with_inner_size(size).build(&events) {
+    let window = match WindowBuilder::new().with_title("Sign in to YouTube Music").with_inner_size(size).with_visible(fake.is_none()).build(&events) {
         Ok(w) => w,
         Err(e) => return eprintln!("sign-in window: {e}"),
     };
     let steps = std::rc::Rc::new(Steps::new());
-    let (nav, pop) = (steps.clone(), steps.clone());
+    let (nav, pop, load) = (steps.clone(), steps.clone(), steps.clone());
     let (ask_open, popups) = std::sync::mpsc::channel::<String>();
+    // Reading cookies holds up the page, so it waits until Google has let the user in.
+    let past_google = Arc::new(AtomicBool::new(false));
+    let passed = past_google.clone();
+    // The web view's own files: beside the program, where it puts them by itself, may not be writable.
+    let mut files = wry::WebContext::new(Some(engine::store::folder(true).join("sign-in")));
     // Private browsing: nothing of the session stays behind in a browser profile.
-    let view = wry::WebViewBuilder::new()
-        .with_url(MUSIC)
+    let view = wry::WebViewBuilder::new_with_web_context(&mut files)
+        .with_url("about:blank")
         .with_incognito(true)
         .with_navigation_handler(move |url| {
             let ok = allowed(&url);
             nav.note(&format!("{} {}", if ok { "open" } else { "BLOCKED" }, place(&url)));
+            if place(&url).contains("youtube.com/") {
+                passed.store(true, Ordering::Relaxed);
+            }
             ok
+        })
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                load.note(&format!("loaded {}", place(&url)));
+            }
         })
         .with_new_window_req_handler(move |url, _| {
             pop.note(&format!("popup {}", place(&url)));
@@ -133,63 +189,83 @@ pub fn run() {
         Ok(v) => v,
         Err(e) => return eprintln!("sign-in page: {e}"),
     };
-    let (send, contexts) = std::sync::mpsc::channel::<String>();
-    #[cfg(debug_assertions)]
-    if std::env::var_os("SAKURA_FAKE_SIGN_IN").is_some() {
-        // Made-up cookies, to try the rest of the way without an account.
-        for c in ["SOCS=CAI", "SAPISID=made-up", "SID=made-up"] {
-            let c = wry::cookie::Cookie::parse(format!("{c}; Domain=.youtube.com; Path=/; Secure; Max-Age=600"));
-            _ = c.map(|c| view.set_cookie(&c));
-        }
-        _ = view.load_url(if std::env::var("SAKURA_FAKE_SIGN_IN").is_ok_and(|v| v == "stuck") { "https://accounts.google.com/" } else { MUSIC });
+    // "Reject all" to YouTube's cookie question, which would otherwise come up in the middle.
+    let mut cookies = vec!["SOCS=CAI"];
+    if fake.as_deref().is_some_and(|f| f != "page") {
+        cookies.extend(["SAPISID=made-up", "SID=made-up"]);
+        past_google.store(true, Ordering::Relaxed);
     }
-    let mut ready_since: Option<Instant> = None;
-    let mut asked = 0;
+    // For each address: wry leaves out the dot that would make one cookie count for them all.
+    for (c, host) in cookies.iter().flat_map(|c| ["www.youtube.com", "music.youtube.com"].map(|h| (c, h))) {
+        let c = wry::cookie::Cookie::parse(format!("{c}; Domain={host}; Path=/; Secure; Max-Age=34000000"));
+        if !c.is_ok_and(|c| view.set_cookie(&c).is_ok()) {
+            steps.note("a cookie was refused");
+        }
+    }
+    _ = view.load_url(LOGIN);
+
+    let (answer, answers) = std::sync::mpsc::channel::<Option<Vec<Channel>>>();
+    let mut since: Option<Instant> = None;
+    let (mut opened, mut channels, mut asking) = (0, vec![], false);
+    let mut ask_at = Instant::now();
     events.run(move |event, _, flow| {
+        _ = &files;
         if let Event::WindowEvent { event: WindowEvent::CloseRequested, .. } = event {
+            steps.note("closed");
+            hand_over(None);
             *flow = ControlFlow::Exit;
             return;
         }
         if !matches!(event, Event::NewEvents(tao::event::StartCause::Init | tao::event::StartCause::ResumeTimeReached { .. })) {
             return;
         }
-        *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(500));
+        *flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(250));
         if let Ok(url) = popups.try_recv() {
             _ = view.load_url(&url);
         }
+        if !past_google.load(Ordering::Relaxed) {
+            return;
+        }
         let cookies = [MUSIC, "https://www.youtube.com/"].iter().filter_map(|u| view.cookies_for_url(u).ok()).flatten();
         let Some(cookie) = cookie_header(cookies.map(|c| (c.name().to_owned(), c.value().to_owned()))) else { return };
-        let waited = ready_since.get_or_insert_with(|| {
-            steps.note("signed in");
-            Instant::now()
-        });
-        let waited = waited.elapsed();
-        if !view.url().is_ok_and(|u| u.starts_with(MUSIC)) {
-            // Signed in, but the way back to YouTube Music has stalled: go there directly.
-            if waited > Duration::from_secs(4 + 10 * asked) {
-                asked += 1;
-                steps.note("stalled, opening YouTube Music");
+        let waited = since
+            .get_or_insert_with(|| {
+                steps.note("signed in");
+                Instant::now()
+            })
+            .elapsed();
+        let account = Account { cookie, ..Default::default() };
+        // Whether the session works is YouTube's to say, not which page happens to be open.
+        if let Ok(a) = answers.try_recv() {
+            asking = false;
+            ask_at = Instant::now() + Duration::from_secs(1);
+            steps.note(if a.is_some() { "YouTube accepts it" } else { "YouTube does not accept it yet" });
+            channels = a.unwrap_or_default();
+        }
+        if channels.is_empty() && !asking && Instant::now() >= ask_at {
+            asking = true;
+            let (account, answer) = (account.clone(), answer.clone());
+            let pretend = fake.as_deref() == Some("good");
+            std::thread::spawn(move || {
+                let list = if pretend { vec![Channel::default()] } else { Client::new(account).channels().unwrap_or_default() };
+                _ = answer.send(Some(list).filter(|l| !l.is_empty()));
+            });
+        }
+        match next(waited, !channels.is_empty(), account.cookie.contains("LOGIN_INFO="), opened) {
+            Next::Wait => {}
+            Next::OpenMusic => {
+                opened += 1;
+                steps.note("opening YouTube Music");
                 _ = view.load_url(MUSIC);
             }
-            // The session is what matters. If the page never comes, go on with the usual account.
-            if waited < Duration::from_secs(25) {
-                return;
+            Next::Finish => {
+                steps.note("done");
+                // Out of sight at once: the rest happens in the app.
+                window.set_visible(false);
+                hand_over(Some(&Session { account, channels: std::mem::take(&mut channels) }));
+                *flow = ControlFlow::Exit;
             }
         }
-        let context = contexts.try_iter().last().and_then(|c| serde_json::from_str::<(u32, String)>(&c).ok());
-        let context = context.or_else(|| (waited > Duration::from_secs(25)).then(Default::default));
-        let Some((index, channel)) = context else {
-            let send = send.clone();
-            _ = view.evaluate_script_with_callback(CONTEXT, move |c| _ = send.send(c));
-            return;
-        };
-        if let Ok(text) = serde_json::to_string(&Account { cookie, index, channel }) {
-            use std::io::Write;
-            steps.note("done");
-            let mut out = io::stdout();
-            _ = out.write_all(text.as_bytes()).and_then(|()| out.flush());
-        }
-        *flow = ControlFlow::Exit;
     });
 }
 
@@ -223,6 +299,18 @@ mod tests {
         ] {
             assert!(!allowed(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn finishes_when_youtube_accepts_the_session() {
+        let s = Duration::from_secs_f32;
+        assert_eq!(next(s(0.3), true, true, 0), Next::Finish);
+        assert_eq!(next(s(0.3), true, false, 0), Next::Wait, "one cookie may still come");
+        assert_eq!(next(s(2.6), true, false, 0), Next::Finish);
+        assert_eq!(next(s(3.), false, true, 0), Next::Wait);
+        // Stuck on some page: YouTube Music is opened, with more time before each further try.
+        assert_eq!([next(s(4.1), false, true, 0), next(s(5.), false, true, 1), next(s(12.1), false, true, 1)], [Next::OpenMusic, Next::Wait, Next::OpenMusic]);
+        assert_eq!(next(s(25.1), false, false, 3), Next::Finish);
     }
 
     #[test]
