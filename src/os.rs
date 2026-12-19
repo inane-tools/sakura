@@ -214,7 +214,8 @@ impl Sakura {
             artist: self.lib.artists_of(t),
             album: self.lib.album(&t.album).map(|a| a.title.clone()).unwrap_or_default(),
             art: t.art.clone(),
-            seconds: t.seconds.round() as u64,
+            // A video's own length, where that is what plays.
+            seconds: self.media_seconds.unwrap_or(t.seconds).round() as u64,
         });
         let shelf = shelf.unwrap_or_default();
         let video = self.queue.track().unwrap_or_default().to_owned();

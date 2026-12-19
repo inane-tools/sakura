@@ -1,6 +1,6 @@
 //! Timed lyrics from LRCLIB: community lyrics, often with more timing than YouTube Music's own.
 //! It is only told the title, artist, album and length, never who is asking.
-use crate::model::{Line, Lyrics, Word};
+use crate::model::{Line, Lyrics, Stretch, Word};
 use regex_lite::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -176,6 +176,31 @@ pub fn lookup(agent: &Agent, song: &Song, reference: impl FnOnce() -> Option<Lyr
     choose(song, get, reference)
 }
 
+/// Moves a song's timed lyrics onto its music video. Each line moves as a whole, with the stretch it
+/// starts in; those after the video's end are dropped. `None` if nothing is left to show.
+pub fn onto_video(lyrics: &Lyrics, stretches: &[Stretch], length: f32) -> Option<Lyrics> {
+    let first = stretches.first()?;
+    if !lyrics.synced {
+        return None;
+    }
+    let end = if length > 0. { length } else { f32::INFINITY };
+    let mut lines: Vec<Line> = lyrics
+        .lines
+        .iter()
+        .filter_map(|l| {
+            let at = l.at?;
+            // A part the video cut keeps the timing of what came before; an intro delays the first line too.
+            let s = stretches.iter().rfind(|s| s.song <= at).unwrap_or(first);
+            let shift = s.video - s.song;
+            let to = (at + shift).max(0.);
+            let words = l.words.iter().map(|w| Word { text: w.text.clone(), at: (w.at + shift).max(0.), end: (w.end + shift).max(0.) }).collect();
+            (to < end).then(|| Line { text: l.text.clone(), at: Some(to), words })
+        })
+        .collect();
+    lines.sort_by(|a, b| a.at.unwrap_or(0.).total_cmp(&b.at.unwrap_or(0.)));
+    lines.iter().any(|l| !l.text.trim().is_empty()).then(|| Lyrics { lines, synced: true, source: lyrics.source.clone() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +273,18 @@ mod tests {
         // Without YouTube's words, only a matching title is trusted.
         assert_eq!(choose(&song, get, || None).unwrap().lines.len(), 1);
         assert!(choose(&song, get, || Some(lyrics("Never heard of it"))).is_none());
+    }
+
+    #[test]
+    fn lyrics_follow_the_video() {
+        let line = |text: &str, at| Line { text: text.into(), at: Some(at), words: vec![Word { text: text.into(), at, end: at + 1. }] };
+        let song = Lyrics { synced: true, source: "LRCLIB".into(), lines: vec![line("Intro", 2.), line("Verse", 10.), line("Cut", 60.), line("Chorus", 90.), line("Outro", 190.)] };
+        // A 20 s intro, the song from 5 to 60 s, a skit, then the song from 90 s on.
+        let map = [Stretch { song: 5., video: 20. }, Stretch { song: 90., video: 100. }];
+        let times = |l: &Lyrics| l.lines.iter().map(|l| (l.at.unwrap(), l.words[0].end)).collect::<Vec<_>>();
+        assert_eq!(times(&onto_video(&song, &map, 205.).unwrap()), [(17., 18.), (25., 26.), (75., 76.), (100., 101.), (200., 201.)]);
+        assert_eq!(onto_video(&song, &map, 150.).unwrap().lines.len(), 4);
+        assert!(onto_video(&song, &[], 205.).is_none());
+        assert!(onto_video(&Lyrics { synced: false, ..song }, &map, 205.).is_none());
     }
 }

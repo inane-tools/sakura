@@ -88,6 +88,8 @@ pub enum App {
     MusicAndroid,
     Tv,
     Android,
+    /// The headset app: the one most often offered plain files of sharp video.
+    Vr,
 }
 impl App {
     fn host(self) -> &'static str {
@@ -100,11 +102,13 @@ impl App {
             App::MusicAndroid => "21",
             App::Tv => "7",
             App::Android => "3",
+            App::Vr => "28",
         }
     }
     pub fn agent(self) -> &'static str {
         match self {
             App::Android => "com.google.android.youtube/21.03.36(Linux; U; Android 16; en_US; SM-S908E Build/TP1A.220624.014) gzip",
+            App::Vr => "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
             App::Tv => "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
             _ => BROWSER,
         }
@@ -116,6 +120,9 @@ impl App {
             App::MusicAndroid => json!({"clientName": "ANDROID_MUSIC", "clientVersion": "7.27.52", "androidSdkVersion": 30, "osName": "Android", "osVersion": "11"}),
             App::Tv => json!({"clientName": "TVHTML5", "clientVersion": "7.20260311.12.00"}),
             App::Android => json!({"clientName": "ANDROID", "clientVersion": "21.03.36", "androidSdkVersion": 36, "osName": "Android", "osVersion": "16"}),
+            App::Vr => {
+                json!({"clientName": "ANDROID_VR", "clientVersion": "1.65.10", "androidSdkVersion": 32, "deviceMake": "Oculus", "deviceModel": "Quest 3", "osName": "Android", "osVersion": "12L"})
+            }
         };
         c["hl"] = "en".into();
         c["gl"] = "GB".into();
@@ -363,6 +370,26 @@ impl Client {
             Err(e) if found.is_none() => Err(e),
             _ => Ok(found),
         }
+    }
+    /// The music video that goes with a song.
+    pub fn pair(&self, song: &str) -> Result<Pair> {
+        Ok(parse::pair(&self.call(App::Music, "next", json!({"videoId": song}))?, song))
+    }
+    /// Lyrics for a song's music video, which often has an intro or a skit the song has not.
+    /// Only lyrics known to fit the video keep their timing.
+    pub fn video_lyrics(&self, id: &str, song: &crate::lyrics::Song, length: f32) -> Result<Option<Lyrics>> {
+        let own = crate::lyrics::lookup(&self.agent, &crate::lyrics::Song { seconds: length, ..*song }, || None);
+        if own.as_ref().is_some_and(|l| l.synced) {
+            return Ok(own);
+        }
+        let stretches = self.pair(id).map(|p| p.stretches).unwrap_or_default();
+        let Some(mut lyrics) = self.song_lyrics(id, song)? else { return Ok(own) };
+        if let Some(moved) = crate::lyrics::onto_video(&lyrics, &stretches, length) {
+            return Ok(Some(moved));
+        }
+        lyrics.synced = false;
+        lyrics.lines.iter_mut().for_each(|l| (l.at, l.words) = (None, vec![]));
+        Ok(Some(lyrics))
     }
     pub fn credits(&self, video: &str, known: Option<&str>) -> Result<Vec<(String, Vec<String>)>> {
         let id = match known {

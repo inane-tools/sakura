@@ -119,6 +119,12 @@ pub struct Settings {
     pub lyrics: bool,
     pub word_timing: bool,
     pub romanized: bool,
+    /// Songs play as their music video in the expanded player.
+    pub video: bool,
+    /// The greatest height to play: 0 chooses one for the window, `u32::MAX` takes the highest.
+    pub video_quality: u32,
+    /// Lyrics over the video.
+    pub video_lyrics: bool,
     pub video_fit: bool,
     pub auto_hide: bool,
     pub discord: bool,
@@ -153,6 +159,9 @@ impl Default for Settings {
             lyrics: true,
             word_timing: true,
             romanized: false,
+            video: false,
+            video_quality: u32::MAX,
+            video_lyrics: true,
             video_fit: false,
             auto_hide: true,
             discord: false,

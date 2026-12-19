@@ -13,6 +13,10 @@ Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
 window title, and the update check. An update is only announced: Download opens its page.
 
+Music videos in the expanded player (Windows): up to 1080p, the quality menu, fit or fill, controls that
+step aside, lyrics over the picture, and switching between song and video at the same position. Collapsed,
+only the sound plays.
+
 The sign-in window also completes a real login. Its steps (sites, never secrets) are in `sign-in.log`
 in the data folder.
 
@@ -20,17 +24,20 @@ in the data folder.
 
 Last.fm (connecting, now playing, scrobbles kept until sent), tested only for what counts as a play.
 Discord, tested only against a stand-in for its local pipe. Word-by-word lyrics, tested only with
-made-up timing, because few songs have it.
+made-up timing, because few songs have it. Finding the separate video of an album song: YouTube does not
+name one to guests, so that answer's format is taken from Cherry's tests, and switching was tested with a
+pair supplied by hand.
 
 Choosing and switching channels, the library, the profile page, and
 creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
 
-- Music videos, playlist cover upload, the visualizer
+- Playlist cover upload, the visualizer
 - The default save playlist, the jump list, and installing updates from inside the app
 - Importing from Cherry 1.x ("Migrate" does nothing)
-- Linux and macOS: untried. The sign-in is only remembered on Windows; Linux has no sign-in window.
+- "HE" AAC sound. Some videos offer guests nothing else; the song plays instead.
+- Linux and macOS: untried, and without music videos. The sign-in is only remembered on Windows; Linux has no sign-in window.
 
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and
 Sakura does not imitate one.
@@ -41,7 +48,12 @@ Optimised build on Windows, signed out: 105 to 125 MB on Home and 120 to 155 MB 
 the first run while covers download. The program file is 83 MB; 46 MB of that came with the last round of
 features, mostly the Japanese dictionary.
 
+Playing a 1080p video in a 1280x800 window takes about 310 MB and 13% of one processor core. Collapsing
+the player brings that down to about 160 MB.
+
 ## Differences from Cherry
+
+"Auto" video quality follows the size of the window, not the speed of the connection.
 
 GPUI 0.3 does not offer these, so they are approximated:
 
@@ -61,5 +73,5 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 ## Next
 
 1. Try everything in the second list with a real account.
-2. Music videos, then playlist cover upload and the visualizer.
+2. Playlist cover upload and the visualizer.
 3. Linux and macOS.

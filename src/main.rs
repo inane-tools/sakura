@@ -20,6 +20,7 @@ mod state;
 mod taskbar;
 mod theme;
 mod ui;
+mod video;
 mod views;
 
 use gpui::{App, AppContext, AssetSource, SharedString, TitlebarOptions, WindowBounds, WindowOptions, px, size};

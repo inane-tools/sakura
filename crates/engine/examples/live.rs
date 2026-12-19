@@ -63,6 +63,34 @@ fn main() {
                 }
             }
         }
+        // What picture each video has, then two seconds of the first from 30 s in, saved as a PPM file.
+        "video" => {
+            let streams = Arc::new(Streams::new(client.clone(), None));
+            for v in &args[1..] {
+                let t = Instant::now();
+                match streams.find_picture(v, u32::MAX, false) {
+                    Ok(p) => println!("{v}: {}p of {:?}, itag {} {} bytes from {:?}, {:?}", p.height, p.heights, p.stream.itag, p.stream.bytes, p.stream.app, t.elapsed()),
+                    Err(e) => println!("{v}: {e} {:?}", t.elapsed()),
+                }
+            }
+            let begun = Instant::now();
+            let clock = move || Some((if begun.elapsed().as_secs() < 8 { 30. } else { 90. } + begun.elapsed().as_secs_f64(), true));
+            let screen = engine::video::Screen::start(client, streams, a(1), u32::MAX, (1280, 720), Box::new(clock), || ());
+            let (mut n, mut late) = (0, vec![]);
+            while begun.elapsed().as_secs() < 14 {
+                if let Some(f) = screen.take() {
+                    n += 1;
+                    late.push(begun.elapsed().as_secs_f32());
+                    if n == 60 {
+                        let rgb: Vec<u8> = f.bgra.chunks(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+                        std::fs::write("logs/os/frame.ppm", [format!("P6 {} {} 255\n", f.width, f.height).into_bytes(), rgb].concat()).unwrap();
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let gap = late.windows(2).map(|w| w[1] - w[0]).fold(0., f32::max);
+            println!("{n} pictures, first at {:?}, longest gap {gap:.2}s, {:?}", late.first(), screen.status());
+        }
         // Plays silently for a few seconds, jumps ahead twice, then to the end.
         "play" => {
             let streams = Arc::new(Streams::new(client.clone(), None));

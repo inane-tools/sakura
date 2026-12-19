@@ -537,6 +537,37 @@ pub fn radio(raw: &Value) -> Radio {
     Radio { tracks: tracks.split_off(from), next: token_of(panel) }
 }
 
+/// The music video that goes with a song, from the song's watch queue.
+pub fn pair(raw: &Value, song: &str) -> Pair {
+    let track = |v: &Value| panel_track(v.at("playlistPanelVideoRenderer"));
+    let has = |v: &Value| v.text("videoId") == song;
+    let wrapper = find(raw, |v| {
+        let w = v.at("playlistPanelVideoWrapperRenderer");
+        has(w.at("primaryRenderer.playlistPanelVideoRenderer")) || w.list("counterpart").iter().any(|c| has(c.at("counterpartRenderer.playlistPanelVideoRenderer")))
+    });
+    let Some(w) = wrapper.map(|v| v.at("playlistPanelVideoWrapperRenderer")) else { return Pair::default() };
+    let first = track(w.at("primaryRenderer"));
+    for c in w.list("counterpart") {
+        let other = track(c.at("counterpartRenderer"));
+        // Either side can be the video, and the map follows the sides.
+        let swapped = first.as_ref().is_some_and(|t| t.video);
+        let Some(video) = (if swapped { first.clone() } else { other }).filter(|t| t.video) else { continue };
+        let ms = |v: &Value, k: &str| v.at(k).as_f64().or_else(|| v.text(k).parse().ok()).filter(|n| *n >= 0.).map(|n| (n / 1000.) as f32);
+        let mut stretches: Vec<Stretch> = c
+            .list("segmentMap.segment")
+            .iter()
+            .filter_map(|s| {
+                let (a, b) = (ms(s, "primaryVideoStartTimeMilliseconds")?, ms(s, "counterpartVideoStartTimeMilliseconds")?);
+                ms(s, "durationMilliseconds").filter(|d| *d > 0.)?;
+                Some(if swapped { Stretch { song: b, video: a } } else { Stretch { song: a, video: b } })
+            })
+            .collect();
+        stretches.sort_by(|a, b| a.song.total_cmp(&b.song));
+        return Pair { video: Some(video), stretches };
+    }
+    Pair::default()
+}
+
 /// The endless mix that continues a song, offered in its watch queue.
 pub fn automix(raw: &Value) -> Option<&Value> {
     let e = find_key(raw, "automixPreviewVideoRenderer").or_else(|| find_key(raw, "automixPlaylistVideoRenderer"))?;
@@ -666,5 +697,23 @@ mod tests {
         let raw = json!({"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "a\r\n\r\nb"}]}}});
         let l = lyrics(&raw).unwrap();
         assert_eq!((l.synced, l.lines.len(), l.lines[2].text.as_str()), (false, 3, "b"));
+    }
+
+    #[test]
+    fn songs_and_their_videos() {
+        let side = |id: &str, kind: &str| {
+            json!({"playlistPanelVideoRenderer": {"videoId": id, "title": {"runs": [{"text": id}]}, "lengthText": {"runs": [{"text": "3:20"}]},
+            "navigationEndpoint": {"watchEndpoint": {"watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {"musicVideoType": kind}}}}}})
+        };
+        let wrap = |a: Value, b: Value| {
+            json!({"playlistPanelVideoWrapperRenderer": {"primaryRenderer": a, "counterpart": [{"counterpartRenderer": b, "segmentMap": {"segment": [
+            {"primaryVideoStartTimeMilliseconds": "0", "counterpartVideoStartTimeMilliseconds": "15000", "durationMilliseconds": "200000"}, {"durationMilliseconds": "x"}]}}]}})
+        };
+        let page = json!({"contents": [wrap(side("song", ""), side("video", "MUSIC_VIDEO_TYPE_OMV")), wrap(side("video2", "MUSIC_VIDEO_TYPE_OMV"), side("song2", "")), wrap(side("song3", ""), side("other", ""))]});
+        let one = pair(&page, "song");
+        assert_eq!((one.video.unwrap().id.as_str(), one.stretches), ("video", vec![Stretch { song: 0., video: 15. }]));
+        let two = pair(&page, "song2");
+        assert_eq!((two.video.unwrap().id.as_str(), two.stretches), ("video2", vec![Stretch { song: 15., video: 0. }]));
+        assert_eq!((pair(&page, "song3"), pair(&page, "unknown")), (Pair::default(), Pair::default()));
     }
 }

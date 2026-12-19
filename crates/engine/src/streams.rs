@@ -23,9 +23,20 @@ pub struct Stream {
     pub app: App,
 }
 
+/// A video's moving picture, without its sound unless it is an old small file.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub stream: Stream,
+    pub height: u32,
+    /// Every height on offer, the highest first.
+    pub heights: Vec<u32>,
+}
+
 #[derive(Default)]
 struct Known {
     streams: Vec<(String, Stream, Instant)>,
+    /// By video and height limit.
+    pictures: Vec<(String, u32, Picture, Instant)>,
     /// The app that worked last goes first next time.
     best: Option<App>,
 }
@@ -46,6 +57,14 @@ fn rank(itag: u64) -> Option<u32> {
         18 => 1,
         _ => return None,
     })
+}
+
+fn itag(format: &Value) -> u64 {
+    format.at("itag").as_u64().unwrap_or(0)
+}
+/// The best height within the limit, or the smallest there is. `heights` starts with the highest.
+fn pick(heights: &[u32], limit: u32) -> Option<u32> {
+    heights.iter().find(|h| **h <= limit).or(heights.last()).copied()
 }
 
 pub fn decode(s: &str) -> String {
@@ -137,6 +156,82 @@ impl Streams {
 
     /// What one app is offered, or none if there is nothing playable in it.
     fn ask(&self, video: &str, app: App) -> Result<Option<Stream>> {
+        let Some((raw, mut formats)) = self.offers(video, app)? else { return Ok(None) };
+        formats.retain(|f| rank(itag(f)).is_some());
+        formats.sort_by_key(|f| std::cmp::Reverse(rank(itag(f))));
+        self.first_served(app, &raw, &formats)
+    }
+
+    /// The moving picture of a video, no higher than `limit` where there is a choice.
+    pub fn find_picture(&self, video: &str, limit: u32, rejected: bool) -> Result<Picture> {
+        let mut avoid = None;
+        {
+            let mut known = self.known.lock().unwrap();
+            let same = |p: &(String, u32, Picture, Instant)| p.0 == video && p.1 == limit;
+            if let Some(i) = known.pictures.iter().position(same) {
+                if rejected {
+                    avoid = Some(known.pictures.remove(i).2.stream.app);
+                } else if known.pictures[i].3.elapsed() < FRESH {
+                    return Ok(known.pictures[i].2.clone());
+                }
+            }
+        }
+        // The old small file with both sound and picture, in case nobody is served better.
+        let mut small: Option<Picture> = None;
+        let mut worst = Error::Unavailable("This music video is unavailable.".into());
+        let mut order = vec![App::Music, App::Vr, App::Web, App::Tv, App::Android];
+        order.sort_by_key(|a| Some(*a) == avoid);
+        for app in order {
+            let (raw, formats) = match self.offers(video, app) {
+                Ok(Some(o)) => o,
+                Ok(None) => continue,
+                Err(Error::Region) => return Err(Error::Region),
+                Err(e) => {
+                    worst = e;
+                    continue;
+                }
+            };
+            let raw = &raw;
+            let size = |f: &Value| f.at("height").as_u64().unwrap_or(0) as u32;
+            // H.264 is the one kind every system can decode by itself.
+            let mut sharp: Vec<Value> =
+                formats.iter().filter(|f| f.text("mimeType").contains("avc1") && rank(itag(f)).is_none() && (1..=1080).contains(&size(f))).cloned().collect();
+            let mut heights: Vec<u32> = sharp.iter().map(size).collect();
+            heights.sort_unstable_by(|a, b| b.cmp(a));
+            heights.dedup();
+            if let Some(height) = pick(&heights, limit) {
+                sharp.retain(|f| size(f) == height);
+                sharp.sort_by_key(|f| std::cmp::Reverse(f.at("bitrate").as_u64()));
+                if let Ok(Some(stream)) = self.first_served(app, raw, &sharp) {
+                    let picture = Picture { stream, height, heights };
+                    self.remember(video, limit, &picture);
+                    return Ok(picture);
+                }
+            }
+            if small.is_none() {
+                let mut both: Vec<Value> = formats.into_iter().filter(|f| matches!(itag(f), 18 | 22)).collect();
+                both.sort_by_key(|f| std::cmp::Reverse(size(f)));
+                if let Ok(Some(stream)) = self.first_served(app, raw, &both) {
+                    let height = both.iter().find(|f| itag(f) == stream.itag).map_or(360, size);
+                    small = Some(Picture { stream, height, heights: vec![height] });
+                }
+            }
+        }
+        let picture = small.ok_or(worst)?;
+        self.remember(video, limit, &picture);
+        Ok(picture)
+    }
+    fn remember(&self, video: &str, limit: u32, picture: &Picture) {
+        let mut known = self.known.lock().unwrap();
+        known.pictures.retain(|p| p.3.elapsed() < FRESH && (p.0 != video || p.1 != limit));
+        if known.pictures.len() >= KEPT {
+            known.pictures.remove(0);
+        }
+        known.pictures.push((video.to_owned(), limit, picture.clone(), Instant::now()));
+    }
+
+    /// The answer about a video and the files it lists, if the app may play it.
+    fn offers(&self, video: &str, app: App) -> Result<Option<(Value, Vec<Value>)>> {
         let code = self.code()?;
         let body = json!({
             "videoId": video, "contentCheckOk": true, "racyCheckOk": true,
@@ -148,12 +243,17 @@ impl Streams {
             let why = format!("{} {}", status.text("reason"), status.label("errorScreen.playerErrorMessageRenderer.subreason")).to_lowercase();
             return if why.contains("country") || why.contains("region") { Err(Error::Region) } else { Ok(None) };
         }
-        let mut formats: Vec<&Value> = raw.list("streamingData.adaptiveFormats").iter().chain(raw.list("streamingData.formats")).collect();
-        formats.retain(|f| rank(f.at("itag").as_u64().unwrap_or(0)).is_some() && (!f.text("url").is_empty() || !f.text("signatureCipher").is_empty()));
-        formats.sort_by_key(|f| std::cmp::Reverse(rank(f.at("itag").as_u64().unwrap_or(0))));
+        let mut formats: Vec<Value> = raw.list("streamingData.adaptiveFormats").iter().chain(raw.list("streamingData.formats")).cloned().collect();
+        formats.retain(|f| !f.text("url").is_empty() || !f.text("signatureCipher").is_empty());
+        Ok(Some((raw, formats)))
+    }
+
+    /// The first of these files that would really be sent.
+    fn first_served(&self, app: App, raw: &Value, formats: &[Value]) -> Result<Option<Stream>> {
         if formats.is_empty() {
             return Ok(None);
         }
+        let code = self.code()?;
         let mut solver = Solver::new(&code).map_err(Error::Unavailable)?;
         let site = self.client.site()?;
         let mut capped = false;
@@ -181,7 +281,7 @@ impl Streams {
             };
             let ms: f32 = f.text("approxDurationMs").parse().unwrap_or(0.);
             let listed: f32 = raw.text("videoDetails.lengthSeconds").parse().unwrap_or(0.);
-            return Ok(Some(Stream { url, itag: f.at("itag").as_u64().unwrap_or(0), bytes, seconds: if ms > 0. { ms / 1000. } else { listed }, app }));
+            return Ok(Some(Stream { url, itag: itag(f), bytes, seconds: if ms > 0. { ms / 1000. } else { listed }, app }));
         }
         if capped { Err(Error::Capped) } else { Ok(None) }
     }
@@ -230,6 +330,8 @@ mod tests {
         assert_eq!(decode("a%3Db%26c+d%zz"), "a=b&c d%zz");
         assert_eq!(encode("a=b/é"), "a%3Db%2F%C3%A9");
         assert_eq!(with("https://h/p?a=1&n=old&b=2", "n", "x=y"), "https://h/p?a=1&b=2&n=x%3Dy");
+        assert_eq!([2000, 800, 720, 100].map(|limit| pick(&[1080, 720, 360], limit)), [Some(1080), Some(720), Some(720), Some(360)]);
+        assert_eq!(pick(&[], 720), None);
         assert!(rank(141) > rank(140) && rank(140) > rank(18) && rank(251).is_none());
     }
 }

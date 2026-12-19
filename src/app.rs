@@ -88,7 +88,11 @@ pub struct Sakura {
     pub expanded: bool,
     pub expand_count: u64,
     pub panel: Panel,
+    /// The playing song is shown as its music video.
     pub video: bool,
+    pub show: crate::video::Show,
+    /// The length of what is playing, where a video's differs from its song's.
+    pub media_seconds: Option<f32>,
     pub drawer: bool,
     pub popup: Option<Popup>,
     popup_closed: Option<(Popup, Instant)>,
@@ -198,6 +202,8 @@ impl Sakura {
             expand_count: 0,
             panel: Panel::Art,
             video: false,
+            show: Default::default(),
+            media_seconds: None,
             drawer: false,
             popup: None,
             popup_closed: None,
@@ -263,7 +269,7 @@ impl Sakura {
     // ---- Playback ----
 
     pub fn duration(&self) -> f32 {
-        self.queue.track().and_then(|id| self.lib.track(id)).map_or(0., |t| t.seconds)
+        self.media_seconds.or_else(|| self.queue.track().and_then(|id| self.lib.track(id)).map(|t| t.seconds)).unwrap_or(0.)
     }
     /// The playback clock, between ticks too.
     pub fn now(&self) -> f32 {
@@ -543,6 +549,7 @@ impl Sakura {
     // ---- Keyboard ----
 
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
+        self.wake_controls();
         let k = &e.keystroke;
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
         let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]

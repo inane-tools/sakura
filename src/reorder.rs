@@ -497,13 +497,13 @@ fn move_before(list: &mut Vec<String>, item: &str, before: Option<&str>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::RowId;
     use crate::app::Sakura;
     use crate::state::Tab;
     use gpui::{Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
 
-    fn open(cx: &mut TestAppContext) -> (Entity<Sakura>, &mut VisualTestContext) {
+    pub fn open(cx: &mut TestAppContext) -> (Entity<Sakura>, &mut VisualTestContext) {
         let (app, cx) = cx.add_window_view(Sakura::new);
         cx.simulate_resize(size(px(1500.), px(1000.)));
         app.update(cx, |s, cx| {

@@ -12,7 +12,7 @@ use gpui::*;
 use std::time::{Duration, Instant};
 
 /// How much of a line has been sung, in bytes of its joined words.
-fn sung(words: &[Word], now: f32) -> usize {
+pub fn sung(words: &[Word], now: f32) -> usize {
     let mut at = 0;
     for w in words {
         let k = ((now - w.at) / (w.end - w.at).max(0.001)).clamp(0., 1.);
@@ -36,8 +36,14 @@ fn ruby(read: &Reading, size: f32) -> Div {
 }
 
 impl Sakura {
-    fn lyrics(&self) -> Option<&[LyricLine]> {
-        self.queue.track().and_then(|id| self.lib.lyrics.get(id)).map(Vec::as_slice)
+    /// What the shown lyrics are filed under: a video with its own length has its own.
+    pub fn lyrics_id(&self) -> Option<String> {
+        let song = self.queue.track()?;
+        let media = self.live.as_ref().and_then(|l| l.media.as_ref()).filter(|m| m.video && self.video);
+        Some(media.map_or_else(|| song.to_owned(), |m| m.id.clone()))
+    }
+    pub fn lyrics(&self) -> Option<&[LyricLine]> {
+        self.lib.lyrics.get(&self.lyrics_id()?).map(Vec::as_slice)
     }
     fn lyric_at(&self) -> Option<usize> {
         let now = self.now();
@@ -102,7 +108,7 @@ impl Sakura {
     pub fn lyrics_view(&self, key: &'static str, compact: bool, window: &Window, cx: &Cx) -> AnyElement {
         let th = t();
         let Some(lines) = self.lyrics() else {
-            let id = self.queue.track().unwrap_or_default();
+            let id = self.lyrics_id().unwrap_or_default();
             let note = centre().id("lyrics-note").flex_1().px(u(16.)).text_size(u(12.)).text_color(th.z(400));
             return match self.load_state(&format!("lyrics:{id}")) {
                 Some(Load::Busy) => note.child("Loading lyrics…").into_any_element(),
@@ -117,7 +123,7 @@ impl Sakura {
         };
         let active = self.lyric_at();
         self.follow_lyrics(key, active, window);
-        let readings = self.queue.track().filter(|_| self.settings.romanized).and_then(|id| self.lib.readings.get(id));
+        let readings = self.lyrics_id().filter(|_| self.settings.romanized).and_then(|id| self.lib.readings.get(&id));
         if self.playing && self.settings.word_timing && active.is_some_and(|i| !lines[i].words.is_empty()) {
             window.request_animation_frame();
         }
@@ -191,7 +197,7 @@ impl Sakura {
                     })),
             );
         }
-        let from = self.queue.track().and_then(|id| self.lib.lyrics_from.get(id)).cloned().unwrap_or_else(|| "Made-up lyrics".into());
+        let from = self.lyrics_id().and_then(|id| self.lib.lyrics_from.get(&id)).cloned().unwrap_or_else(|| "Made-up lyrics".into());
         let list = list.child(div().mt(u(32.)).text_size(u(10.)).text_color(th.z(400)).child(from)).child(div().h(u(edge)));
         div().flex_1().min_h_0().w_full().child(list).into_any_element()
     }

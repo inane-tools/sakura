@@ -244,6 +244,7 @@ impl Render for Sakura {
         crate::covers::begin_frame(window);
         self.update_theme(window);
         self.update_title(window);
+        self.watch_pointer(window);
         self.step_smooth(window);
         self.step_rows(window);
         let (th, l) = (t(), self.lay);

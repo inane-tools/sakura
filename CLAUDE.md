@@ -10,11 +10,15 @@ Read `docs/STATUS.md` first.
   what that calls for and starts it. `mock.rs` is the library both the live app and the made-up data fill.
 - `src/os.rs` is everything around the window: media panel, tray, taskbar buttons (`taskbar.rs`), Discord,
   Last.fm and update checks. `sync_os` compares what each was last told with what is playing now.
+- Music videos: the sound player keeps the time and plays the video's own sound file. `engine::video::Screen`
+  fetches the picture (`mp4`, `download`), decodes it with Windows' Media Foundation (`video_windows`) and
+  follows that clock. `src/video.rs` picks song or video (`media_of`), and draws the picture, captions and controls.
 - `src/release.rs` has Cherry's version codenames and city photos. The codename follows from the version in
   `Cargo.toml`, so a release only changes that number. It must match Cherry's own table.
 - Debug builds take `SAKURA_DISCORD` (a pipe path), so tests don't reach your own Discord.
 - With `SAKURA_SHOW` set, and in tests, the app shows made-up data unless it has `live=1` or `live=guest`
-  (no sign-in). Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
+  (no sign-in). A step such as `8s:expanded=art` waits first, and `log=NOTE` prints what
+  plays. Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
 - Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.
 - Long pages are built only near the screen (`lazy`, `rows_near`), and web pictures come from
   `covers.rs`, which keeps a bounded amount. Don't load pictures through GPUI's own URL loader.

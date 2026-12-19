@@ -116,6 +116,8 @@ pub struct Track {
     pub plays: u64,
     /// The page with the song's credits, if known.
     pub credits: String,
+    /// It is a music video itself.
+    pub video: bool,
 }
 #[derive(Deserialize, Serialize, Clone, Default)]
 #[serde(default)]

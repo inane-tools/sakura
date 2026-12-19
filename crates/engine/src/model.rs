@@ -24,6 +24,21 @@ pub struct Track {
     pub credits: Option<String>,
 }
 
+/// One stretch that a song and its music video have in common, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stretch {
+    pub song: f32,
+    pub video: f32,
+}
+
+/// The music video of a song, and how the two line up.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pair {
+    pub video: Option<Track>,
+    /// In the song's order; empty when YouTube doesn't say.
+    pub stretches: Vec<Stretch>,
+}
+
 /// Anything with a cover that opens a page or plays: `kind:id`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Card {

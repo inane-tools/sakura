@@ -147,20 +147,7 @@ impl Sakura {
 
         let mut right = row().relative().h_full().flex_none().justify_end().gap(u(8.)).when(!controls, |d| d.pr(u(12.)));
         if over {
-            right = right.flex_1().child(
-                nav_button("video", 32., phx("video", 16., self.video))
-                    .bg(fill)
-                    .occlude()
-                    .text_color(if self.video { white } else { th.z(300) })
-                    .tooltip(tip(if self.video { "Show album art" } else { "Show video" }))
-                    .on_click(act(cx, |s, _, _| {
-                        if s.live.is_some() {
-                            return s.notice("Music videos are not in this version yet.");
-                        }
-                        s.video = !s.video;
-                        s.panel = Panel::Art;
-                    })),
-            );
+            right = right.flex_1().child(self.video_controls(cx));
         } else if !gated {
             if let Some(key) = self.page_key().filter(|_| l.w - l.left - l.right - l.queue > 640.) {
                 let (k1, k2) = (key.clone(), key.clone());
@@ -218,7 +205,8 @@ impl Sakura {
         if over && tabs_below {
             bar = bar.child(centre().absolute().left_0().right_0().top(u(BAR_H)).child(self.panel_tabs(cx)));
         }
-        bar
+        // Over a video it steps aside with the other controls.
+        bar.when(over && self.video, |d| d.opacity(self.controls_shown()))
     }
 
     fn panel_tabs(&self, cx: &Cx) -> Div {
@@ -238,8 +226,7 @@ impl Sakura {
                 .hover(|s| s.bg(th.glass_hover()).text_color(th.white(1.)))
                 .child(label)
                 .on_click(act(cx, move |s, _, _| {
-                    s.panel = panel;
-                    s.lyric_line.set(None);
+                    s.pick_panel(panel);
                 }))
         };
         row()
