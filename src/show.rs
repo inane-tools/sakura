@@ -58,6 +58,17 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     live.pairs.insert(song.to_owned(), Some(video.to_owned()));
                 }
             }
+            // Rests the pointer somewhere, to look at labels.
+            "hover" => {
+                if let Some((x, y)) = v.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                    let position = point(px(x), px(y));
+                    window.defer(cx, move |window, cx| {
+                        let event = gpui::MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() };
+                        window.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                    });
+                }
+            }
+            "compact" => app.settings.compact_sidebar = on,
             "log" => app.log_playing(&v),
             "page" => app.go(match v.as_str() {
                 "explore" => Page::Explore,
@@ -169,7 +180,6 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     _ => Gate::Disclaimer,
                 })
             }
-            "compact" => app.settings.compact_sidebar = on,
             "right" => app.settings.sidebar_right = on,
             "noqueue" => app.settings.queue_hidden = on,
             "nowindow" => app.settings.window_controls = !on,

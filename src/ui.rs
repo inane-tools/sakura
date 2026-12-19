@@ -161,22 +161,23 @@ struct Tip(SharedString);
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let th = t();
-        app_font(div())
-            .ml(u(10.))
-            .mt(u(14.))
+        let card = app_font(div())
             .max_w(u(320.))
-            .px(u(10.))
-            .py(u(5.))
+            .px(u(8.))
+            .py(u(4.))
             .rounded(u(8.))
             .bg(th.chrome())
             .border_1()
             .border_color(th.chrome_edge())
-            .shadow(drop_shadow(10., 28., 0.4))
+            .shadow(drop_shadow(6., 18., 0.35))
             .text_size(u(12.))
             .line_height(u(17.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(th.white(1.))
-            .child(self.0.clone())
+            .child(self.0.clone());
+        // Below the pointer, like the system's own. Padding rather than a margin, so that it counts
+        // when the window's edges push the label back in.
+        div().pt(u(20.)).pb(u(4.)).px(u(4.)).child(card)
     }
 }
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {

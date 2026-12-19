@@ -64,6 +64,7 @@ impl Sakura {
                 .text_color(if on { th.white(1.) } else { th.z(400) })
                 .when(tabs.len() > 1, |d| d.cursor_pointer().glow(|s| s.text_color(th.white(1.))))
                 .child(label)
+                .when(value == Tab::Queue, |d| d.tooltip(tip(format!("{} queued", self.queue.upcoming().len()))))
                 .when(on, |d| d.child(div().absolute().left(u(4.)).right(u(4.)).bottom(u(6.)).h(u(2.)).rounded_full().bg(th.accent())))
                 .on_click(act(cx, move |s, _, _| {
                     if popup {
@@ -129,6 +130,7 @@ impl Sakura {
                         .truncate()
                         .cursor_pointer()
                         .hover(|s| s.underline())
+                        .tooltip(tip(format!("Open {title}")))
                         .child(title.clone())
                         .on_click(act(cx, move |s, _, _| s.go(page.clone()))),
                 )
@@ -178,7 +180,7 @@ impl Sakura {
         let Some(track) = self.queue.track().and_then(|id| self.lib.track(id)) else {
             return div().py(u(24.)).text_center().text_size(u(12.)).text_color(th.z(500)).child("Nothing is playing.");
         };
-        let pill = |id: &'static str, picture: Div, label: String, page: Page| {
+        let pill = |id: &'static str, picture: Div, hint: &str, label: String, page: Page| {
             row()
                 .id(id)
                 .min_w_0()
@@ -194,6 +196,7 @@ impl Sakura {
                 .text_color(th.z(200))
                 .cursor_pointer()
                 .glow(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
+                .tooltip(tip(format!("{hint} {label}")))
                 .child(picture)
                 .child(div().min_w_0().truncate().child(label))
                 .on_click(act(cx, move |s, _, _| s.go(page.clone())))
@@ -217,15 +220,15 @@ impl Sakura {
         col()
             .w_full()
             .child(div().mt(u(4.)).child(art(&track.art, width, 12.)))
-            .child(heading(track.title.clone(), 22., FontWeight::EXTRA_BOLD).mt(u(16.)).truncate().line_height(u(28.)))
+            .child(heading(track.title.clone(), 22., FontWeight::EXTRA_BOLD).id("song-title").tooltip(tip(track.title.clone())).mt(u(16.)).truncate().line_height(u(28.)))
             .child(div().mt(u(2.)).text_size(u(13.)).text_color(th.z(400)).child(self.artist_links("song", track, cx)))
             .child(
                 row()
                     .mt(u(12.))
                     .flex_wrap()
                     .gap(u(8.))
-                    .children(lead.map(|a| pill("song-artist", art(&a.art, 24., 12.), a.name.clone(), Page::Artist(a.id.clone()))))
-                    .children(album.map(|a| pill("song-album", art(&a.art, 24., 12.), a.title.clone(), Page::Album(a.id.clone())))),
+                    .children(lead.map(|a| pill("song-artist", art(&a.art, 24., 12.), "More from", a.name.clone(), Page::Artist(a.id.clone()))))
+                    .children(album.map(|a| pill("song-album", art(&a.art, 24., 12.), "Go to album", a.title.clone(), Page::Album(a.id.clone())))),
             )
             .child(
                 col()

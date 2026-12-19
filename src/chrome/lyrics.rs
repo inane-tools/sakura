@@ -12,13 +12,27 @@ use gpui::prelude::*;
 use gpui::*;
 use std::time::{Duration, Instant};
 
-/// Romaji under each word, like furigana below the line.
-fn ruby(read: &Reading, size: f32) -> Div {
-    let pieces = read.pieces.iter().map(|(text, romaji, space)| {
-        col().items_center().when(*space, |d| d.mr(u(size * 0.3))).child(text.clone()).when(!romaji.is_empty(), |d| {
-            d.child(div().text_size(u(size * 0.45)).line_height(u(size * 0.675)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(romaji.clone()))
-        })
-    });
+/// How far through line `i` the singing is, for lyrics without word times: evenly until the next line.
+pub fn line_progress(lines: &[LyricLine], i: usize, now: f32, duration: f32) -> f32 {
+    let start = lines[i].t;
+    let end = lines.get(i + 1).map_or((start + 5.).min(duration), |n| n.t);
+    ((now - start) / (end - start).max(0.001)).clamp(0., 1.)
+}
+
+/// Romaji under each word, like furigana below the line. `k` of it is filled with `lit`.
+fn ruby(read: &Reading, size: f32, color: Hsla, k: f32, lit: Hsla) -> Div {
+    let long = |s: &str| s.chars().count() as f32;
+    let total = read.pieces.iter().map(|p| long(&p.0)).sum::<f32>();
+    let mut before = 0.;
+    let pieces =
+        read.pieces.iter().map(move |(text, romaji, space)| {
+            let part = ((total * k - before) / long(text).max(1.)).clamp(0., 1.);
+            before += long(text);
+            let sung = |s: &String| Sung::new(s.clone(), color).filled(part, lit);
+            col().items_center().when(*space, |d| d.mr(u(size * 0.3))).child(sung(text)).when(!romaji.is_empty(), |d| {
+                d.child(div().text_size(u(size * 0.45)).line_height(u(size * 0.675)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(sung(romaji)))
+            })
+        });
     div().flex().flex_wrap().justify_center().children(pieces)
 }
 
@@ -67,6 +81,7 @@ impl Sakura {
                 .shadow(drop_shadow(8., 20., 0.25))
                 .child(phf("microphone-stage", 16.).text_color(th.accent()))
                 .child(div().min_w_0().overflow_hidden().child(fly_in(div().truncate().child(text), id, 4., 160)))
+                .tooltip(tip("Expand lyrics"))
                 .on_click(open)
                 .into_any_element(),
         )
@@ -111,7 +126,7 @@ impl Sakura {
         let active = self.lyric_at();
         self.follow_lyrics(key, active, window);
         let readings = self.lyrics_id().filter(|_| self.settings.romanized).and_then(|id| self.lib.readings.get(&id));
-        if self.playing && self.settings.word_timing && active.is_some_and(|i| !lines[i].words.is_empty()) {
+        if self.playing && active.is_some_and(|i| !lines[i].text.is_empty()) {
             window.request_animation_frame();
         }
         let big = !compact && self.lay.w >= 640.;
@@ -141,12 +156,21 @@ impl Sakura {
             // The colour eases over; the letters stay where they are, sung or not.
             let k = if untimed { 0. } else { tween(("lyric-lit", i), f32::from(u8::from(on)), 220., cubic_out) };
             let color = blend(th.z(200), th.accent(), k);
+            // A rest has nothing to fill: its note simply lights up.
+            let part = if !on {
+                0.
+            } else if line.text.is_empty() {
+                k
+            } else {
+                line_progress(lines, i, now, self.duration())
+            };
             let label: AnyElement = match read {
-                Some(read) if !words => ruby(read, size).into_any_element(),
+                Some(read) if !words => ruby(read, size, if on { th.z(200) } else { color }, part, th.accent()).into_any_element(),
                 _ if words => {
                     let sung = Sung::new(line.words.iter().map(|w| w.text.as_str()).collect::<String>(), if on { th.z(200) } else { color });
                     if on { sung.words(&line.words, now, th.accent()) } else { sung }.into_any_element()
                 }
+                _ if on => Sung::new(text, th.z(200)).filled(part, th.accent()).into_any_element(),
                 _ => Sung::new(text, color).into_any_element(),
             };
             // A line that fills word by word has its romaji below it instead.
@@ -180,5 +204,19 @@ impl Sakura {
         let from = self.lyrics_id().and_then(|id| self.lib.lyrics_from.get(&id)).cloned().unwrap_or_else(|| "Made-up lyrics".into());
         let list = list.child(div().mt(u(32.)).text_size(u(10.)).text_color(th.z(400)).child(from)).child(div().h(u(edge)));
         div().flex_1().min_h_0().w_full().child(list).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LyricLine, line_progress};
+
+    #[test]
+    fn a_line_fills_until_the_next_one() {
+        let line = |t: f32| LyricLine { t, text: "la".into(), words: vec![] };
+        let lines = [line(10.), line(14.)];
+        assert_eq!([9., 10., 11., 13., 14., 20.].map(|now| line_progress(&lines, 0, now, 60.)), [0., 0., 0.25, 0.75, 1., 1.]);
+        assert_eq!(line_progress(&lines, 1, 16.5, 60.), 0.5, "the last gets five seconds");
+        assert_eq!(line_progress(&lines, 1, 15., 16.), 0.5, "or what is left of the song");
     }
 }

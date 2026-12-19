@@ -41,7 +41,8 @@ struct Tween {
 }
 impl Tween {
     fn now(&self) -> f32 {
-        let t = self.at.elapsed().as_secs_f32() * 1000. / self.ms;
+        // Nothing over nothing is not a number, and would stay one for the whole animation.
+        let t = if self.ms > 0. { self.at.elapsed().as_secs_f32() * 1000. / self.ms } else { 1. };
         if t >= 1. { self.to } else { self.from + (self.to - self.from) * (self.curve)(t) }
     }
     fn moving(&self) -> bool {
@@ -129,6 +130,10 @@ impl Default for Stage {
     }
 }
 impl<T: Clone> Keep<T> {
+    /// What was drawn last.
+    pub fn last(&self) -> Option<&T> {
+        self.0.as_ref()
+    }
     /// What to draw for `now`. `key` names one opening, so another one comes in from the start.
     pub fn step(&mut self, now: Option<&T>, key: impl Fn(&T) -> String, enter: f32, leave: f32) -> (Option<T>, Stage) {
         let shown = now.cloned().or_else(|| self.0.take());
@@ -275,6 +280,14 @@ mod tests {
         assert!(!busy());
         again();
         assert!(busy());
+    }
+
+    #[test]
+    fn values_are_numbers_from_the_first_instant() {
+        begin_frame();
+        for i in 0..20_000_usize {
+            assert!(once(i, 1000., cubic_out) < 0.5);
+        }
     }
 
     #[test]

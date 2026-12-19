@@ -1,7 +1,7 @@
 //! Music videos in the expanded player: which song has one, the picture, the controls that step
 //! aside for it, and lyrics as captions. Collapsed, the same song plays as plain sound.
 use crate::app::*;
-use crate::chrome::{Sung, Zoom, words_progress};
+use crate::chrome::{Sung, Zoom, line_progress, words_progress};
 use crate::live::Load;
 use crate::motion::*;
 use crate::state::*;
@@ -342,11 +342,7 @@ impl Sakura {
             let alpha = tween(part("alpha"), alpha, 320., sine) * come;
 
             let sung = match at {
-                Some(at) if i == at && (l.words.is_empty() || !self.settings.word_timing) => {
-                    // Without word times the line fills evenly until the next one.
-                    let end = lines.get(i + 1).map_or((l.t + 5.).min(self.duration()), |n| n.t);
-                    ((now - l.t) / (end - l.t).max(0.001)).clamp(0., 1.)
-                }
+                Some(at) if i == at && (l.words.is_empty() || !self.settings.word_timing) => line_progress(lines, i, now, self.duration()),
                 Some(at) if i == at => words_progress(&l.words, now),
                 _ => f32::from(u8::from(i < next)),
             };

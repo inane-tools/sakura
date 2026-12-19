@@ -31,6 +31,18 @@ fn popularity(plays: u64, min: u64, max: u64) -> usize {
     1 + ((plays - min) as f32 / (max - min) as f32 * 4.).round() as usize
 }
 /// Columns of at least `min` that fit `width` with `gap` between them, and their width.
+/// 1234567 as 1,234,567.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out
+}
 fn columns(width: f32, min: f32, gap: f32) -> (usize, f32) {
     let n = ((width + gap) / (min + gap)).floor().max(1.);
     (n as usize, (width - gap * (n - 1.)) / n)
@@ -84,7 +96,7 @@ impl Sakura {
     }
 
     /// The black circle that fades in over a card's art.
-    fn card_play(&self, key: &str, id: String, big: bool, cx: &Cx) -> Stateful<Div> {
+    fn card_play(&self, key: &str, title: &str, id: String, big: bool, cx: &Cx) -> Stateful<Div> {
         let key = key.to_owned();
         let card = SharedString::from(id.clone());
         centre()
@@ -98,6 +110,7 @@ impl Sakura {
             .text_color(WHITE.solid())
             .opacity(0.)
             .glow_with(card, |s| s.opacity(1.))
+            .tooltip(tip(format!("Play {title}")))
             .child(phf("play", if big { 24. } else { 18. }))
             .on_click(act(cx, move |s, _, _| s.play_key(&key, false)))
     }
@@ -124,7 +137,8 @@ impl Sakura {
             .rounded(u(if hero { 24. } else { 20. }))
             .cursor_pointer()
             .glow(|s| s.bg(th.white(0.05)))
-            .child(div().relative().child(art_zoom(&item.art, side, radius, glow_of(SharedString::from(id.clone())))).child(self.card_play(&item.key, id, hero, cx)))
+            .tooltip(tip(format!("{} {}", if item.key.starts_with("song:") { "Play" } else { "Open" }, item.title)))
+            .child(div().relative().child(art_zoom(&item.art, side, radius, glow_of(SharedString::from(id.clone())))).child(self.card_play(&item.key, &item.title, id, hero, cx)))
             .child(
                 col()
                     .mt(u(8.))
@@ -157,6 +171,7 @@ impl Sakura {
             .rounded(u(16.))
             .cursor_pointer()
             .glow(|s| s.bg(th.white(0.05)))
+            .tooltip(tip(format!("Play {}", item.title)))
             .child(div().relative().flex_none().child(art(&item.art, 48., 8.)).child(
                 centre().absolute().inset_0().rounded(u(8.)).bg(BLACK.a(0.65)).text_color(WHITE.solid()).opacity(0.).glow_with(id, |s| s.opacity(1.)).child(phf("play", 18.)),
             ))
@@ -301,9 +316,19 @@ impl Sakura {
                             .when(!meta.is_empty(), |d| d.child(chip().min_w_0().text_color(th.z(300)).child(div().truncate().child(meta.join(" · ")))))
                             .children(creator),
                     )
-                    .child(heading(title.to_owned(), 28., FontWeight::EXTRA_BOLD).mt(u(8.)).truncate().line_height(u(36.)))
+                    .child(heading(title.to_owned(), 28., FontWeight::EXTRA_BOLD).id("heading").tooltip(tip(title.to_owned())).mt(u(8.)).truncate().line_height(u(36.)))
                     .when(!description.is_empty(), |d| {
-                        d.child(div().mt(u(4.)).truncate().text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(description.to_owned()))
+                        d.child(
+                            div()
+                                .id("description")
+                                .tooltip(tip(description.to_owned()))
+                                .mt(u(4.))
+                                .truncate()
+                                .text_size(u(12.))
+                                .line_height(u(18.))
+                                .text_color(th.z(500))
+                                .child(description.to_owned()),
+                        )
                     }),
             )
             .children(buttons)
@@ -375,8 +400,8 @@ impl Sakura {
             .child(div().w(u(24.)).text_center().child("#"))
             .child(div().w(u(40.)))
             .child(div().flex_1().child("TITLE"))
-            .when(popular, |d| d.child(div().w(u(64.)).text_center().child("POPULARITY")))
-            .child(div().w(u(48.)).flex().justify_end().child(ph("clock", 13.)))
+            .when(popular, |d| d.child(div().id("popularity").w(u(64.)).text_center().tooltip(tip("Relative YouTube plays within this album")).child("POPULARITY")))
+            .child(div().id("duration").w(u(48.)).flex().justify_end().tooltip(tip("Duration")).child(ph("clock", 13.)))
     }
 
     /// Plays `list` from the clicked row. `source` is what the queue says it came from.
@@ -413,7 +438,13 @@ impl Sakura {
             );
             let bars = popular.then(|| {
                 let level = popularity(track.plays, min, max);
-                centre().flex_none().w(u(64.)).gap(u(3.)).children((1..=5).map(|b| div().w(u(3.)).h(u(12.)).rounded(u(1.)).bg(if b <= level { th.z(400) } else { th.white(0.1) })))
+                centre()
+                    .id(("bars", i))
+                    .tooltip(tip(format!("{} plays · {level} of 5 popularity bars within this album", grouped(track.plays))))
+                    .flex_none()
+                    .w(u(64.))
+                    .gap(u(3.))
+                    .children((1..=5).map(|b| div().w(u(3.)).h(u(12.)).rounded(u(1.)).bg(if b <= level { th.z(400) } else { th.white(0.1) })))
             });
             Some(
                 row()
@@ -597,7 +628,7 @@ fn more_page(target: &str, title: &str) -> Page {
 
 #[cfg(test)]
 mod tests {
-    use super::{columns, covers_rows, more_page, popularity, rows_near};
+    use super::{columns, covers_rows, grouped, more_page, popularity, rows_near};
     use crate::state::Page;
     use gpui::{Bounds, point, px, size};
 
@@ -625,6 +656,7 @@ mod tests {
         assert_eq!(popularity(60, 10, 110), 3);
         assert_eq!(popularity(110, 10, 110), 5);
         assert_eq!(popularity(7, 7, 7), 3);
+        assert_eq!((grouped(7), grouped(1000), grouped(1234567)), ("7".into(), "1,000".into(), "1,234,567".into()));
     }
     #[test]
     fn columns_fill_the_width() {

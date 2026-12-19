@@ -997,7 +997,7 @@ impl Sakura {
 
     /// Takes over what the player says: where it is, and whether the song ended or failed.
     fn poll_player(&mut self, cx: &mut Cx) {
-        let now = self.queue.now();
+        let (now, guess) = (self.queue.now(), self.now());
         let Some(live) = &mut self.live else { return };
         if live.loaded.is_none() || live.loaded != now {
             return;
@@ -1007,7 +1007,11 @@ impl Sakura {
         match s.phase {
             Phase::Ready => {
                 if live.seek.is_none() && !matches!(self.drag, Some(crate::shell::Drag::Seek(_))) {
-                    self.position = s.position;
+                    // The sound goes out in chunks, so its position jumps a little. Following it gently keeps
+                    // lyrics filling evenly.
+                    let off = s.position - guess;
+                    let close = self.playing && !self.frozen && off.abs() < 0.25;
+                    self.position = if close { guess + off * 0.1 } else { s.position };
                     self.ticked = Instant::now();
                 }
                 live.failures = 0;

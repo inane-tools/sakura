@@ -44,6 +44,14 @@ pub enum Dialog {
     Shortcuts,
 }
 
+/// A row's name and note, shown beside it.
+#[derive(Clone)]
+pub struct SideTip {
+    pub row: Bounds<Pixels>,
+    pub title: SharedString,
+    pub note: SharedString,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gate {
     Disclaimer,
@@ -115,6 +123,12 @@ pub struct Sakura {
     pub media_seconds: Option<f32>,
     pub drawer: bool,
     pub popup: Option<Popup>,
+    /// The pointer is over the volume button, or over its popup.
+    pub volume_over: [bool; 2],
+    /// Counts the pointer's comings and goings there, so an old wait can't close the popup.
+    pub volume_turn: u64,
+    /// The label beside a row of the narrow sidebar.
+    pub side_tip: Option<SideTip>,
     popup_closed: Option<(Popup, Instant)>,
     pub menu: Option<Menu>,
     pub dialog: Option<Dialog>,
@@ -236,6 +250,9 @@ impl Sakura {
             popup: None,
             popup_closed: None,
             menu: None,
+            volume_over: [false; 2],
+            volume_turn: 0,
+            side_tip: None,
             dialog: None,
             search_open: false,
             search_filter: 0,
