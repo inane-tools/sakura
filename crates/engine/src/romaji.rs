@@ -2,7 +2,9 @@
 use lindera::dictionary::load_dictionary;
 use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
+use regex_lite::Regex;
 use std::borrow::Cow;
+use std::sync::LazyLock;
 use wana_kana::ConvertJapanese;
 
 fn kana(c: char) -> bool {
@@ -14,6 +16,17 @@ fn japanese(s: &str) -> bool {
 /// Lyrics are Japanese when some line has kana: Chinese has none.
 pub fn is_japanese(lines: &[String]) -> bool {
     lines.iter().any(|l| l.chars().any(kana))
+}
+/// Whether lyrics look like Japanese already written in Latin letters: nearly every word can be spelt
+/// in kana. Some Spanish or Italian passes too, so this is a reason to look further, not proof.
+pub fn is_romaji(lines: &[String]) -> bool {
+    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:(?:[kstpgdbc]?(?:[kgnhbpmr]y|sh|ch|ts|[kgsztdnhbpmyrwfj]))?[aeiouāīūēō]|n)+$").expect("a fixed pattern"));
+    let (mut words, mut spelt) = (0, 0);
+    for word in lines.iter().flat_map(|l| l.split(|c: char| !c.is_alphabetic())).filter(|w| !w.is_empty()) {
+        words += 1;
+        spelt += usize::from(WORD.is_match(&word.to_lowercase()));
+    }
+    words >= 10 && spelt * 4 >= words * 3
 }
 
 /// One line read aloud.
@@ -154,6 +167,15 @@ mod tests {
             assert_eq!(r.line, *romaji, "{text}");
             assert_eq!(r.pieces.iter().map(|p| p.0.as_str()).collect::<String>(), *text);
         }
+    }
+
+    #[test]
+    fn romaji_is_told_from_other_lyrics() {
+        let is = |t: &str| is_romaji(&t.lines().map(str::to_owned).collect::<Vec<_>>());
+        assert!(is("Lemon - Kenshi Yonezu\nYume naraba dore hodo yokatta deshou\nImada ni anata no koto wo yume ni miru\nWasureta mono wo tori ni kaeru you ni"));
+        assert!(!is("If it were a dream how much better would it have been\nI still see you in my dreams"));
+        assert!(!is("夢ならばどれほどよかったでしょう"));
+        assert!(!is("La la la"));
     }
 
     #[test]
