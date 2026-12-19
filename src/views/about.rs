@@ -9,10 +9,10 @@ use gpui::prelude::*;
 use gpui::*;
 use std::sync::OnceLock;
 
-pub const DISCLAIMER: &str = "Cherry is an unofficial client and is not affiliated with, endorsed by, or associated with \
+pub const DISCLAIMER: &str = "Cherry Sakura is an unofficial client and is not affiliated with, endorsed by, or associated with \
 YouTube, Google or YouTube Music. All trademarks and content belong to their respective owners. \
-Cherry needs your own account and a valid Premium subscription to play music. You are responsible \
-for how you use Cherry and for any consequences, including any effect on your account. \
+Cherry Sakura needs your own account and a valid Premium subscription to play music. You are responsible \
+for how you use Cherry Sakura and for any consequences, including any effect on your account. \
 The software is provided as is, without warranty of any kind.";
 
 const TAGLINE: &str = "“fully automated selfish and hedonistic software development”";
@@ -94,7 +94,7 @@ pub fn city_wash(accent: Rgb, rem: Pixels) -> impl IntoElement {
 }
 
 pub fn logo(size: f32) -> Img {
-    img(SharedString::from("brand/logo.png")).flex_none().size(u(size))
+    bundled("brand/logo.png", size, size)
 }
 pub fn brand(name: &str, size: f32) -> Svg {
     svg().flex_none().size(u(size)).path(SharedString::from(format!("brand/{name}.svg")))
@@ -153,7 +153,7 @@ impl Sakura {
             )
         };
         let mark = |n: &str| brand(n, 16.).text_color(th.z(300)).into_any_element();
-        let face = img(SharedString::from("brand/jannuary.jpg")).size(u(24.)).rounded_full().into_any_element();
+        let face = bundled("brand/jannuary.jpg", 24., 24.).rounded_full().into_any_element();
         col()
             .gap(u(16.))
             .text_size(u(11.))
@@ -231,7 +231,7 @@ impl Sakura {
                         .text_size(u(11.))
                         .line_height(relative(1.625))
                         .text_color(th.z(400))
-                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Cherry."),
+                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Cherry Sakura."),
                 ),
             );
         let footer = row()
@@ -258,7 +258,7 @@ impl Sakura {
                     .child(self.fold_section(
                         "credits",
                         "Contributors & Open Source",
-                        "The people who helped, and the projects Cherry is built on.",
+                        "The people who helped, and the projects Cherry Sakura is built on.",
                         None,
                         || credits.into_any_element(),
                         cx,
@@ -270,5 +270,5 @@ impl Sakura {
 }
 
 pub fn inane_mark() -> Img {
-    img(SharedString::from("brand/inane-mark.webp")).flex_none().h(u(28.)).w(u(30.4))
+    bundled("brand/inane-mark.webp", 30.4, 28.)
 }

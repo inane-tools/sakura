@@ -178,7 +178,7 @@ impl Sakura {
         let Some(track) = self.queue.track().and_then(|id| self.lib.track(id)) else {
             return div().py(u(24.)).text_center().text_size(u(12.)).text_color(th.z(500)).child("Nothing is playing.");
         };
-        let pill = |id: &'static str, picture: Img, label: String, page: Page| {
+        let pill = |id: &'static str, picture: Div, label: String, page: Page| {
             row()
                 .id(id)
                 .min_w_0()

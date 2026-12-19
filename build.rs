@@ -21,4 +21,11 @@ fn main() {
     // Set by packagers who want the same file twice.
     let now = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse().ok()).unwrap_or(now);
     println!("cargo:rustc-env=SAKURA_BUILD_DATE={}", utc(now as i64));
+    #[cfg(windows)]
+    {
+        // What the taskbar, Task Manager and the volume mixer show.
+        let mut about = winresource::WindowsResource::new();
+        about.set_icon("packaging/sakura.ico").set("FileDescription", "Cherry Sakura").set("ProductName", "Cherry Sakura");
+        about.compile().expect("the icon could not be added");
+    }
 }
