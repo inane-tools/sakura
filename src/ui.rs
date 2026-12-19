@@ -84,8 +84,19 @@ fn art_path(id: &str, px: f32) -> SharedString {
     format!("art/{dir}{id}.jpg").into()
 }
 /// Square artwork of a fixed size. Picks the copy closest to the size, as GPUI has no mipmaps.
-pub fn art(id: &str, px: f32, radius: f32) -> Img {
-    art_fill(id, px, radius).flex_none().size(u(px))
+pub fn art(id: &str, px: f32, radius: f32) -> Div {
+    let place = div().flex_none().size(u(px));
+    if !id.is_empty() && !covers::failed(id) {
+        return place.child(art_fill(id, px, radius));
+    }
+    // Round ones are people.
+    let icon = if radius >= px / 2. { "user" } else { "music-notes" };
+    place.flex().items_center().justify_center().rounded(u(radius)).bg(t().art.solid()).text_color(t().z(500)).child(phd(icon, (px * 0.45).round()))
+}
+
+/// A picture that comes with the app, in a box of this size.
+pub fn bundled(path: &str, width: f32, height: f32) -> Img {
+    web(covers::bundled(path, width, height)).flex_none().w(u(width)).h(u(height))
 }
 /// Artwork filling its square parent, whatever its own shape; `px` only chooses which copy to load.
 pub fn art_fill(id: &str, px: f32, radius: f32) -> Img {

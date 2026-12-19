@@ -24,7 +24,7 @@ impl Sakura {
             Page::Explore => plain("Explore"),
             Page::Library => plain("Library"),
             Page::Settings => plain("Settings"),
-            Page::About => plain("About Cherry"),
+            Page::About => plain("About Cherry Sakura"),
             Page::Browse(title) => plain(self.browse_title(title)),
             Page::Profile => {
                 let c = &self.lib.channels[self.channel];
@@ -124,8 +124,8 @@ impl Sakura {
             if !over && room > 300. {
                 let h = self.heading();
                 let mark = match &h.art {
-                    Some((id, round)) => art(id, 20., if *round { 10. } else { 4. }),
-                    None => img("brand/logo.png").size(u(20.)).flex_none(),
+                    Some((id, round)) => art(id, 20., if *round { 10. } else { 4. }).into_any_element(),
+                    None => crate::views::logo(20.).into_any_element(),
                 };
                 pill = pill.child(
                     row()

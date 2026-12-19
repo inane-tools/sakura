@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-pub const APP_NAME: &str = "Cherry";
+pub const APP_NAME: &str = "Cherry Sakura";
 pub use crate::release::VERSION;
 const THEME_EASE_MS: f32 = 300.;
 

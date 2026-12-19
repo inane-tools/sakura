@@ -109,9 +109,11 @@ impl Sakura {
                 Self::app_line().into_any_element(),
                 Self::app_row("menu-settings", icon("gear-six"), "Settings", None).on_click(act(cx, |s, _, _| s.go(Page::Settings))).into_any_element(),
                 Self::app_row("menu-keys", icon("keyboard"), "Keyboard shortcuts", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Shortcuts, w, cx))).into_any_element(),
-                Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Cherry", None).on_click(act(cx, |s, _, _| s.go(Page::About))).into_any_element(),
+                Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Cherry Sakura", None)
+                    .on_click(act(cx, |s, _, _| s.go(Page::About)))
+                    .into_any_element(),
                 Self::app_line().into_any_element(),
-                Self::app_row("menu-quit", icon("sign-out"), "Quit Cherry", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
+                Self::app_row("menu-quit", icon("sign-out"), "Quit Cherry Sakura", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
             ],
             Popup::Channels => {
                 let back = Self::app_row("menu-back", icon("caret-left"), "Switch account", None)

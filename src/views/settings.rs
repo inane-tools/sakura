@@ -18,7 +18,7 @@ const STAGES: [(&str, &str); 6] = [
     ("Up to date", "You’re up to date."),
     ("Available", "A new version is available."),
     ("Downloading", "Downloading · 42%"),
-    ("Ready", "Ready. Installing will close and restart Cherry."),
+    ("Ready", "Ready. Installing will close and restart Cherry Sakura."),
     ("Installing", "Installing and restarting…"),
 ];
 const UP_TO_DATE: usize = 1;
@@ -235,7 +235,7 @@ impl Sakura {
             .child(
                 col()
                     .flex_1()
-                    .child(div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("About Cherry"))
+                    .child(div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("About Cherry Sakura"))
                     .child(div().text_size(u(11.)).text_color(th.z(500)).child(format!("v{VERSION} {} · {}", release::codename(VERSION), release::BUILD_DATE))),
             )
             .child(ph("caret-right", 16.).text_color(th.z(500)))
@@ -432,7 +432,7 @@ impl Sakura {
                 .child(lastfm)
                 .into_any_element()
         };
-        self.fold_section("integrations", "Integrations", "Connect Cherry to the services you use.", Some(badges), body, cx)
+        self.fold_section("integrations", "Integrations", "Connect Cherry Sakura to the services you use.", Some(badges), body, cx)
     }
 
     fn appearance_settings(&self, cx: &Cx) -> Div {
@@ -643,7 +643,7 @@ impl Sakura {
 
     fn data_settings(&self, cx: &Cx) -> Div {
         let th = t();
-        self.card_section("Data & Cache", "Everything Cherry keeps on this device.")
+        self.card_section("Data & Cache", "Everything Cherry Sakura keeps on this device.")
             .child(div().mt(u(16.)).child(line(
                 small("Local data: settings, sign-in, playlists and browser caches"),
                 div().flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{:.1} MB", self.stored_mb())),
@@ -754,7 +754,7 @@ impl Sakura {
                     )
                 })
             });
-        self.card_section("Updates", "New versions of Cherry, checked at startup.")
+        self.card_section("Updates", "New versions of Cherry Sakura, checked at startup.")
             .child(
                 row()
                     .mt(u(16.))
@@ -770,7 +770,7 @@ impl Sakura {
                                     .text_size(u(14.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(th.white(1.))
-                                    .child(format!("Cherry {version}"))
+                                    .child(format!("Cherry Sakura {version}"))
                                     .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(release::codename(&version))),
                             )
                             .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(status.to_owned()))

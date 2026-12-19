@@ -4,9 +4,10 @@ use crate::theme::{Rgb, dominant_colour};
 use engine::client::Client;
 use futures_channel::mpsc::UnboundedSender;
 use gpui::{RenderImage, Window};
+use image::DynamicImage;
 use image::imageops::FilterType;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -21,6 +22,9 @@ const KEPT: usize = 32 << 20;
 const KEPT_FILES: u64 = 64 << 20;
 const WORKERS: usize = 4;
 
+/// Above this many pixels a picture may follow a window being resized, so sizes are fetched one at a time.
+const LARGE: u32 = 300;
+
 type Key = (String, u32);
 enum Slot {
     Waiting,
@@ -34,6 +38,7 @@ pub struct Loaded {
 struct Covers {
     slots: HashMap<Key, Slot>,
     colours: HashMap<String, Option<Rgb>>,
+    failed: HashSet<String>,
     jobs: Option<Sender<Key>>,
     bytes: usize,
     /// Device pixels per layout pixel.
@@ -42,7 +47,7 @@ struct Covers {
 }
 thread_local! {
     // Only the interface's thread draws.
-    static COVERS: RefCell<Covers> = RefCell::new(Covers { slots: HashMap::new(), colours: HashMap::new(), jobs: None, bytes: 0, scale: 1., old: vec![] });
+    static COVERS: RefCell<Covers> = RefCell::new(Covers { slots: HashMap::new(), colours: HashMap::new(), failed: HashSet::new(), jobs: None, bytes: 0, scale: 1., old: vec![] });
 }
 
 pub fn is_web(art: &str) -> bool {
@@ -87,7 +92,9 @@ fn work(queue: &Mutex<Receiver<Key>>, client: &Client, folder: &Path, done: &Unb
         let Ok(key) = job else { return };
         let blur = key.1 == BLUR;
         let px = if blur { 96 } else { key.1 };
-        let picture = addresses(&key.0, px).iter().find_map(|url| {
+        // Downloaded in a few sizes only, so one file serves several places.
+        let ask = [64, 96, 160, 256, 400, 544].into_iter().find(|s| *s >= px).unwrap_or(1080);
+        let picture = addresses(&key.0, ask).iter().find_map(|url| {
             let mut hash = DefaultHasher::new();
             url.hash(&mut hash);
             let file = folder.join(format!("{:016x}", hash.finish()));
@@ -125,14 +132,50 @@ fn addresses(url: &str, px: u32) -> Vec<String> {
     list
 }
 
+/// GPUI only blends the four nearest pixels, which leaves jagged edges on anything drawn much smaller
+/// than it is. So pictures are shrunk here, to the very pixels they will cover.
+fn shrink(picture: DynamicImage, width: u32, height: u32) -> DynamicImage {
+    if !picture.color().has_alpha() {
+        return picture.resize_exact(width, height, FilterType::CatmullRom);
+    }
+    // Weighted by alpha: the colour of clear pixels would otherwise show as a rim.
+    let mut picture = picture.into_rgba32f();
+    picture.pixels_mut().for_each(|p| (0..3).for_each(|i| p.0[i] *= p.0[3]));
+    let mut picture = image::imageops::resize(&picture, width, height, FilterType::CatmullRom);
+    picture.pixels_mut().filter(|p| p.0[3] > 0.).for_each(|p| (0..3).for_each(|i| p.0[i] = (p.0[i] / p.0[3]).clamp(0., 1.)));
+    DynamicImage::from(picture).into_rgba8().into()
+}
+
+/// A picture that comes with the app, for a box of this many layout pixels.
+pub fn bundled(path: &str, width: f32, height: f32) -> Option<Arc<RenderImage>> {
+    COVERS.with_borrow_mut(|c| {
+        let px = (width.min(height) * c.scale).round().max(1.) as u32;
+        let key = (path.to_owned(), px);
+        if let Some(found) = c.want(key.clone(), false) {
+            return Some(found);
+        }
+        let (image, bytes, _) = decode(&crate::Assets::get(path)?.data, px, false)?;
+        let image = Arc::new(image);
+        c.bytes += bytes;
+        c.slots.insert(key, Slot::Ready { image: image.clone(), bytes, used: Instant::now() });
+        Some(image)
+    })
+}
+
+/// Whether the picture could not be had.
+pub fn failed(url: &str) -> bool {
+    COVERS.with_borrow(|c| c.failed.contains(url))
+}
+
 fn decode(bytes: &[u8], px: u32, blur: bool) -> Option<(RenderImage, usize, Option<Rgb>)> {
     let mut picture = image::load_from_memory(bytes).ok()?;
     // Covers fill a square, so the short side decides.
     let short = picture.width().min(picture.height());
-    if short > px + px / 8 {
+    if short > px {
         let k = f64::from(px) / f64::from(short);
         let side = |n: u32| (f64::from(n) * k).round().max(1.) as u32;
-        picture = picture.resize_exact(side(picture.width()), side(picture.height()), FilterType::Triangle);
+        let (width, height) = (side(picture.width()), side(picture.height()));
+        picture = shrink(picture, width, height);
     }
     let colour = dominant_colour(picture.thumbnail_exact(24, 24).to_rgb8().pixels().map(|p| p.0));
     if blur {
@@ -151,25 +194,29 @@ pub fn get(url: &str, px: f32) -> Option<Arc<RenderImage>> {
         return None;
     }
     COVERS.with_borrow_mut(|c| {
-        // A few sizes only, so the same picture is not kept in many almost equal ones.
-        let want = (px * c.scale).ceil() as u32;
-        let size = [64, 96, 160, 256, 400, 544].into_iter().find(|s| *s >= want).unwrap_or(1080);
-        if let Some(found) = c.want((url.to_owned(), size)) {
+        let want = (px * c.scale).round().max(1.) as u32;
+        // While another size of a large one is on its way, this one waits its turn: its arrival redraws.
+        let busy = want > LARGE && c.slots.iter().any(|(k, s)| k.0 == url && k.1 > LARGE && k.1 != want && matches!(s, Slot::Waiting));
+        if let Some(found) = c.want((url.to_owned(), want), !busy) {
             return Some(found);
         }
-        // Until then, any other size of it is better than nothing.
-        c.slots.iter().find_map(|(k, s)| if let Slot::Ready { image, .. } = s { (k.0 == url && k.1 != BLUR).then(|| image.clone()) } else { None })
+        // Until then the closest size there is, rather one too large than too small.
+        let others = c.slots.iter_mut().filter_map(|(k, s)| if let Slot::Ready { image, used, .. } = s { (k.0 == url && k.1 != BLUR).then_some((k.1, image, used)) } else { None });
+        others.min_by_key(|(size, ..)| (*size < want, size.abs_diff(want))).map(|(_, image, used)| {
+            *used = Instant::now();
+            image.clone()
+        })
     })
 }
 
 /// A small blurred copy, to be drawn much larger.
 pub fn blurred(url: &str) -> Option<Arc<RenderImage>> {
-    if is_web(url) { COVERS.with_borrow_mut(|c| c.want((url.to_owned(), BLUR))) } else { None }
+    if is_web(url) { COVERS.with_borrow_mut(|c| c.want((url.to_owned(), BLUR), true)) } else { None }
 }
 
 impl Covers {
-    /// The picture if it is here; otherwise it is asked for.
-    fn want(&mut self, key: Key) -> Option<Arc<RenderImage>> {
+    /// The picture if it is here; otherwise it may be asked for.
+    fn want(&mut self, key: Key, ask: bool) -> Option<Arc<RenderImage>> {
         match self.slots.get_mut(&key) {
             Some(Slot::Ready { image, used, .. }) => {
                 *used = Instant::now();
@@ -178,7 +225,7 @@ impl Covers {
             Some(Slot::Waiting) => {}
             Some(Slot::Failed(at)) if at.elapsed() < Duration::from_secs(60) => {}
             _ => {
-                if let Some(jobs) = &self.jobs {
+                if let Some(jobs) = self.jobs.as_ref().filter(|_| ask) {
                     _ = jobs.send(key.clone());
                     self.slots.insert(key, Slot::Waiting);
                 }
@@ -193,10 +240,23 @@ pub fn store(loaded: Loaded) {
         let slot = match loaded.picture {
             Some((image, bytes, colour)) => {
                 c.colours.insert(loaded.key.0.clone(), colour);
+                c.failed.remove(&loaded.key.0);
+                // Sizes passed through while resizing are not worth keeping.
+                let passed = |k: &Key, s: &Slot| k.0 == loaded.key.0 && k.1 > LARGE && matches!(s, Slot::Ready { used, .. } if used.elapsed() > Duration::from_millis(500));
+                let gone: Vec<_> = c.slots.iter().filter(|(k, s)| passed(k, s)).map(|(k, _)| k.clone()).collect();
+                for key in gone {
+                    if let Some(Slot::Ready { image, bytes, .. }) = c.slots.remove(&key) {
+                        c.bytes -= bytes;
+                        c.old.push(image);
+                    }
+                }
                 c.bytes += bytes;
                 Slot::Ready { image: Arc::new(image), bytes, used: Instant::now() }
             }
-            None => Slot::Failed(Instant::now()),
+            None => {
+                c.failed.insert(loaded.key.0.clone());
+                Slot::Failed(Instant::now())
+            }
         };
         c.slots.insert(loaded.key, slot);
         if c.bytes > KEPT {
@@ -229,11 +289,11 @@ pub fn colour(url: &str) -> Option<Option<Rgb>> {
     COVERS.with_borrow(|c| c.colours.get(url).copied())
 }
 
-/// Once a frame: notes the window's scale and frees dropped pictures from the graphics card.
 /// Lets go of a picture once the frame that may still show it is over.
 pub fn retire(image: Arc<RenderImage>) {
     COVERS.with_borrow_mut(|c| c.old.push(image));
 }
+/// Once a frame: notes the window's scale and frees dropped pictures from the graphics card.
 pub fn begin_frame(window: &mut Window) {
     let scale = window.scale_factor() * f32::from(window.rem_size()) / 16.;
     let old = COVERS.with_borrow_mut(|c| {
@@ -266,5 +326,26 @@ mod tests {
         assert_eq!((picture.size(0).width.0, picture.size(0).height.0, bytes), (128, 64, 128 * 64 * 4));
         assert_eq!(picture.as_bytes(0).unwrap()[..4], [40, 30, 200, 255]);
         assert_eq!(colour.unwrap().to_hex(), "#c81e28");
+    }
+
+    /// Clear pixels are often black underneath; that must not darken the rim.
+    #[test]
+    fn shrinking_keeps_the_rim_clean() {
+        let half = image::RgbaImage::from_fn(64, 64, |x, _| image::Rgba(if x < 31 { [0, 0, 0, 0] } else { [250, 100, 50, 255] }));
+        let small = shrink(half.into(), 16, 16).into_rgba8();
+        let rim: Vec<_> = small.pixels().filter(|p| p.0[3] > 8 && p.0[3] < 250).collect();
+        assert!(!rim.is_empty() && rim.iter().all(|p| p.0[0].abs_diff(250) < 4 && p.0[1].abs_diff(100) < 4), "{rim:?}");
+    }
+
+    #[test]
+    fn the_closest_size_stands_in() {
+        let url = "https://example.com/sizes.jpg";
+        for size in [40, 100, 400] {
+            let image = RenderImage::new(smallvec::smallvec![image::Frame::new(image::RgbaImage::new(size, size))]);
+            store(Loaded { key: (url.to_owned(), size), picture: Some((image, 4, None)) });
+        }
+        let got = |px| get(url, px).unwrap().size(0).width.0;
+        assert_eq!([got(40.), got(60.), got(300.), got(900.)], [40, 100, 400, 400]);
+        assert_eq!(bundled("brand/logo.png", 20., 20.).unwrap().size(0).width.0, 20);
     }
 }

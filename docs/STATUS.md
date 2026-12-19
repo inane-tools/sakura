@@ -13,6 +13,9 @@ Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
 window title, and the update check. An update is only announced: Download opens its page.
 
+Called Cherry Sakura for now, to tell it from Cherry; it becomes Cherry later. The name is `APP_NAME`, `build.rs`
+and the texts that say it; the program file and its data folder are still `sakura`.
+Pictures are shrunk to the exact pixels they cover (`src/covers.rs`), as GPUI has no mipmaps.
 Cherry's fonts for Japanese, Korean and Chinese, through a patched Windows crate (`vendor/README.md`).
 Movement with Cherry's timings (`src/motion.rs`): hovers, menus, dialogs, folders, switches and both players.
 Not possible in GPUI, so left out: menus growing by 2% as they open, and truly blurred text shadows.

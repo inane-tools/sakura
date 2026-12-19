@@ -55,7 +55,7 @@ fn activity(s: &Song, now: u64) -> Value {
         "state": clip(if s.artist.is_empty() { "Unknown artist" } else { &s.artist }, 128 - mark.len()) + mark,
     });
     if s.art.starts_with("https://") && s.art.len() < 2048 {
-        a["assets"] = json!({"large_image": s.art, "small_image": "cherry", "small_text": "Cherry · inane.tools", "small_url": "https://inane.tools"});
+        a["assets"] = json!({"large_image": s.art, "small_image": "cherry", "small_text": "Cherry Sakura · inane.tools", "small_url": "https://inane.tools"});
         if !s.video.is_empty() && s.video.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
             a["assets"]["large_url"] = format!("https://www.youtube.com/watch?v={}", s.video).into();
         }
