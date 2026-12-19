@@ -216,6 +216,14 @@ pub fn store(loaded: Loaded) {
     });
 }
 
+/// Puts a plain picture of this shape in place, as if it had been downloaded.
+#[cfg(test)]
+pub fn pretend(url: &str, width: u32, height: u32) {
+    for key in [1, BLUR] {
+        let image = RenderImage::new(smallvec::smallvec![image::Frame::new(image::RgbaImage::new(width, height))]);
+        store(Loaded { key: (url.to_owned(), key), picture: Some((image, 4, None)) });
+    }
+}
 /// The picture's main colour: none until it has loaded, then whether it has one.
 pub fn colour(url: &str) -> Option<Option<Rgb>> {
     COVERS.with_borrow(|c| c.colours.get(url).copied())

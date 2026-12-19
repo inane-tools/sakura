@@ -265,7 +265,7 @@ impl Sakura {
             .mb(u(32.))
             .pt(u(8.))
             .on_mouse_down(MouseButton::Right, menu_for(cx, key))
-            .children(banner.map(|b| wide_art(b, 1080.).w_full().h(u(224.)).rounded(u(16.)).bg(th.white(0.05))))
+            .children(banner.map(|b| wide_art(b, 1080., 224., 16.).rounded(u(16.)).bg(th.white(0.05))))
             .child(
                 div()
                     .flex()

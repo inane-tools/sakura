@@ -73,15 +73,16 @@ fn art_path(id: &str, px: f32) -> SharedString {
 pub fn art(id: &str, px: f32, radius: f32) -> Img {
     art_fill(id, px, radius).flex_none().size(u(px))
 }
-/// Artwork filling its parent; `px` only chooses which copy to load.
+/// Artwork filling its square parent, whatever its own shape; `px` only chooses which copy to load.
 pub fn art_fill(id: &str, px: f32, radius: f32) -> Img {
     let made_up = !id.is_empty() && !covers::is_web(id);
-    if made_up { img(art_path(id, px)) } else { web(covers::get(id, px)) }.size_full().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
+    if made_up { img(art_path(id, px)) } else { web(covers::get(id, px)) }.size_full().aspect_square().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
 }
 
-/// A wide picture at its own shape; the caller sizes it.
-pub fn wide_art(id: &str, w: f32) -> Img {
-    if covers::is_web(id) { web(covers::get(id, w)) } else { img(SharedString::from(format!("art/{id}.jpg"))) }.object_fit(ObjectFit::Cover)
+/// A picture across its parent, `h` high whatever its own shape. `w` only chooses which copy to load.
+pub fn wide_art(id: &str, w: f32, h: f32, radius: f32) -> Div {
+    let picture = if covers::is_web(id) { web(covers::get(id, w)) } else { img(SharedString::from(format!("art/{id}.jpg"))) };
+    div().relative().w_full().h(u(h)).child(picture.absolute().inset_0().size_full().object_fit(ObjectFit::Cover).rounded(u(radius)).debug_selector(|| "wide-art".into()))
 }
 /// Heavily blurred artwork, for the expanded player's backdrop.
 pub fn blurred_art(id: &str) -> Img {
@@ -245,4 +246,58 @@ pub fn fade_in<E: IntoElement + Styled + 'static>(e: E, id: impl Into<ElementId>
 /// Slides up `y` units into place while fading in.
 pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationElement<Div> {
     e.relative().with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint()), move |e, k| e.top(u(y * (1. - k))).opacity(k.min(1.)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{art, art_fill, blurred_art, wide_art};
+    use crate::ui::u;
+    use gpui::prelude::*;
+    use gpui::{TestAppContext, div, point, px, relative, size};
+
+    /// GPUI lets a picture's own shape push its box out of shape.
+    #[gpui::test]
+    fn pictures_of_any_shape_keep_to_their_box(cx: &mut TestAppContext) {
+        let cx = cx.add_empty_window();
+        for (w, h) in [(300, 400), (90, 400), (640, 360), (200, 200)] {
+            let url = format!("https://example.com/{w}x{h}.jpg");
+            crate::covers::pretend(&url, w, h);
+            cx.draw(point(px(0.), px(0.)), size(px(1000.), px(800.)), |_, _| {
+                let inside = |id, d: gpui::Div| d.child(art_fill(&url, 48., 4.).debug_selector(move || id));
+                div()
+                    .flex()
+                    .size_full()
+                    .child(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .w(px(200.))
+                            .h(px(120.))
+                            .child(crate::video::picture(crate::covers::get(&url, 1.).unwrap(), false).debug_selector(|| "video".into())),
+                    )
+                    .child(art(&url, 200., 8.).debug_selector(|| "fixed".into()))
+                    .child(div().flex().flex_col().child(art(&url, 48., 8.).debug_selector(|| "column".into())))
+                    .child(inside("fill".to_owned(), div().flex_none().size(px(48.))))
+                    .child(div().relative().w(px(300.)).child(wide_art(&url, 300., 100., 8.)))
+                    .child(
+                        div()
+                            .relative()
+                            .size(px(100.))
+                            .child(blurred_art(&url).absolute().top(relative(-0.05)).left(relative(-0.05)).w(relative(1.1)).h(relative(1.1)).debug_selector(|| "backdrop".into())),
+                    )
+            });
+            let rem = f32::from(u(1.).to_pixels(px(16.)));
+            for (id, width, height) in [
+                ("fixed", 200. * rem, 200. * rem),
+                ("column", 48. * rem, 48. * rem),
+                ("fill", 48., 48.),
+                ("wide-art", 300., 100. * rem),
+                ("backdrop", 110., 110.),
+                ("video", 200., 120.),
+            ] {
+                let got = cx.debug_bounds(id).unwrap().size;
+                assert!((f32::from(got.width) - width).abs() < 0.6 && (f32::from(got.height) - height).abs() < 0.6, "{id} with {w}x{h}: {got:?}");
+            }
+        }
+    }
 }
