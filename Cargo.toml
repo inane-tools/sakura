@@ -3,7 +3,7 @@ members = ["crates/engine"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "3.0.0-rc1"
+version = "3.0.0-rc2"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -73,6 +73,14 @@ gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# For GitHub's test run, where compiling takes far longer than the tests do.
+[profile.ci]
+inherits = "dev"
+opt-level = 0
+debug = false
+[profile.ci.package."*"]
+opt-level = 0
 
 # Keep dependencies optimized in debug builds so the UI stays smooth while developing.
 [profile.dev]

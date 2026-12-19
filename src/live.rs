@@ -91,6 +91,8 @@ pub struct Live {
     sent_volume: f32,
     pub seek: Option<f32>,
     failures: u32,
+    /// The user was told that YouTube no longer takes the sign-in.
+    told_lapsed: bool,
     /// Something to play once its songs are known, and whether to shuffle it.
     pending: Option<(String, bool)>,
     /// A list whose further songs also go into the queue with this stamp.
@@ -407,6 +409,7 @@ impl Sakura {
             stored: 0,
             cache,
             clear_armed: None,
+            told_lapsed: false,
             jump: None,
             new_covers: HashMap::new(),
         };
@@ -521,6 +524,7 @@ impl Sakura {
             this.update(cx, |this, cx| {
                 if this.live.as_ref().is_some_and(|l| l.epoch == epoch) {
                     done(this, answer, cx);
+                    this.check_sign_in(cx);
                     this.touched(cx);
                     cx.notify();
                 }
@@ -1020,7 +1024,17 @@ impl Sakura {
     }
 
     /// Takes over what the player says: where it is, and whether the song ended or failed.
+    /// Says once that the sign-in has expired: everything goes on, but as if signed out.
+    fn check_sign_in(&mut self, cx: &mut Cx) {
+        let Some(live) = &mut self.live else { return };
+        let lapsed = live.client.lapsed();
+        if std::mem::replace(&mut live.told_lapsed, lapsed) != lapsed && lapsed {
+            self.fail("sign-in", "Your sign-in has expired, so songs play in lower quality. Sign out and in again.");
+            cx.notify();
+        }
+    }
     fn poll_player(&mut self, cx: &mut Cx) {
+        self.check_sign_in(cx);
         let (now, guess) = (self.queue.now(), self.now());
         let Some(live) = &mut self.live else { return };
         if live.loaded.is_none() || live.loaded != now {

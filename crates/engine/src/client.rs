@@ -7,6 +7,7 @@ use sha1::{Digest, Sha1};
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::Agent;
@@ -67,6 +68,11 @@ impl fmt::Debug for Account {
 }
 fn cookie_value<'a>(cookie: &'a str, name: &str) -> Option<&'a str> {
     cookie.split(';').filter_map(|p| p.trim().split_once('=')).find(|p| p.0 == name && !p.1.is_empty()).map(|p| p.1)
+}
+/// Whether an answer was made for someone signed in, if it says.
+fn knows_us(answer: &Value) -> Option<bool> {
+    let marks = answer.list("responseContext.serviceTrackingParams").iter().flat_map(|s| s.list("params"));
+    marks.filter(|p| p.text("key") == "logged_in").map(|p| p.text("value") == "1").next()
 }
 /// Whether a `Set-Cookie` line takes its cookie away rather than setting it. `today` is in days since 1970.
 fn removes(attributes: &str, today: u64) -> bool {
@@ -222,6 +228,8 @@ pub struct Client {
     folder: OnceLock<PathBuf>,
     /// When the sign-in was last seen to work although a request was refused.
     vouched: Mutex<Option<Instant>>,
+    /// How many answers in a row treated the sign-in as none.
+    ignored: AtomicU32,
     #[cfg(test)]
     server: Option<String>,
 }
@@ -242,6 +250,7 @@ impl Client {
             pages: Mutex::new(vec![]),
             folder: OnceLock::new(),
             vouched: Mutex::new(None),
+            ignored: AtomicU32::new(0),
             #[cfg(test)]
             server: None,
         }
@@ -285,8 +294,14 @@ impl Client {
             self.log(if account.signed_in() { "signed in" } else { "signed out" });
         }
         *self.vouched.lock().unwrap() = None;
+        self.ignored.store(0, Ordering::Relaxed);
         *self.site.lock().unwrap() = None;
         self.forget();
+    }
+    /// Whether YouTube stopped taking the sign-in. It mostly doesn't refuse: it answers as if signed
+    /// out, and then offers only one file per song. One such answer alone may be a slip.
+    pub fn lapsed(&self) -> bool {
+        self.ignored.load(Ordering::Relaxed) >= 2
     }
     /// Drops the pages kept in memory, so the next visit asks again.
     pub fn forget(&self) {
@@ -387,7 +402,18 @@ impl Client {
         if status >= 400 {
             return Err(ureq::Error::StatusCode(status).into());
         }
-        Ok(answer.body_mut().with_config().limit(40 << 20).read_json()?)
+        let answer: Value = answer.body_mut().with_config().limit(40 << 20).read_json()?;
+        if signed
+            && let Some(taken) = knows_us(&answer)
+            && self.account.read().unwrap().same_session(account)
+        {
+            if taken {
+                self.ignored.store(0, Ordering::Relaxed);
+            } else if self.ignored.fetch_add(1, Ordering::Relaxed) == 1 {
+                self.log(&format!("{app:?} {endpoint}: answered as if signed out"));
+            }
+        }
+        Ok(answer)
     }
 
     // ---- Pages ----
@@ -834,7 +860,10 @@ mod tests {
                 }
                 read.read_exact(&mut vec![0; length]).unwrap();
                 sent.push(cookie);
-                let body = r#"{"activeAccountHeaderRenderer":1,"encryptedBlobId":"b"}"#;
+                let (a, mark) = a.split_once('|').map_or((a.as_str(), ""), |(a, m)| (a, m));
+                let mark = format!(r#""responseContext":{{"serviceTrackingParams":[{{"params":[{{"key":"logged_in","value":"{mark}"}}]}}]}},"#);
+                let mark = if mark.contains(r#""value":"""#) { String::new() } else { mark };
+                let body = format!(r#"{{{mark}"activeAccountHeaderRenderer":1,"encryptedBlobId":"b"}}"#);
                 let a = a.replace("{here}", &format!("http://{}", door.local_addr().unwrap()));
                 write!(line, "HTTP/1.1 {a}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             }
@@ -874,6 +903,22 @@ mod tests {
         assert!(ask(&[no, "200 OK"]).is_ok());
         assert!(matches!(ask(&[no, no, "200 OK"]), Err(Error::Unavailable(_))), "the sign-in itself still works");
         assert!(matches!(ask(&[no, no, no]), Err(Error::SignIn)));
+    }
+
+    #[test]
+    fn an_ignored_sign_in_is_noticed() {
+        let lapsed = |account: &str, answers: &[&str]| {
+            let (client, server) = pretend(account, answers);
+            answers.iter().for_each(|_| _ = client.call(App::Music, "player", json!({})).unwrap());
+            server.join().unwrap();
+            client.lapsed()
+        };
+        let (out, known, silent) = ("200 OK|0", "200 OK|1", "200 OK");
+        assert!(!lapsed("SAPISID=a", &[out]), "one answer may be a slip");
+        assert!(lapsed("SAPISID=a", &[out, silent, out]));
+        assert!(!lapsed("SAPISID=a", &[out, known, out]));
+        assert!(!lapsed("SAPISID=a", &[out, out, known]), "it works again");
+        assert!(!lapsed("YSC=a", &[out, out]), "nobody was signed in");
     }
 
     #[test]
