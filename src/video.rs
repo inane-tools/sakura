@@ -59,6 +59,11 @@ fn limit(quality: u32, room: (u32, u32)) -> u32 {
     HEIGHTS.into_iter().find(|h| *h * 10 >= needed * 9).unwrap_or(u32::MAX)
 }
 
+/// A picture over the whole of its parent, whole (`fit`) or cut to fill it.
+pub fn picture(image: Arc<RenderImage>, fit: bool) -> Img {
+    img(ImageSource::Render(image)).absolute().inset_0().size_full().object_fit(if fit { ObjectFit::Contain } else { ObjectFit::Cover })
+}
+
 impl Sakura {
     pub fn wants_video(&self) -> bool {
         self.settings.video && self.expanded && SUPPORTED
@@ -273,13 +278,12 @@ impl Sakura {
         let k = self.controls_shown();
         let shade = |angle: f32, from: f32, to: f32| div().flex_1().bg(fade(angle, BLACK.a(from), BLACK.a(to)));
         let place = || col().absolute().left_0().right_0().opacity(k);
-        let fit = if self.settings.video_fit { ObjectFit::Contain } else { ObjectFit::Cover };
         div()
             .absolute()
             .inset_0()
             .overflow_hidden()
             .bg(BLACK.solid())
-            .children(self.show.frame.clone().map(|f| img(ImageSource::Render(f)).absolute().inset_0().size_full().object_fit(fit)))
+            .children(self.show.frame.clone().map(|f| picture(f, self.settings.video_fit)))
             .when(self.panel != Panel::Art, |d| d.child(div().absolute().inset_0().bg(BLACK.a(0.55))))
             .child(place().bottom_0().h(relative(0.45)).child(shade(0., 0.4, 0.)).child(shade(0., 0.85, 0.4)))
             .child(place().top_0().h(relative(0.3)).child(shade(180., 0.85, 0.4)).child(shade(180., 0.4, 0.)))
