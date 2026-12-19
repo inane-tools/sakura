@@ -37,7 +37,9 @@ Sakura does not imitate one.
 
 ## Memory
 
-Optimised build on Windows, signed out: about 100 MB on Home and 125 MB while playing.
+Optimised build on Windows, signed out: 105 to 125 MB on Home and 120 to 155 MB while playing, higher on
+the first run while covers download. The program file is 83 MB; 46 MB of that came with the last round of
+features, mostly the Japanese dictionary.
 
 ## Differences from Cherry
 
