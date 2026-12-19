@@ -6,6 +6,7 @@ mod search;
 use crate::app::*;
 use crate::live::Edit;
 use crate::mock::split;
+use crate::motion::*;
 use crate::state::*;
 use crate::theme::{WHITE, t};
 use crate::ui::*;
@@ -77,7 +78,7 @@ impl Sakura {
             .line_height(u(20.))
             .text_color(th.z(200))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
+            .glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
             .child(centre().flex_none().size(u(20.)).child(icon))
             .child(div().flex_1().min_w_0().truncate().child(label.into()))
             .children(end)
@@ -86,13 +87,13 @@ impl Sakura {
         div().mx(u(10.)).my(u(4.)).h(px(1.)).bg(t().white(0.1))
     }
     /// A 240px menu under its button.
-    fn app_menu(&self, id: &'static str, rows: Vec<AnyElement>, top: f32, right: bool, cx: &Cx) -> AnyElement {
+    fn app_menu(&self, rows: Vec<AnyElement>, top: f32, right: bool, cx: &Cx) -> AnyElement {
         let card = glass(col(), 16.).w(u(240.)).p(u(6.)).shadow(drop_shadow(12., 36., 0.3)).children(rows).on_mouse_down_out(cx.listener(|s, _, _, cx| {
             s.close_popup();
             cx.notify();
         }));
         let place = div().absolute().top(u(top)).map(|d| if right { d.right_0() } else { d.left_0() });
-        deferred(place.child(fly_in(card, id, -4., 150))).with_priority(2).into_any_element()
+        deferred(place.child(self.stage.popup.place(card, -4.))).with_priority(2).into_any_element()
     }
 
     pub fn account_menu(&self, cx: &Cx) -> Option<AnyElement> {
@@ -133,8 +134,7 @@ impl Sakura {
             }
             _ => return None,
         };
-        let id = if self.popup == Some(Popup::Account) { "account-menu" } else { "channel-menu" };
-        Some(self.app_menu(id, rows, 38., true, cx))
+        Some(self.app_menu(rows, 38., true, cx))
     }
 
     pub fn new_menu(&self, cx: &Cx) -> Option<AnyElement> {
@@ -149,7 +149,7 @@ impl Sakura {
                 .on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Folder(None), w, cx)))
                 .into_any_element(),
         ];
-        Some(self.app_menu("new-menu", rows, 42., self.settings.sidebar_right, cx))
+        Some(self.app_menu(rows, 42., self.settings.sidebar_right, cx))
     }
 
     pub fn sleep_menu(&self, cx: &Cx) -> Option<AnyElement> {
@@ -167,7 +167,7 @@ impl Sakura {
                 .line_height(u(18.))
                 .text_color(if on { th.white(1.) } else { th.z(300) })
                 .cursor_pointer()
-                .hover(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
+                .glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.)))
                 .child(label)
                 .when(on, |d| d.child(ph("check", 14.).text_color(th.accent2())))
                 .on_click(act(cx, move |s, _, _| {
@@ -190,7 +190,7 @@ impl Sakura {
                 s.close_popup();
                 cx.notify();
             }));
-        Some(deferred(div().absolute().bottom(u(44.)).right_0().child(fly_in(card, "sleep-menu", 4., 150))).with_priority(2).into_any_element())
+        Some(deferred(div().absolute().bottom(u(44.)).right_0().child(self.stage.popup.place(card, 6.))).with_priority(2).into_any_element())
     }
 
     // ---- The right-click menu ----
@@ -335,7 +335,7 @@ impl Sakura {
                 .bg(th.control())
                 .text_color(th.z(200))
                 .cursor_pointer()
-                .hover(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
+                .glow(|s| s.bg(th.control_hover()).text_color(th.white(1.)))
                 .tooltip(tip(e.label))
                 .child(e.icon)
                 .on_click(run(e.run))
@@ -356,7 +356,7 @@ impl Sakura {
                 .whitespace_nowrap()
                 .text_color(ink)
                 .cursor_pointer()
-                .hover(move |s| s.bg(bg).text_color(over))
+                .glow(move |s| s.bg(bg).text_color(over))
                 .child(centre().flex_none().size(u(20.)).child(e.icon))
                 .child(e.label)
                 .on_click(run(e.run));
@@ -372,8 +372,7 @@ impl Sakura {
                 s.menu = None;
                 cx.notify();
             }));
-        let id = SharedString::from(format!("menu-{:?}", menu.at));
-        Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(fade_in(card, id, 120))).with_priority(3).into_any_element())
+        Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(self.stage.menu.place(card, -4.))).with_priority(3).into_any_element())
     }
 
     /// Takes a song out of an own playlist; `at` tells apart copies of the same song.
@@ -427,7 +426,7 @@ impl Sakura {
             .bg(th.white(0.06))
             .text_color(th.z(300))
             .cursor_pointer()
-            .hover(|s| s.bg(th.white(0.12)).text_color(th.white(1.)))
+            .glow(|s| s.bg(th.white(0.12)).text_color(th.white(1.)))
             .child(ph("x", 20.))
             .on_click(act(cx, |s, w, cx| {
                 s.folder_open = None;
@@ -446,7 +445,7 @@ impl Sakura {
             .bg(crate::theme::hex(0xdc2626).solid())
             .text_color(WHITE.solid())
             .cursor_pointer()
-            .hover(|s| s.bg(crate::theme::hex(0xef4444).solid()))
+            .glow(|s| s.bg(crate::theme::hex(0xef4444).solid()))
             .child(label)
     }
 }

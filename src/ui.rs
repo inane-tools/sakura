@@ -1,14 +1,28 @@
 //! Small building blocks shared by every view.
 use crate::covers;
 use crate::glyphs::GLYPHS;
+use crate::motion::*;
 use crate::theme::t;
 use gpui::prelude::*;
 use gpui::*;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 /// Cherry's layout pixels. The window's rem size carries the app zoom, so everything scales.
 pub fn u(n: f32) -> Rems {
     rems(n / 16.)
+}
+
+/// Japanese, Korean and Chinese, in that order.
+pub const OTHER_FONTS: [&str; 3] = ["M PLUS 2", "Pretendard Variable", "Noto Sans SC"];
+
+/// The app's font: Onest, with Cherry's order for the scripts it lacks. Japanese comes before
+/// Chinese, so characters both use get their Japanese shapes.
+pub fn app_font<E: Styled>(e: E) -> E {
+    static OTHERS: LazyLock<FontFallbacks> = LazyLock::new(|| FontFallbacks::from_fonts(OTHER_FONTS.map(String::from).to_vec()));
+    let mut e = e.font_family("Onest");
+    e.text_style().font_fallbacks = Some(OTHERS.clone());
+    e
 }
 
 pub fn row() -> Div {
@@ -79,6 +93,39 @@ pub fn art_fill(id: &str, px: f32, radius: f32) -> Img {
     if made_up { img(art_path(id, px)) } else { web(covers::get(id, px)) }.size_full().aspect_square().object_fit(ObjectFit::Cover).rounded(u(radius)).bg(t().art.solid())
 }
 
+/// `art` for cards: the picture grows a little inside its frame as `k` goes to 1.
+pub fn art_zoom(id: &str, px: f32, radius: f32, k: f32) -> AnyElement {
+    let Some(picture) = covers::get(id, px).filter(|_| k > 0.) else { return art(id, px, radius).into_any_element() };
+    let paint = move |b: Bounds<Pixels>, _: (), window: &mut Window, _: &mut App| {
+        let fit = ObjectFit::Cover.get_bounds(b, picture.size(0));
+        let grow = |n: Pixels| n * (0.02 * k);
+        let grown = Bounds { origin: point(fit.left() - grow(fit.size.width), fit.top() - grow(fit.size.height)), size: fit.size.map(|n| n + grow(n) * 2.) };
+        let corners = Corners::all(u(radius).to_pixels(window.rem_size()));
+        window.paint_image(b, grown, corners, picture.clone(), 0, false).ok();
+    };
+    div().flex_none().size(u(px)).rounded(u(radius)).bg(t().art.solid()).child(canvas(|_, _, _| {}, paint).size_full()).into_any_element()
+}
+
+/// Digits of one width, so that a running clock doesn't push its neighbours about.
+pub fn digits(d: Div) -> Div {
+    static EVEN: LazyLock<FontFeatures> = LazyLock::new(|| FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
+    d.font_features(EVEN.clone())
+}
+
+/// What a page says when it has nothing to list.
+pub fn empty_note(icon: &str, title: &'static str, text: &'static str) -> Div {
+    let th = t();
+    col()
+        .w_full()
+        .items_center()
+        .px(u(24.))
+        .py(u(64.))
+        .text_center()
+        .child(centre().size(u(64.)).rounded_full().bg(th.white(0.05)).text_color(th.z(400)).child(phd(icon, 30.)))
+        .child(div().mt(u(16.)).text_size(u(15.)).line_height(u(22.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(title))
+        .child(div().mt(u(4.)).max_w(u(360.)).text_size(u(12.)).line_height(u(19.)).text_color(th.z(500)).child(text))
+}
+
 /// A picture across its parent, `h` high whatever its own shape. `w` only chooses which copy to load.
 pub fn wide_art(id: &str, w: f32, h: f32, radius: f32) -> Div {
     let picture = if covers::is_web(id) { web(covers::get(id, w)) } else { img(SharedString::from(format!("art/{id}.jpg"))) };
@@ -103,7 +150,7 @@ struct Tip(SharedString);
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let th = t();
-        div()
+        app_font(div())
             .ml(u(10.))
             .mt(u(14.))
             .max_w(u(320.))
@@ -114,7 +161,6 @@ impl Render for Tip {
             .border_1()
             .border_color(th.chrome_edge())
             .shadow(drop_shadow(10., 28., 0.4))
-            .font_family("Onest")
             .text_size(u(12.))
             .line_height(u(17.))
             .font_weight(FontWeight::MEDIUM)
@@ -155,13 +201,13 @@ pub fn glass(d: Div, radius: f32) -> Div {
 /// A round title-bar style button.
 pub fn nav_button(id: impl Into<ElementId>, size: f32, icon: Div) -> Stateful<Div> {
     let th = t();
-    centre().id(id).flex_none().size(u(size)).rounded_full().bg(th.control()).text_color(th.z(200)).cursor_pointer().hover(|s| s.bg(th.control_hover())).child(icon)
+    centre().id(id).flex_none().size(u(size)).rounded_full().bg(th.control()).text_color(th.z(200)).cursor_pointer().glow(|s| s.bg(th.control_hover())).child(icon)
 }
 /// A 36px player button: plain icon that brightens on hover.
 pub fn player_button(id: impl Into<ElementId>, icon: Div, color: Hsla, hover: bool) -> Stateful<Div> {
     let white = t().white(1.);
     let b = centre().id(id).flex_none().size(u(36.)).rounded_full().text_color(color).cursor_pointer().child(icon);
-    if hover { b.hover(move |s| s.text_color(white)) } else { b }
+    if hover { b.glow(move |s| s.text_color(white)) } else { b }
 }
 
 pub fn spinner(size: f32) -> AnimationElement<Div> {
@@ -180,24 +226,18 @@ pub fn spinner(size: f32) -> AnimationElement<Div> {
 /// The on/off switch (36×20 track in a 32px tall hit area).
 pub fn toggle(id: impl Into<ElementId>, on: bool) -> Stateful<Div> {
     let th = t();
-    row().id(id).flex_none().h(u(32.)).cursor_pointer().child(
+    let id = id.into();
+    let k = tween(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "knob".into()), f32::from(u8::from(on)), 180., glide);
+    row().id(id.clone()).flex_none().h(u(32.)).cursor_pointer().glow(|s| s).child(
         div()
             .relative()
             .w(u(36.))
             .h(u(20.))
             .rounded_full()
-            .bg(if on { th.accent() } else { th.white(0.12) })
-            .when_hover(!on, th.white(0.2))
-            .child(div().absolute().top(u(2.)).left(u(if on { 18. } else { 2. })).size(u(16.)).rounded_full().bg(th.white(1.))),
+            .bg(blend(th.white(0.12), th.accent(), k))
+            .when(!on, |d| d.glow_with(id, |s| s.bg(th.white(0.2))))
+            .child(div().absolute().top(u(2.)).left(u(2. + 16. * k)).size(u(16.)).rounded_full().bg(th.white(1.))),
     )
-}
-trait HoverIf: Sized {
-    fn when_hover(self, on: bool, bg: Hsla) -> Self;
-}
-impl HoverIf for Div {
-    fn when_hover(self, on: bool, bg: Hsla) -> Self {
-        if on { self.hover(move |s| s.bg(bg)) } else { self }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -234,18 +274,18 @@ pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ico
         .bg(bg)
         .text_color(ink)
         .cursor_pointer()
-        .hover(move |s| s.bg(over).text_color(ink_over))
+        .glow(move |s| s.bg(over).text_color(ink_over))
         .children(icon.map(|i| ph(i, 16.)))
         .when(!label.is_empty(), |d| d.child(label))
 }
 
 /// Fades an element in once, keyed by `id`.
 pub fn fade_in<E: IntoElement + Styled + 'static>(e: E, id: impl Into<ElementId>, ms: u64) -> AnimationElement<E> {
-    e.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(ease_in_out), |e, k| e.opacity(k))
+    e.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(sine), |e, k| e.opacity(k))
 }
 /// Slides up `y` units into place while fading in.
 pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationElement<Div> {
-    e.relative().with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(ease_out_quint()), move |e, k| e.top(u(y * (1. - k))).opacity(k.min(1.)))
+    e.relative().with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(cubic_out), move |e, k| e.top(u(y * (1. - k))).opacity(k.min(1.)))
 }
 
 #[cfg(test)]

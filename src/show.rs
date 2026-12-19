@@ -70,6 +70,18 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     None => Page::of(&v).unwrap_or(Page::Home),
                 },
             }),
+            // A playlist with nothing in it.
+            "empty" => {
+                if let Some(p) = app.lib.playlists.get_mut(&v) {
+                    p.tracks.clear();
+                }
+                app.go(Page::Playlist(v));
+            }
+            "fold" => {
+                if !app.collapsed.remove(&v) {
+                    app.collapsed.insert(v);
+                }
+            }
             "theme" => app.settings.theme = if v == "light" { ThemeMode::Light } else { ThemeMode::Dark },
             "accent" => app.settings.accent = Some(v),
             "tinted" => app.settings.tinted = on,
@@ -112,6 +124,8 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                 };
             }
             "video" => app.settings.video = on,
+            // As if the playing song had a video, to look at captions without one.
+            "captions" => app.video = on,
             "quality" => app.settings.video_quality = v.parse().unwrap_or(u32::MAX),
             "fit" => app.settings.video_fit = on,
             "hide" => app.settings.auto_hide = on,

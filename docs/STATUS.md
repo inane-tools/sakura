@@ -13,6 +13,9 @@ Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
 window title, and the update check. An update is only announced: Download opens its page.
 
+Cherry's fonts for Japanese, Korean and Chinese, through a patched Windows crate (`vendor/README.md`).
+Movement with Cherry's timings (`src/motion.rs`): hovers, menus, dialogs, folders, switches and both players.
+Not possible in GPUI, so left out: menus growing by 2% as they open, and truly blurred text shadows.
 Music videos in the expanded player (Windows): up to 1080p, the quality menu, fit or fill, controls that
 step aside, lyrics over the picture, and switching between song and video at the same position. Collapsed,
 only the sound plays.

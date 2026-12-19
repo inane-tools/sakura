@@ -2,7 +2,9 @@
 mod big_player;
 mod compact_player;
 mod lyrics;
-pub use lyrics::sung;
 mod queue;
 mod sidebar;
+mod sung;
 mod titlebar;
+
+pub use sung::{Sung, Zoom, words_progress};

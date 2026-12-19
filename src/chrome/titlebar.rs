@@ -1,6 +1,7 @@
 //! The title bar: navigation and the page pill, page actions, account and window buttons.
 use crate::app::*;
 use crate::mock::split;
+use crate::motion::*;
 use crate::shell::BAR_H;
 use crate::state::*;
 use crate::theme::{hex, t};
@@ -83,7 +84,7 @@ impl Sakura {
                         .rounded_full()
                         .cursor_pointer()
                         .text_color(if on { white } else { th.z(300) })
-                        .hover(move |s| s.bg(fill_hover).text_color(white))
+                        .glow(move |s| s.bg(fill_hover).text_color(white))
                         .tooltip(tip(label))
                         .child(phx(icon, 16., on))
                 };
@@ -116,7 +117,7 @@ impl Sakura {
                 .tooltip(tip("Back"))
                 .child(svg().path("brand/back.svg").size(u(18.)).text_color(white))
                 .when(!can, |d| d.opacity(0.4))
-                .when(can, |d| d.cursor_pointer().hover(move |s| s.bg(fill_hover)).on_click(act(cx, |s, _, _| s.back())));
+                .when(can, |d| d.cursor_pointer().glow(move |s| s.bg(fill_hover)).on_click(act(cx, |s, _, _| s.back())));
             let mut pill = row().min_w_0().h(u(32.)).max_w(u(448.)).gap(u(4.)).rounded_full().bg(fill).occlude().child(back);
             // Without room for a readable title the pill is just the Back button.
             let room = l.w - l.left - if controls { 138. } else { l.right + l.queue } - 100.;
@@ -223,7 +224,7 @@ impl Sakura {
                 .text_color(if on { th.white(1.) } else { th.z(300) })
                 .when(on, |d| d.bg(th.glass_hover()))
                 .cursor_pointer()
-                .hover(|s| s.bg(th.glass_hover()).text_color(th.white(1.)))
+                .glow(|s| s.bg(th.glass_hover()).text_color(th.white(1.)))
                 .child(label)
                 .on_click(act(cx, move |s, _, _| {
                     s.pick_panel(panel);
@@ -254,7 +255,7 @@ impl Sakura {
                 .font_family("Segoe Fluent Icons")
                 .text_size(u(10.))
                 .text_color(ink)
-                .hover(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) })
+                .glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) })
                 .child(icon.to_string())
         };
         // Windows acts on the caption areas itself; the clicks are for Linux.
@@ -277,7 +278,7 @@ impl Sakura {
                     .id("account")
                     .size(u(32.))
                     .cursor_pointer()
-                    .hover(|s| s.opacity(0.85))
+                    .glow(|s| s.opacity(0.85))
                     .tooltip(tip(me.name.clone()))
                     .child(art(&me.art, 32., 16.))
                     .on_click(act(cx, |s, _, _| s.toggle_popup(Popup::Account))),
