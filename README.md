@@ -22,9 +22,9 @@ uses about a third of the memory.
 
 ## Try it
 
-**Windows only for now**, 64-bit. Builds appear under [Releases](https://github.com/inane-tools/sakura/releases);
-if there are none yet, build it yourself as shown below. The installer is not signed, so Windows may warn about an
-unknown publisher. Sakura installs for your user only and is removed under Installed apps.
+**Windows only for now**, 64-bit. Download the newest `setup.exe` from
+[Releases](https://github.com/inane-tools/sakura/releases) and open it. It is not signed, so Windows may warn about an
+unknown publisher. Sakura installs for your user only, offers new versions itself, and is removed under Installed apps.
 
 ## Memory use
 

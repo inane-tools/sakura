@@ -1,6 +1,6 @@
 # Status
 
-3.0.0, in progress: Cherry's interface on a native Rust engine, with no browser running.
+3.0.0 release candidates, in progress: Cherry's interface on a native Rust engine, with no browser running.
 
 ## Works, checked against the real service without an account
 
@@ -51,9 +51,10 @@ pair supplied by hand.
 Playlist cover upload, tested only against a stand-in server. YouTube may take a while to show a new cover.
 
 Updating from inside the app: downloading and checking the file is tested, but no release has one yet. It looks
-for `Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/sakura`, marked as latest and not as a
-pre-release; without it, Download opens the page. Cherry's releases are kept apart, because its own updater reads
-those. Both must change when Sakura becomes Cherry.
+for `Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/sakura`; without it, Download opens the page.
+Candidates are tagged like `v3.0-rc1`, are `3.0.0-rc1` in `Cargo.toml` and are marked as pre-releases. Only candidates
+are offered other candidates; finished versions are offered to everyone. Cherry's releases are kept apart, because its
+own updater reads those. Both must change when Sakura becomes Cherry.
 
 Choosing and switching channels, the profile page, and creating, editing, deleting, filling and saving playlists.
 

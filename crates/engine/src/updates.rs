@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use ureq::Agent;
 
-const LATEST: &str = "https://api.github.com/repos/inane-tools/sakura/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/inane-tools/sakura/releases?per_page=20";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -40,10 +40,25 @@ fn setup(raw: &Value, version: &str) -> Option<Setup> {
     url.starts_with(FILES).then_some(Setup { url, size, sha256 })
 }
 
-fn parts(version: &str) -> Option<[u64; 3]> {
-    let mut n = version.split('.').map(|p| p.parse().ok());
-    let found = [n.next()??, n.next()??, n.next()??];
-    n.next().is_none().then_some(found)
+/// A version to compare: `3.0.1`, or a release candidate such as `3.0-rc1`, which comes before `3.0.0`.
+fn parts(version: &str) -> Option<[u64; 4]> {
+    let (numbers, candidate) = match version.split_once("-rc") {
+        Some((numbers, n)) => (numbers, n.parse().ok()?),
+        None => (version, u64::MAX),
+    };
+    let n: Vec<u64> = numbers.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?;
+    match n[..] {
+        [major, minor] => Some([major, minor, 0, candidate]),
+        [major, minor, patch] => Some([major, minor, patch, candidate]),
+        _ => None,
+    }
+}
+/// The newest release that is newer than `than`. Only testers of a candidate are offered the next one.
+fn newest(raw: &Value, than: &str) -> Option<Release> {
+    let testing = than.contains("-rc");
+    let on = |r: &Value, k: &str| r.get(k).and_then(Value::as_bool).unwrap_or(false);
+    let usable = raw.as_array()?.iter().filter(|r| !on(r, "draft") && (testing || !on(r, "prerelease")));
+    usable.filter_map(|r| newer(r, than)).max_by_key(|r| parts(&r.version))
 }
 fn newer(raw: &Value, than: &str) -> Option<Release> {
     let text = |k: &str| raw.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -55,16 +70,16 @@ fn newer(raw: &Value, than: &str) -> Option<Release> {
     Some(Release { setup, page: format!("https://github.com/inane-tools/sakura/releases/tag/v{version}"), notes: text("body").replace("\r\n", "\n"), version })
 }
 
-/// The latest release, if it is newer than `than`.
+/// The newest release, if it is newer than `than`.
 pub fn check(than: &str) -> Result<Option<Release>, String> {
     let agent: Agent = Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let mut answer = match agent.get(LATEST).header("User-Agent", "Cherry").header("Accept", "application/vnd.github+json").call() {
+    let mut answer = match agent.get(RELEASES).header("User-Agent", "Cherry").header("Accept", "application/vnd.github+json").call() {
         // Nothing has been released yet.
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
         answer => answer.map_err(|e| format!("Could not check for updates. ({e})"))?,
     };
     let raw = answer.body_mut().with_config().limit(4 << 20).read_json().map_err(|_| "The update server sent something unexpected.".to_owned())?;
-    Ok(newer(&raw, than))
+    Ok(newest(&raw, than))
 }
 
 /// Downloads an installer into `folder` and checks that it arrived whole. `done` counts thousandths.
@@ -116,9 +131,22 @@ mod tests {
         let found = |tag: &str| newer(&json!({"tag_name": tag, "body": "New\r\nthings"}), "3.0.0").map(|r| (r.version, r.notes));
         assert_eq!(found("v3.10.0"), Some(("3.10.0".into(), "New\nthings".into())));
         assert_eq!(found("v3.0.1").unwrap().0, "3.0.1");
-        for old in ["v3.0.0", "v2.4.2", "v2.10.0", "v4.0.0-beta", "", "v4"] {
+        for old in ["v3.0.0", "v2.4.2", "v2.10.0", "v4.0.0-beta", "v3.0-rc9", "v4.0-rc", "", "v4"] {
             assert_eq!(found(old), None, "{old}");
         }
+    }
+
+    #[test]
+    fn candidates_lead_to_the_next_one_and_the_final_version() {
+        let list = |tags: &[(&str, bool)]| tags.iter().map(|t| json!({"tag_name": t.0, "prerelease": t.1})).collect::<Value>();
+        let found = |tags: &[(&str, bool)], than: &str| newest(&list(tags), than).map(|r| r.version);
+        let all = [("v3.0-rc1", true), ("v3.0-rc10", true), ("v3.0-rc2", true)];
+        assert_eq!(found(&all, "3.0.0-rc1").as_deref(), Some("3.0-rc10"));
+        assert_eq!(found(&all[..1], "3.0.0-rc1"), None);
+        assert_eq!(found(&[("v3.0-rc2", true), ("v3.0.0", false)], "3.0.0-rc2").as_deref(), Some("3.0.0"));
+        // Everyone else only gets finished versions.
+        assert_eq!(found(&[("v3.1-rc1", true), ("v3.0.1", false)], "3.0.0").as_deref(), Some("3.0.1"));
+        assert_eq!(found(&[("v3.1-rc1", true)], "3.0.0"), None);
     }
 
     #[test]
