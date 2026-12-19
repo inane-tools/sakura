@@ -423,6 +423,18 @@ impl Client {
         Ok(parse::collection(&self.call(App::Music, "browse", json!({"continuation": token}))?))
     }
 
+    /// A song by its id alone.
+    pub fn song(&self, id: &str) -> Result<Track> {
+        let found = self.radio(Some(id), None)?.tracks.into_iter().find(|t| t.id == id);
+        found.ok_or_else(|| Error::Unavailable("This song could not be found.".into()))
+    }
+    /// A playlist by its id alone, as a search would list it.
+    pub fn playlist_card(&self, id: &str) -> Result<Card> {
+        let header = self.collection(id)?.header;
+        let title = if header.title.is_empty() { "YouTube playlist".to_owned() } else { header.title };
+        Ok(Card { key: format!("playlist:{id}"), title, subtitle: header.author.map(|a| a.name).unwrap_or_default(), art: header.art, artist: None })
+    }
+
     pub fn search(&self, query: &str, filter: Filter) -> Result<Found> {
         let mut body = json!({"query": query});
         if let Some(p) = filter.params() {

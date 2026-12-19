@@ -42,6 +42,7 @@ pub enum Dialog {
     Folder(Option<String>),
     Credits(String),
     Shortcuts,
+    Log,
 }
 
 /// A row's name and note, shown beside it.
@@ -162,8 +163,9 @@ pub struct Sakura {
     pub os: Option<crate::os::Os>,
     pub lastfm: crate::os::Lastfm,
     pub update: Update,
-    /// A made-up update being shown, by its step (Settings → Experimental).
-    pub spoof: Option<usize>,
+    /// Thousandths of the update that have arrived.
+    pub fetched: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    pub log: crate::log::Log,
     title: String,
     pub lay: Lay,
     pub rem: Pixels,
@@ -278,7 +280,8 @@ impl Sakura {
             os: None,
             lastfm: Default::default(),
             update: Update::Unknown,
-            spoof: None,
+            fetched: Default::default(),
+            log: Default::default(),
             title: String::new(),
             lay: Lay::default(),
             rem: px(16.),
@@ -338,6 +341,10 @@ impl Sakura {
             if self.live.is_none() && self.position >= self.duration() && !matches!(self.drag, Some(Drag::Seek(_))) {
                 self.ended();
             }
+            cx.notify();
+        }
+        // Its progress, in Settings.
+        if matches!(self.update, Update::Fetching(_)) {
             cx.notify();
         }
         self.ticked = Instant::now();

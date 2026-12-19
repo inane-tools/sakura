@@ -109,6 +109,7 @@ impl Sakura {
                 Self::app_line().into_any_element(),
                 Self::app_row("menu-settings", icon("gear-six"), "Settings", None).on_click(act(cx, |s, _, _| s.go(Page::Settings))).into_any_element(),
                 Self::app_row("menu-keys", icon("keyboard"), "Keyboard shortcuts", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Shortcuts, w, cx))).into_any_element(),
+                Self::app_row("menu-log", icon("warning"), "Error log", None).on_click(act(cx, |s, w, cx| s.open_log(w, cx))).into_any_element(),
                 Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Cherry Sakura", None)
                     .on_click(act(cx, |s, _, _| s.go(Page::About)))
                     .into_any_element(),
@@ -227,7 +228,7 @@ impl Sakura {
             "song" => {
                 let Some(track) = self.lib.track(id) else { return (vec![], vec![]) };
                 let (album, a, b, c) = (track.album.clone(), k(), own.clone(), own.clone());
-                let add = Entry::new("Add to playlist", "plus-circle", move |s, w, cx| s.open_dialog(Dialog::Picker(vec![b.clone()]), w, cx));
+                let add = Entry::new("Add to playlist", "plus-circle", move |s, w, cx| s.save_song(&b, w, cx));
                 let mut rows = vec![
                     Entry::new("Start mix", "", move |s, _, _| s.play_key(&a, false)).drawn(brand("mix", 20.)),
                     Entry::new("Go to album", "vinyl-record", move |s, _, _| s.go(Page::Album(album.clone()))),

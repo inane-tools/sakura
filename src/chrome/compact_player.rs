@@ -262,11 +262,7 @@ impl Sakura {
             .gap(u(4.))
             .mr(u(-8.))
             .when(on[button::ADD], |d| {
-                d.child(
-                    player_button("add", ph("plus-circle", 20.), th.z(400), true)
-                        .tooltip(tip("Add to playlist"))
-                        .on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::Picker(vec![id.clone()]), w, cx))),
-                )
+                d.child(player_button("add", ph("plus-circle", 20.), th.z(400), true).tooltip(tip("Add to playlist")).on_click(act(cx, move |s, w, cx| s.save_song(&id, w, cx))))
             })
             .when(on[button::SLEEP], |d| d.child(self.sleep_button(false, cx)))
             .when(on[button::LYRICS] && !pinned, |d| {

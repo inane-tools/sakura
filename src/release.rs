@@ -165,13 +165,6 @@ pub fn major_minor(version: &str) -> &str {
     version.match_indices('.').nth(1).map_or(version, |(i, _)| &version[..i])
 }
 
-/// The minor release after this one, for trying the update screens.
-pub fn next_version(version: &str) -> String {
-    let mut parts = version.split('.').map(|n| n.parse::<usize>().unwrap_or(0));
-    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
-    format!("{major}.{}.0", minor + 1)
-}
-
 pub fn photo(version: &str) -> Option<&'static Photo> {
     PHOTOS.get(index(version).checked_sub(CITIES.len() - PHOTOS.len())?)
 }
@@ -194,7 +187,6 @@ mod tests {
             assert_eq!(codename(version), city, "{version}");
         }
         assert_eq!(major_minor("3.10.2"), "3.10");
-        assert_eq!(next_version("3.9.4"), "3.10.0");
     }
 
     #[test]

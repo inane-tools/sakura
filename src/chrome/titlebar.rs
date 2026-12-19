@@ -185,6 +185,7 @@ impl Sakura {
                 }
                 right = right.child(actions);
             }
+            right = right.children(self.log_pill(cx));
             if l.queue_fits {
                 let shown = l.queue > 0.;
                 right = right.child(

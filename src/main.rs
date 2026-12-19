@@ -6,7 +6,10 @@ mod chrome;
 mod covers;
 mod glyphs;
 mod input;
+mod instance;
+mod link;
 mod live;
+mod log;
 mod mock;
 mod motion;
 mod os;
@@ -45,7 +48,18 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some(sign_in::FLAG) {
         return sign_in::run();
     }
-    gpui_platform::application().with_assets(Assets).run(|cx: &mut App| {
+    // Pictures and tests run beside the real thing; with it there is one window at a time.
+    #[cfg(windows)]
+    let door = if show::live() == Some(false) {
+        let door = instance::claim();
+        if door.is_none() && instance::knock(&instance::wish(std::env::args())) {
+            return;
+        }
+        door
+    } else {
+        None
+    };
+    gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
         let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone", "MPLUS2", "Pretendard", "NotoSansSC"];
         let fonts = fonts.iter().filter_map(|f| Assets::get(&format!("fonts/{f}.ttf"))).map(|f| f.data).collect();
         if let Err(e) = cx.text_system().add_fonts(fonts) {
@@ -69,7 +83,16 @@ fn main() {
             app_id: Some("tools.inane.sakura".into()),
             ..Default::default()
         };
-        let opening = cx.open_window(options, |window, cx| cx.new(|cx| app::Sakura::new(window, cx)));
+        let opening = cx.open_window(options, move |window, cx| {
+            cx.new(|cx| {
+                let app = app::Sakura::new(window, cx);
+                app.take_wishes(
+                    #[cfg(windows)]
+                    door,
+                );
+                app
+            })
+        });
         cx.spawn(async move |cx| {
             if let Err(e) = opening.await {
                 eprintln!("could not open the window: {e:#}");

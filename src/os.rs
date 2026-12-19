@@ -52,6 +52,8 @@ struct Shelf {
 
 pub struct Os {
     window: AnyWindowHandle,
+    /// Where commands from outside the window are put.
+    wishes: mpsc::UnboundedSender<Command>,
     media: Option<MediaControls>,
     tray: Option<TrayIcon>,
     tray_key: String,
@@ -119,7 +121,9 @@ impl Sakura {
             }
         }));
         #[cfg(windows)]
-        let taskbar = hwnd(window).and_then(|h| crate::taskbar::Buttons::new(h, move |name| _ = send.unbounded_send(Command::Do(name.to_owned()))));
+        let pressed = send.clone();
+        #[cfg(windows)]
+        let taskbar = hwnd(window).and_then(|h| crate::taskbar::Buttons::new(h, move |name| _ = pressed.unbounded_send(Command::Do(name.to_owned()))));
 
         let folder = store::folder(false);
         self.lastfm.login = store::load_secret(&folder, LOGIN).unwrap_or_default();
@@ -132,6 +136,7 @@ impl Sakura {
             tray_key: String::new(),
             #[cfg(windows)]
             taskbar,
+            wishes: send,
             shelf: Shelf::default(),
             told: None,
             discord: Discord::start(),
@@ -147,12 +152,36 @@ impl Sakura {
         });
     }
 
+    /// Does what this start was asked to do, and what later ones pass on.
+    pub fn take_wishes(&self, #[cfg(windows)] door: Option<crate::instance::Door>) {
+        use crate::instance::{SHOW, wish};
+        let Some(os) = &self.os else { return };
+        let mine = wish(std::env::args());
+        if mine != SHOW {
+            _ = os.wishes.unbounded_send(Command::Do(mine));
+        }
+        #[cfg(windows)]
+        if let Some(door) = door {
+            let send = os.wishes.clone();
+            door.listen(move |w| send.unbounded_send(Command::Do(w)).is_ok());
+        }
+    }
+
     fn obey(&mut self, command: Command, cx: &mut Cx) {
         match command {
             Command::Show => return self.raise(cx),
             Command::Do(name) => match name.as_str() {
                 "show" => return self.raise(cx),
                 "quit" => return cx.quit(),
+                _ if name.starts_with("open:") => {
+                    if self.gate.is_none() {
+                        self.dialog = None;
+                        self.go(Page::Playlist(name["open:".len()..].to_owned()));
+                        self.touched(cx);
+                        cx.notify();
+                    }
+                    return self.raise(cx);
+                }
                 _ if self.gate.is_some() => {}
                 "toggle" => self.toggle_play(),
                 "prev" => self.prev(),
@@ -433,7 +462,9 @@ impl Sakura {
     }
     pub fn check_updates(&mut self, cx: &mut Cx) {
         let Some(os) = &mut self.os else { return self.notice("You’re up to date.") };
-        if self.update == Update::Checking {
+        // Nothing is asked while an update is on its way or waiting to be installed.
+        if matches!(self.update, Update::Checking | Update::Fetching(_) | Update::Ready(..)) {
+            os.checked = Some(Instant::now());
             return;
         }
         os.checked = Some(Instant::now());
@@ -449,6 +480,38 @@ impl Sakura {
                 }
             },
         );
+    }
+
+    /// Whether this copy was put here by the installer, and can be replaced by the next one.
+    pub fn installed() -> bool {
+        std::env::current_exe().is_ok_and(|p| p.with_file_name("uninstall.exe").exists())
+    }
+    /// Downloads the update that was found.
+    pub fn fetch_update(&mut self, cx: &mut Cx) {
+        let Update::Found(release) = self.update.clone() else { return };
+        let Some(setup) = release.setup.clone() else { return };
+        self.fetched.store(0, std::sync::atomic::Ordering::Relaxed);
+        self.update = Update::Fetching(release.clone());
+        let done = self.fetched.clone();
+        self.aside(
+            cx,
+            move || engine::updates::fetch(&setup, &store::folder(true).join("update"), &done),
+            move |this, answer, _| match answer {
+                Ok(file) => this.update = Update::Ready(release, file),
+                Err(e) => {
+                    this.fail("update", e);
+                    this.update = Update::Found(release);
+                }
+            },
+        );
+    }
+    /// Starts the installer, which waits for this copy to end and starts the new one.
+    pub fn install_update(&mut self, cx: &mut Cx) {
+        let Update::Ready(_, file) = &self.update else { return };
+        match std::process::Command::new(file).args(["/S", "/RELAUNCH"]).spawn() {
+            Ok(_) => cx.quit(),
+            Err(e) => self.fail("update", format!("The installer could not be started. ({e})")),
+        }
     }
 
     /// Runs `job` on a thread of its own, then `done` here with the answer, whoever is signed in by then.

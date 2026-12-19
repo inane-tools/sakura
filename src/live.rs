@@ -6,6 +6,7 @@
 //! made-up library) it does nothing.
 use crate::app::*;
 use crate::covers;
+use crate::link;
 use crate::mock::{self, Library, LyricLine, Person, split};
 use crate::state::*;
 use crate::video::Media;
@@ -484,7 +485,7 @@ impl Sakura {
         };
         let path = live.folder.join(STATE);
         if let Err(e) = store::save(&path, &saved) {
-            eprintln!("could not save {}: {e}", path.display());
+            self.record("storage", format!("Could not save {}: {e}", path.display()));
         }
     }
 
@@ -519,6 +520,9 @@ impl Sakura {
         true
     }
     pub fn finish(&mut self, key: &str, error: Option<String>) {
+        if let Some(e) = &error {
+            self.record("load", format!("{key}: {e}"));
+        }
         if let Some(live) = &mut self.live {
             live.loads.insert(key.to_owned(), error.map_or(Load::Done, Load::Failed));
         }
@@ -703,7 +707,7 @@ impl Sakura {
             Ok(c) => c,
             // The songs that did arrive still play.
             Err(e) if !first => {
-                self.notice(format!("Some songs could not be loaded. {e}"));
+                self.fail("load", format!("Some songs could not be loaded. {e}"));
                 return self.collected(&key, None);
             }
             Err(e) => return self.collected(&key, Some(e.to_string())),
@@ -872,7 +876,7 @@ impl Sakura {
                 move |this, answer, _| {
                     let radio = match answer {
                         Ok(r) => r,
-                        Err(e) => return this.notice(e.to_string()),
+                        Err(e) => return this.fail("load", e.to_string()),
                     };
                     let tracks: Vec<String> = radio.tracks.into_iter().map(|t| this.lib.put_track(t)).collect();
                     if split(&key).0 != "song" {
@@ -1054,9 +1058,9 @@ impl Sakura {
             }
             // A video that won't play doesn't mean its song won't.
             Phase::Failed(why) if live.media.as_ref().is_some_and(|m| m.video && self.queue.track() != Some(m.id.as_str())) => {
-                eprintln!("video sound: {why}");
                 live.loaded = None;
                 live.no_video.extend(self.queue.track().map(str::to_owned));
+                self.record("media", format!("The music video’s sound: {why}"));
                 self.settle(cx);
             }
             Phase::Failed(why) if self.playing => {
@@ -1064,7 +1068,7 @@ impl Sakura {
                 live.loaded = None;
                 // One bad song shouldn't end the music, but several in a row mean something else is wrong.
                 let go_on = live.failures < 3 && !self.queue.upcoming().is_empty();
-                self.notice(why);
+                self.fail("player", why);
                 self.position = 0.;
                 if go_on {
                     self.queue.advance(false);
@@ -1206,7 +1210,11 @@ impl Sakura {
         let ask = query.clone();
         self.ask(
             cx,
-            move |c| c.search(&ask, Filter::EACH[filter]),
+            move |c| match link::parse(&ask) {
+                None => c.search(&ask, Filter::EACH[filter]),
+                Some(link::Link::Song(id)) => c.song(&id).map(|t| Found { songs: vec![t], ..Default::default() }),
+                Some(link::Link::Playlist(id)) => c.playlist_card(&id).map(|c| Found { playlists: vec![c], ..Default::default() }),
+            },
             move |this, answer, _| {
                 if this.live.as_ref().is_none_or(|l| l.search_asked != (query.clone(), filter)) {
                     return;
@@ -1253,7 +1261,7 @@ impl Sakura {
                                 this.lib.add_playlist(id.clone(), &title, &text, tracks);
                                 this.go(Page::Playlist(id));
                             }
-                            Err(e) => this.notice(e.to_string()),
+                            Err(e) => this.fail("edit", e.to_string()),
                         },
                     );
                 }
@@ -1276,7 +1284,7 @@ impl Sakura {
                             live.loads.remove(&format!("playlist:{list}"));
                         }
                         if let Err(e) = answer {
-                            this.notice(e.to_string());
+                            this.fail("edit", e.to_string());
                             this.load_library(cx);
                         }
                     });
@@ -1293,7 +1301,7 @@ impl Sakura {
             |this, answer, _| {
                 let (cards, own) = match answer {
                     Ok(a) => a,
-                    Err(e) => return this.notice(e.to_string()),
+                    Err(e) => return this.fail("load", e.to_string()),
                 };
                 let own: HashSet<String> = own.into_iter().map(|c| c.key).collect();
                 let mut ids = vec![];
@@ -1337,7 +1345,7 @@ impl Sakura {
         let (send, answer) = oneshot::channel();
         match crate::sign_in::Window::open(move |session| _ = send.send(session)) {
             Ok(w) => live.sign_in = Some(w),
-            Err(e) => return self.notice(format!("The sign-in window could not be opened: {e}")),
+            Err(e) => return self.fail("sign-in", format!("The sign-in window could not be opened: {e}")),
         }
         self.gate = Some(Gate::Waiting);
         cx.spawn(async move |this, cx| {

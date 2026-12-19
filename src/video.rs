@@ -119,12 +119,12 @@ impl Sakura {
         let wanted = live.media.as_ref().filter(|m| m.video && live.loaded.is_some()).map(|m| m.id.clone());
         let failed = live.screen.as_ref().filter(|s| Some(&s.video) == wanted.as_ref()).and_then(|s| s.status().failed);
         if let Some(why) = failed {
-            eprintln!("video: {why}");
             live.screen = None;
             // The song itself goes on.
             live.no_video.extend(song);
             self.video = false;
             self.drop_frame();
+            self.record("media", why);
             return self.notice("This music video could not be played.");
         }
         self.video = wanted.is_some();
