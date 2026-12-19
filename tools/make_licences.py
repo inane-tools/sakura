@@ -70,7 +70,7 @@ for f in sorted((root / "assets/fonts").glob("*.txt")) + sorted((root / "vendor"
     add(f.read_text(encoding="utf8", errors="replace"), f"{f.parent.name}/{f.stem}")
 
 line = "=" * 80
-out = ["Cherry Sakura is built on the work of others. These are their licences.", ""]
+out = ["Sakura is built on the work of others. These are their licences.", ""]
 for text, users in sorted(texts.values(), key=lambda t: t[1][0].lower()):
     out += [line, *users, line, "", text.replace("\r\n", "\n"), ""]
 (root / "assets/licences.txt").write_text("\n".join(out), encoding="utf8", newline="\n")

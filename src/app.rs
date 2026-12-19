@@ -15,7 +15,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 pub const APP_ID: &str = "tools.inane.sakura";
-pub const APP_NAME: &str = "Cherry Sakura";
+pub const APP_NAME: &str = "Sakura";
 pub use crate::release::VERSION;
 const THEME_EASE_MS: f32 = 300.;
 

@@ -9,10 +9,10 @@ use gpui::prelude::*;
 use gpui::*;
 use std::sync::OnceLock;
 
-pub const DISCLAIMER: &str = "Cherry Sakura is an unofficial client and is not affiliated with, endorsed by, or associated with \
+pub const DISCLAIMER: &str = "Sakura is an unofficial client and is not affiliated with, endorsed by, or associated with \
 YouTube, Google or YouTube Music. All trademarks and content belong to their respective owners. \
-Cherry Sakura needs your own account and a valid Premium subscription to play music. You are responsible \
-for how you use Cherry Sakura and for any consequences, including any effect on your account. \
+Sakura needs your own account and a valid Premium subscription to play music. You are responsible \
+for how you use Sakura and for any consequences, including any effect on your account. \
 The software is provided as is, without warranty of any kind.";
 
 const TAGLINE: &str = "“fully automated selfish and hedonistic software development”";
@@ -193,9 +193,9 @@ impl Sakura {
                             pill_button("about-releases", "Releases", None, Tone::Plain)
                                 .flex_row_reverse()
                                 .child(brand("github", 16.).text_color(th.z(100)))
-                                .on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/cherry/releases")),
+                                .on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/sakura/releases")),
                         )
-                        .child(small_icon_button("about-source", "Source", "code", Tone::Plain).on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/cherry"))),
+                        .child(small_icon_button("about-source", "Source", "code", Tone::Plain).on_click(|_, _, cx| cx.open_url("https://github.com/inane-tools/sakura"))),
                 ),
         );
         let sub = |text: &'static str| div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child(text);
@@ -238,7 +238,7 @@ impl Sakura {
                         .text_size(u(11.))
                         .line_height(relative(1.625))
                         .text_color(th.z(400))
-                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Cherry Sakura."),
+                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Sakura."),
                 ),
             );
         let footer = row()
@@ -265,7 +265,7 @@ impl Sakura {
                     .child(self.fold_section(
                         "credits",
                         "Contributors & Open Source",
-                        "The people who helped, and the projects Cherry Sakura is built on.",
+                        "The people who helped, and the projects Sakura is built on.",
                         None,
                         || credits.into_any_element(),
                         cx,

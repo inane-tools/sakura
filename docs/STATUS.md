@@ -8,7 +8,8 @@ Home (filters, endless scroll), explore, moods, artists, albums, playlists of an
 playback with seeking, song radio, credits, cover colours, and settings and queue surviving a restart.
 Adding an album or playlist to the queue without opening it first.
 
-Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
+Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device). Japanese lyrics win over ones
+somebody typed in as romaji. Songs YouTube has greyed out are left out of lists, as in Cherry.
 
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
 window title, the taskbar button's list of pinned and recent playlists, and the update check. A second start
@@ -23,8 +24,8 @@ offer guests nothing else.
 Installing (`src/setup.rs`): the program file installs itself when its name contains "setup", for this user
 only, and is removed under Installed apps. `SAKURA_INSTALL=<folder>` tries it without touching anything real.
 
-Called Cherry Sakura for now, to tell it from Cherry; it becomes Cherry later. The name is `APP_NAME`, `build.rs`
-and the texts that say it; the program file and its data folder are still `sakura`.
+Called Sakura until it replaces Cherry; the proper rebrand comes then. The name is `APP_NAME`, `build.rs` and the
+texts that say it; the program file and its data folder are `sakura`.
 Pictures are shrunk to the exact pixels they cover (`src/covers.rs`), as GPUI has no mipmaps.
 Cherry's fonts for Japanese, Korean and Chinese, through a patched Windows crate (`vendor/README.md`).
 Movement with Cherry's timings (`src/motion.rs`): hovers, menus, dialogs, folders, switches and both players.
@@ -35,9 +36,11 @@ only the sound plays.
 
 The sign-in window. It opens Google's form directly and closes as soon as YouTube accepts the session, on
 whatever page that happens. Its steps and their times (sites, never secrets) are in `sign-in.log` in the data
-folder. This faster version has only been tried with made-up cookies; the one before it with a real login.
+folder.
 
-## Written, but not yet tried with a real account
+Briefly tried with an account: signing in, the library in the sidebar, and opening a very long playlist.
+
+## Written, but hardly tried with an account
 
 Last.fm (connecting, now playing, scrobbles kept until sent), tested only for what counts as a play.
 Discord, tested only against a stand-in for its local pipe. Word-by-word lyrics, tested only with
@@ -48,10 +51,11 @@ pair supplied by hand.
 Playlist cover upload, tested only against a stand-in server. YouTube may take a while to show a new cover.
 
 Updating from inside the app: downloading and checking the file is tested, but no release has one yet. It looks
-for `Cherry-Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/cherry`; without it, Download opens the page.
+for `Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/sakura`, marked as latest and not as a
+pre-release; without it, Download opens the page. Cherry's releases are kept apart, because its own updater reads
+those. Both must change when Sakura becomes Cherry.
 
-Choosing and switching channels, the library, the profile page, and
-creating, editing, deleting, filling and saving playlists.
+Choosing and switching channels, the profile page, and creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
 
@@ -64,12 +68,18 @@ Sakura does not imitate one.
 
 ## Memory
 
-Optimised build on Windows, signed out: 105 to 125 MB on Home and 120 to 155 MB while playing, higher on
-the first run while covers download. The program file is 83 MB; 46 MB of that came with the last round of
-features, mostly the Japanese dictionary.
+Measured on Windows 11 in a 1600x1063 window, the middle of three runs, next to Cherry 2.4.2 (private memory, MB):
 
-Playing a 1080p video in a 1280x800 window takes about 310 MB and 13% of one processor core. Collapsing
-the player brings that down to about 160 MB.
+| | Cherry | Sakura |
+| --- | --- | --- |
+| Home | 201 | 69 |
+| Large playlist | 203 | 75 |
+| Song playing | 269 | 91 |
+| Lyrics with romaji | 429 | 93 |
+| 1080p music video | 482 | 194 |
+| Paused afterwards | 345 | 115 |
+
+The program file is about 100 MB, with the Japanese dictionary and the fonts as the largest parts.
 
 ## Differences from Cherry
 
@@ -79,9 +89,7 @@ GPUI 0.3 does not offer these, so they are approximated:
 
 - Panels do not blur what is behind them. The expanded player uses pre-blurred covers.
 - Letter spacing: headings use "Onest Tight", a copy of Onest with narrower advances.
-- Covers do not grow on hover, and CSS transitions are mostly instant.
 - The loading spinner is a ring of dots, and the rainbow swatch is drawn from dots.
-- Images have no mipmaps, so each cover ships in several sizes.
 - At fractional display scales, spacing snaps to whole pixels. Long lists can end a few pixels off.
 
 Dragging is different on purpose: queue and sidebar rows move aside live instead of showing a line,
@@ -92,9 +100,10 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 
 ## Next
 
-1. Try everything in the second list with a real account.
-2. Playlist cover upload and the visualizer.
-3. Linux and macOS.
+1. Try everything in the second list with an account.
+2. Releases: the Windows build on GitHub only makes the installer; putting it under Releases is done by hand. Never
+   publish one built on your own computer, because the program file then contains your folder names.
+3. Importing from Cherry 2.x, then Linux and macOS.
 
 ## Sign-ins that expire
 

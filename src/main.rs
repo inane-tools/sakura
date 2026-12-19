@@ -68,7 +68,7 @@ fn main() {
         None
     };
     gpui_platform::application().with_assets(Assets).run(move |cx: &mut App| {
-        let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone", "MPLUS2", "Pretendard", "NotoSansSC"];
+        let fonts = ["Onest", "OnestTight", "Phosphor", "Phosphor-Fill", "Phosphor-Duotone", "MPLUS2", "SakuraHangul", "NotoSansSC"];
         let fonts = fonts.iter().filter_map(|f| Assets::get(&format!("fonts/{f}.ttf"))).map(|f| f.data).collect();
         if let Err(e) = cx.text_system().add_fonts(fonts) {
             eprintln!("could not load the bundled fonts: {e:#}");

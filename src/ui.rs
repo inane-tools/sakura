@@ -14,7 +14,7 @@ pub fn u(n: f32) -> Rems {
 }
 
 /// Japanese, Korean and Chinese, in that order.
-pub const OTHER_FONTS: [&str; 3] = ["M PLUS 2", "Pretendard Variable", "Noto Sans SC"];
+pub const OTHER_FONTS: [&str; 3] = ["M PLUS 2", "Sakura Hangul", "Noto Sans SC"];
 
 /// The app's font: Onest, with Cherry's order for the scripts it lacks. Japanese comes before
 /// Chinese, so characters both use get their Japanese shapes.

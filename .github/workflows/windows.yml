@@ -22,9 +22,9 @@ jobs:
         shell: bash
         run: |
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "sakura") | .version')
-          mv target/release/sakura.exe "Cherry-Sakura-$version-setup.exe"
+          mv target/release/sakura.exe "Sakura-$version-setup.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: setup
-          path: Cherry-Sakura-*-setup.exe
+          path: Sakura-*-setup.exe
           if-no-files-found: error
