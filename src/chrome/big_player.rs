@@ -139,7 +139,7 @@ impl Sakura {
             .child(self.volume_control(cx))
             .child(
                 player_button("fullscreen", ph(if full { "corners-in" } else { "corners-out" }, 20.), th.z(200), true)
-                    .tooltip(tip(if full { "Exit fullscreen" } else { "Fullscreen" }))
+                    .tooltip(tip(if full { "Exit fullscreen (Esc)" } else { "Fullscreen" }))
                     .on_click(act(cx, |_, w, _| w.toggle_fullscreen())),
             );
         let transport = self.transport(true, cx);

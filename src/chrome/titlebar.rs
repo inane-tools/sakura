@@ -128,12 +128,18 @@ impl Sakura {
                     None => crate::views::logo(20.).into_any_element(),
                 };
                 pill = pill.child(
-                    row()
-                        .min_w_0()
-                        .gap(u(6.))
-                        .pr(u(12.))
-                        .child(mark)
-                        .child(div().min_w_0().truncate().text_size(u(12.)).line_height(u(16.)).font_weight(FontWeight::SEMIBOLD).text_color(white).child(h.title)),
+                    row().min_w_0().gap(u(6.)).pr(u(12.)).child(mark).child(
+                        div()
+                            .id("page-title")
+                            .tooltip(tip(h.title.clone()))
+                            .min_w_0()
+                            .truncate()
+                            .text_size(u(12.))
+                            .line_height(u(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(white)
+                            .child(h.title),
+                    ),
                 );
             }
             left = left.child(pill);
@@ -245,13 +251,14 @@ impl Sakura {
     fn captions(&self, window: &Window, cx: &Cx) -> Div {
         let ink = if t().light { black() } else { white() };
         let maximized = window.is_maximized();
-        let button = |id: &'static str, icon: char, area: WindowControlArea, close: bool| {
+        let button = |id: &'static str, name: &'static str, icon: char, area: WindowControlArea, close: bool| {
             centre()
                 .id(id)
                 .w(u(46.))
                 .h_full()
                 .occlude()
                 .window_control_area(area)
+                .tooltip(tip(name))
                 .font_family("Segoe Fluent Icons")
                 .text_size(u(10.))
                 .text_color(ink)
@@ -262,9 +269,12 @@ impl Sakura {
         row()
             .h_full()
             .flex_none()
-            .child(button("min", '\u{E921}', WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
-            .child(button("max", if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false).on_click(act(cx, |_, w, _| w.zoom_window())))
-            .child(button("close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())))
+            .child(button("min", "Minimize", '\u{E921}', WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
+            .child(
+                button("max", if maximized { "Restore" } else { "Maximize" }, if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false)
+                    .on_click(act(cx, |_, w, _| w.zoom_window())),
+            )
+            .child(button("close", "Close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())))
     }
 
     fn account_button(&self, cx: &Cx) -> Div {

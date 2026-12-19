@@ -9,6 +9,7 @@ use crate::theme::{BLACK, fade, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::{cell::Cell, rc::Rc};
 
 impl Sakura {
     /// What a pin or playlist row looks like, without its behaviour.
@@ -38,7 +39,7 @@ impl Sakura {
                     .child(div().truncate().line_height(u(15.)).child(item.title.clone()))
                     .child(div().mt(u(2.)).truncate().text_size(u(11.)).line_height(u(13.75)).text_color(th.z(500)).child(item.subtitle.clone())),
             )
-            .when(pinned, |d| d.child(phf("push-pin", 11.).text_color(th.accent2())))
+            .when(pinned, |d| d.child(phf("push-pin", 11.).text_color(th.accent2()).id("pin-mark").tooltip(tip("Pinned"))))
     }
 
     fn side_row(&self, item: &Item, pinned: bool, nested: bool, compact: bool, cx: &Cx) -> AnyElement {
@@ -49,12 +50,48 @@ impl Sakura {
             .side_face(item, pinned, nested, compact)
             .id(SharedString::from(format!("{}-{}", if pinned { "pin" } else { "row" }, item.key)))
             .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
-            .when(compact, |d| d.tooltip(tip(item.title.clone())))
             .cursor_pointer()
             .on_click(act_row(cx, move |s, _, _| s.open_key(&key)))
             .on_mouse_down(MouseButton::Right, menu_for(cx, item.key.clone()));
+        let body = if compact { Self::side_tipped(body, &item.title, &item.subtitle, cx) } else { body };
         let row = self.movable(id, "sidebar", body, cx);
         if compact { div().flex().justify_center().child(row).into_any_element() } else { row }
+    }
+
+    /// Names a row of the narrow sidebar beside it, at once and level with its middle.
+    fn side_tipped(d: Stateful<Div>, title: &str, note: &str, cx: &Cx) -> Stateful<Div> {
+        let place = Rc::new(Cell::new(Bounds::default()));
+        let drawn = place.clone();
+        let (title, note) = (SharedString::from(title.to_owned()), SharedString::from(note.to_owned()));
+        d.child(canvas(move |b, _, _| drawn.set(b), |_, _, _, _| {}).absolute().inset_0()).on_hover(cx.listener(move |this, over: &bool, _, cx| {
+            if *over {
+                this.side_tip = Some(SideTip { row: place.get(), title: title.clone(), note: note.clone() });
+            } else if this.side_tip.as_ref().is_some_and(|t| t.row == place.get()) {
+                this.side_tip = None;
+            }
+            cx.notify();
+        }))
+    }
+    pub fn side_tip_view(&self, window: &Window) -> Option<AnyElement> {
+        let th = t();
+        // A row that scrolled or folded away never says that the pointer left it.
+        let tip = self.side_tip.as_ref().filter(|t| t.row.contains(&window.mouse_position()) && !self.dragging() && self.menu.is_none() && self.popup.is_none())?;
+        let card = glass(col(), 8.)
+            .flex_none()
+            .px(u(12.))
+            .py(u(6.))
+            .shadow(drop_shadow(12., 34., 0.55))
+            .whitespace_nowrap()
+            .child(div().text_size(u(12.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child(tip.title.clone()))
+            .when(!tip.note.is_empty(), |d| d.child(div().text_size(u(10.)).line_height(u(15.)).text_color(th.z(500)).child(tip.note.clone())));
+        // Centred by a taller box around it, as its own height isn't known.
+        let (gap, room) = (self.rem * 0.5, self.rem * 5.);
+        let place = row().absolute().top(tip.row.center().y - room / 2.).h(room);
+        Some(
+            if self.settings.sidebar_right { place.right(window.viewport_size().width - tip.row.left() + gap) } else { place.left(tip.row.right() + gap) }
+                .child(card)
+                .into_any_element(),
+        )
     }
 
     fn playlist_item(&self, id: &str) -> Option<Item> {
@@ -117,13 +154,13 @@ impl Sakura {
             .cursor_pointer()
             .when(target, |d| d.rounded(u(8.)).bg(th.accent.a(0.25)))
             .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
-            .when(compact, |d| d.tooltip(tip(folder.name.clone())))
             .on_click(act_row(cx, move |s, _, _| {
                 if !s.collapsed.remove(&id) {
                     s.collapsed.insert(id.clone());
                 }
             }))
             .on_mouse_down(MouseButton::Right, menu_for(cx, format!("folder:{}", folder.id)));
+        let head = if compact { Self::side_tipped(head, &folder.name, &format!("{} playlists", folder.playlists.len()), cx) } else { head };
         // The header is what you grab; the whole folder is what slides.
         let row_id = RowId::Folder(folder.id.clone());
         let head = self.movable_head(&row_id, "sidebar", head, cx);
@@ -152,12 +189,13 @@ impl Sakura {
         self.slide(row_id, "sidebar", block)
     }
 
-    fn side_tool(&self, id: &'static str, label: &'static str, icon: &'static str, on: bool, compact: bool) -> Stateful<Div> {
+    fn side_tool(&self, id: &'static str, label: &'static str, icon: &'static str, on: bool, compact: bool, cx: &Cx) -> Stateful<Div> {
         let th = t();
         let white = th.white(1.);
         if compact {
-            return centre()
+            let button = centre()
                 .id(id)
+                .relative()
                 .size(u(40.))
                 .flex_none()
                 .rounded(u(8.))
@@ -165,8 +203,8 @@ impl Sakura {
                 .text_color(if on { white } else { th.z(300) })
                 .cursor_pointer()
                 .glow(|s| s.bg(th.white(0.1)).text_color(white))
-                .tooltip(tip(if id == "new" { "New playlist or folder" } else { label }))
                 .child(phx(icon, 20., on));
+            return Self::side_tipped(button, if id == "new" { "New playlist or folder" } else { label }, "", cx);
         }
         row()
             .id(id)
@@ -197,8 +235,8 @@ impl Sakura {
             None => Some(self.side_row(&self.playlist_item(id)?, false, false, compact, cx)),
         });
         let rows: Vec<_> = pins.chain(rows).collect();
-        let new = self.side_tool("new", "New", "plus", false, compact).on_click(act(cx, |s, _, _| s.toggle_popup(Popup::New)));
-        let lib = self.side_tool("library", "Library", "squares-four", library, compact).on_click(act(cx, |s, _, _| s.go(Page::Library)));
+        let new = self.side_tool("new", "New", "plus", false, compact, cx).on_click(act(cx, |s, _, _| s.toggle_popup(Popup::New)));
+        let lib = self.side_tool("library", "Library", "squares-four", library, compact, cx).on_click(act(cx, |s, _, _| s.go(Page::Library)));
         let tools = col()
             .flex_none()
             .when(compact, |d| d.items_center().p(u(8.)).gap(u(8.)))

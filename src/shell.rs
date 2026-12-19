@@ -253,8 +253,9 @@ impl Sakura {
             Some(Popup::Volume) => 150.,
             _ => 170.,
         };
+        let leave = if self.kept.popup.last() == Some(&Popup::Volume) { 260. } else { 110. };
         let search = self.search_open.then_some(());
-        let (popup, at_popup) = self.kept.popup.step(self.popup.as_ref(), |p| format!("popup-{p:?}"), enter, 110.);
+        let (popup, at_popup) = self.kept.popup.step(self.popup.as_ref(), |p| format!("popup-{p:?}"), enter, leave);
         let (menu, at_menu) = self.kept.menu.step(self.menu.as_ref(), |m| format!("menu-{:?}", m.at), 170., 100.);
         let (dialog, mut at_dialog) = self.kept.dialog.step(self.dialog.as_ref(), |d| format!("dialog-{d:?}"), 220., 140.);
         let (folder, at_folder) = self.kept.folder.step(self.folder_open.as_ref(), |f| format!("folder-{f}"), 220., 140.);
@@ -378,10 +379,11 @@ impl Sakura {
                 .when(l.side > 0., |d| d.child(self.sidebar(false, cx)))
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
                 .when(drawer > 0., |d| d.child(self.drawer_view(drawer, cx)))
+                .children(self.side_tip_view(window))
                 .child(self.compact_player(up, cx))
                 .children(self.up_next(cx));
         }
-        if up > 0. {
+        if up > 0. || self.expanded {
             root = root.child(self.big_player(up, window, cx));
         }
         root = root.child(self.titlebar(window, cx));
@@ -436,7 +438,7 @@ impl Sakura {
         };
         canvas(|_, _, _| {}, paint).absolute().size_0()
     }
-    fn dragging(&self) -> bool {
+    pub fn dragging(&self) -> bool {
         self.drag.is_some() || self.row_drag.is_some()
     }
     fn end_drag(&mut self) {
@@ -499,6 +501,39 @@ mod tests {
         drag(cx, at(0.7), at(0.3));
         let v = app.read_with(cx, |s, _| s.volume);
         assert!((v - 0.3).abs() < 0.02, "volume did not follow the drag: {v}");
+    }
+
+    #[gpui::test]
+    fn volume_popup_waits_for_the_pointer(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.run_until_parked();
+        let open = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| s.popup == Some(crate::app::Popup::Volume));
+        let go = |cx: &mut VisualTestContext, at| {
+            cx.simulate_mouse_move(at, None, Modifiers::default());
+            cx.run_until_parked();
+        };
+        let wait = |cx: &mut VisualTestContext, ms| {
+            cx.executor().advance_clock(std::time::Duration::from_millis(ms));
+            cx.run_until_parked();
+        };
+        let button = app.read_with(cx, |s, _| s.bounds_of("mute")).center();
+        go(cx, button);
+        assert!(open(cx), "the button did not open it");
+        // Onto the popup, and a rest there.
+        go(cx, app.read_with(cx, |s, _| s.bounds_of("volume")).center());
+        wait(cx, 5000);
+        assert!(open(cx), "it closed under the pointer");
+        // Away: it waits a moment, and coming back keeps it.
+        go(cx, point(px(700.), px(400.)));
+        wait(cx, 300);
+        assert!(open(cx), "it closed at once");
+        go(cx, button);
+        wait(cx, 2000);
+        assert!(open(cx), "an old wait closed it");
+        go(cx, point(px(700.), px(400.)));
+        wait(cx, 2000);
+        assert!(!open(cx), "it stayed open");
     }
 
     #[gpui::test]

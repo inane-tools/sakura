@@ -24,6 +24,19 @@ const STAGES: [(&str, &str); 6] = [
 const UP_TO_DATE: usize = 1;
 const AVAILABLE: usize = 2;
 
+/// What an option does, where its name doesn't say.
+fn hint(title: &str, option: &str) -> Option<&'static str> {
+    Some(match (title, option) {
+        (_, "Neutral") => "Grey window; only controls use the accent",
+        (_, "Subtle") => "An accent wash and tinted bars",
+        (_, "Rich") => "Cards, menus and fields take the colour too",
+        ("Word-by-word lyrics", _) => "Fill each word as it is sung, on songs with word timing",
+        ("Romanized lyrics", _) => "Romaji under Japanese lyrics",
+        ("Window buttons", _) => "Minimise, maximise and close in the top bar",
+        _ => return None,
+    })
+}
+
 /// The left or right half of a circle, filling its square parent.
 fn half_disc(left: bool, ink: impl Into<Background>) -> impl IntoElement {
     let ink = ink.into();
@@ -147,6 +160,7 @@ impl Sakura {
                 .map(|d| if i == on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.text_color(th.z(400)).glow(|s| s.text_color(th.white(1.))) })
                 .child(icon)
                 .child(text)
+                .when_some(hint(title, text), |d, hint| d.tooltip(tip(hint)))
                 .on_click(act(cx, move |s, _, _| set(s, i)))
         });
         col().items_start().child(label(title).mb(u(8.))).child(row().p(u(3.)).gap(u(2.)).rounded_full().bg(th.on_card(0.08)).children(buttons))
@@ -274,7 +288,7 @@ impl Sakura {
                     )
                     .child(div().mt(u(2.)).text_size(u(11.)).text_color(th.z(500)).child(format!("{} · {} playlists", me.handle, self.library_size()))),
             )
-            .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).on_click(act(cx, |s, _, cx| {
+            .child(small_icon_button("refresh-library", "Refresh", "arrow-clockwise", Tone::Plain).tooltip(tip("Refresh playlists")).on_click(act(cx, |s, _, cx| {
                 s.load_library(cx);
                 s.notice("Playlists refreshed.");
             })))
@@ -597,6 +611,7 @@ impl Sakura {
                 .pl(u(10.))
                 .when(!on, |d| d.bg(th.on_card(0.04)).text_color(th.z(400)))
                 .child(phx(icon, 16., on))
+                .tooltip(tip(format!("{} {name}", if on { "Hide" } else { "Show" })))
                 .on_click(act(cx, move |s, _, _| s.settings.buttons[i] ^= true))
         });
         self.card_section("Player", "Video and player controls.").child(

@@ -63,7 +63,13 @@ impl Sakura {
             .w(relative(k.max(0.001)))
             .overflow_hidden()
             .child(div().absolute().top_0().bottom_0().left_0().w(self.bounds_of(key).size.width).rounded(u(radius)).bg(fill));
-        let area = div().id(key).absolute().inset_0().cursor(CursorStyle::ResizeLeftRight).on_mouse_down(MouseButton::Left, Self::start_drag(cx, key, Drag::Seek));
+        let area = div()
+            .id(key)
+            .absolute()
+            .inset_0()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .tooltip(tip(format!("Full length {}", fmt_time(self.duration()))))
+            .on_mouse_down(MouseButton::Left, Self::start_drag(cx, key, Drag::Seek));
         vec![filled.into_any_element(), self.measure(key).into_any_element(), area.into_any_element()]
     }
 
@@ -78,49 +84,86 @@ impl Sakura {
             ph("speaker-high", 20.)
         };
         let open = self.popup == Some(Popup::Volume) || matches!(self.drag, Some(Drag::Volume(_)));
-        // The thumb grows in while the slider is pointed at or held.
-        let held = matches!(self.drag, Some(Drag::Volume(_)));
-        let thumb = 0.5 + 0.5 * tween("volume-thumb", if held { 1. } else { glow_of("volume-slider").ceil() }, 150., glide);
-        let slider = div()
-            .id("volume-slider")
-            .glow(|s| s)
-            .relative()
-            .h(u(96.))
-            .w(u(20.))
-            .flex()
-            .justify_center()
-            .cursor_pointer()
-            .child(self.measure("volume"))
-            .child(div().w(u(4.)).h_full().rounded_full().bg(th.track()))
-            .child(div().absolute().bottom_0().left(u(8.)).w(u(4.)).h(relative(v)).rounded_full().bg(th.accent_gradient(0.)))
-            .child({
-                let at = div().absolute().left(u(10. - 6. * thumb)).bottom(u(84. * v + 6. - 6. * thumb)).size(u(12. * thumb));
-                at.opacity(thumb * 2. - 1.).rounded_full().bg(WHITE.solid()).shadow(drop_shadow(1., 5., 0.55))
-            })
-            .on_mouse_down(MouseButton::Left, Self::start_drag(cx, "volume", Drag::Volume));
         div()
             .id("volume-wrap")
             .relative()
-            .on_hover(cx.listener(|this, over: &bool, _, cx| {
-                if *over {
-                    this.popup = Some(Popup::Volume);
-                } else if this.popup == Some(Popup::Volume) {
-                    this.popup = None;
-                }
-                cx.notify();
-            }))
-            .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
-                let up = e.delta.pixel_delta(px(20.)).y > px(0.);
-                this.set_volume(this.volume + if up { 0.05 } else { -0.05 });
-                cx.notify();
-            }))
-            .child(player_button("mute", icon, th.z(400), true).on_click(act(cx, |s, _, _| s.muted = !s.muted)))
+            .child(self.measure("mute"))
+            .on_hover(cx.listener(|this, over: &bool, _, cx| this.over_volume(0, *over, cx)))
+            .on_scroll(Self::turn_volume(cx))
+            .child(player_button("mute", icon, th.z(400), true).tooltip(tip("Mute")).on_click(act(cx, |s, _, _| s.muted = !s.muted)))
             .when(open, |d| {
-                let card = glass(centre(), 8.).w(u(36.)).py(u(12.)).shadow(drop_shadow(18., 50., 0.55)).child(slider);
-                // The padding keeps the pointer inside while it crosses to the slider.
-                d.child(deferred(div().absolute().bottom(u(36.)).right_0().child(self.stage.popup.place(card, 0.))))
+                // A pill that fills like the title pill, from the bottom up.
+                let fill = fade(0., th.accent2.a(0.35), th.accent.a(0.35));
+                let filled = div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .h(relative(v))
+                    .overflow_hidden()
+                    .child(div().absolute().left_0().right_0().bottom_0().h(self.bounds_of("volume").size.height).rounded(u(11.)).bg(fill));
+                let number = digits(centre()).absolute().inset_0().text_size(u(12.)).line_height(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100));
+                let slider = glass(div(), 12.)
+                    .id("volume-slider")
+                    .relative()
+                    .w(u(44.))
+                    .h(u(132.))
+                    .shadow(drop_shadow(18., 50., 0.55))
+                    .cursor(CursorStyle::ResizeUpDown)
+                    .child(filled)
+                    .child(self.measure("volume"))
+                    .child(number.child(format!("{}%", (v * 100.).round())))
+                    .on_hover(cx.listener(|this, over: &bool, _, cx| this.over_volume(1, *over, cx)))
+                    .on_scroll(Self::turn_volume(cx))
+                    .on_mouse_down(MouseButton::Left, Self::start_drag(cx, "volume", Drag::Volume));
+                // The pointer may cross the gap: leaving the button closes this only after a moment.
+                let place = div().absolute().bottom(u(42.)).right(u(-4.)).child(self.stage.popup.place(div().child(slider), 0.));
+                d.child(deferred(place))
             })
             .into_any_element()
+    }
+    fn turn_volume(cx: &Cx) -> impl Fn(&ScrollEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, e: &ScrollEvent, _, cx| {
+            let up = e.delta.pixel_delta(px(20.)).y > px(0.);
+            this.set_volume(this.volume + if up { 0.05 } else { -0.05 });
+            cx.stop_propagation();
+            cx.notify();
+        })
+    }
+    /// The pointer came to or left the volume button (0) or its popup (1). The popup stays while it is
+    /// over either, and for a moment after.
+    fn over_volume(&mut self, part: usize, over: bool, cx: &mut Cx) {
+        if self.popup != Some(Popup::Volume) {
+            self.volume_over = [false; 2];
+        }
+        self.volume_over[part] = over;
+        self.volume_turn += 1;
+        if over {
+            self.popup = Some(Popup::Volume);
+        } else if self.volume_over == [false; 2] {
+            let turn = self.volume_turn;
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+                    let wait = this.update(cx, |this, cx| {
+                        if this.volume_turn != turn {
+                            return false;
+                        }
+                        let held = matches!(this.drag, Some(Drag::Volume(_)));
+                        if !held && this.popup == Some(Popup::Volume) {
+                            this.popup = None;
+                            cx.notify();
+                        }
+                        held
+                    });
+                    if !wait.unwrap_or(false) {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        cx.notify();
     }
 
     pub fn sleep_button(&self, big: bool, cx: &Cx) -> Div {
@@ -128,8 +171,8 @@ impl Sakura {
         let on = self.sleep != Sleep::Off;
         let label = match self.sleep {
             Sleep::Off => "Sleep timer".to_owned(),
-            Sleep::Time(_, left) => format!("Sleep timer: {} left", fmt_time(left)),
-            Sleep::Track => "Sleep timer: end of track".to_owned(),
+            Sleep::Time(_, left) => format!("Sleep in {}", fmt_time(left)),
+            Sleep::Track => "Sleep at end of track".to_owned(),
         };
         let mut b = player_button("sleep", phx("moon", 20., on), if on { th.accent2() } else { th.z(400) }, !on);
         if let Sleep::Time(_, left) = self.sleep
@@ -212,7 +255,7 @@ impl Sakura {
 
         let pinned = l.queue > 0.;
         let id = track.map(|t| t.id.clone()).unwrap_or_default();
-        let id2 = id.clone();
+        let (id2, id3) = (id.clone(), id.clone());
         let queue_open = self.popup == Some(Popup::UpNext);
         let extras = row()
             .flex_none()
@@ -229,11 +272,14 @@ impl Sakura {
             .when(on[button::LYRICS] && !pinned, |d| {
                 let lit = self.settings.lyrics;
                 let c = if lit { th.accent() } else { th.z(400) };
-                d.child(
-                    player_button("lyrics", phx("microphone-stage", 20., lit), c, !lit)
-                        .tooltip(tip(if lit { "Hide lyrics" } else { "Show lyrics" }))
-                        .on_click(act(cx, |s, _, _| s.settings.lyrics = !s.settings.lyrics)),
-                )
+                let name = if self.lyrics().is_some() {
+                    "Lyrics"
+                } else if matches!(self.load_state(&format!("lyrics:{id3}")), Some(crate::live::Load::Busy)) {
+                    "Loading lyrics…"
+                } else {
+                    "Lyrics unavailable for this track"
+                };
+                d.child(player_button("lyrics", phx("microphone-stage", 20., lit), c, !lit).tooltip(tip(name)).on_click(act(cx, |s, _, _| s.settings.lyrics = !s.settings.lyrics)))
             })
             .when(on[button::QUEUE] && !pinned, |d| {
                 let c = if queue_open { th.accent2() } else { th.z(400) };
@@ -285,6 +331,7 @@ impl Sakura {
                 .min_w_0()
                 .child(div().id(SharedString::from(format!("{id}-{}-{a}", track.id))).truncate().child(self.lib.artist_name(a)).when(linked, |d| {
                     d.cursor_pointer()
+                        .tooltip(tip(format!("Open {}", self.lib.artist_name(a))))
                         .hover(|s| s.underline().text_color(t().white(1.)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(act(cx, move |s, _, _| s.go(page.clone())))
