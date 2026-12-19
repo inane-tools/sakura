@@ -12,7 +12,7 @@ uses about a third of the memory.
 
 > ### 🌸 This is an early test version
 > Expect bugs and missing pieces. For everyday listening, use [Cherry](https://github.com/inane-tools/cherry).
-> Both can be installed side by side, and Sakura will become Cherry once it is ready.
+> Both can be installed side by side, and Sakura will become Cherry once it is ready. Sakura is currently Windows only.
 
 > ### ⚠️ Disclaimer
 > Sakura is an unofficial client and is **not affiliated with, endorsed by, or associated with YouTube, Google
