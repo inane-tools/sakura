@@ -113,8 +113,21 @@ fn work(queue: &Mutex<Receiver<Key>>, client: &Client, folder: &Path, done: &Unb
     }
 }
 
+/// Keeps a picture from this computer under an address of its own, as if it had been downloaded.
+/// The address leads nowhere (`.invalid` never does). None if it isn't a picture.
+pub fn keep(folder: &Path, file: &[u8]) -> Option<String> {
+    image::ImageReader::new(std::io::Cursor::new(file)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    let mut hash = DefaultHasher::new();
+    file.hash(&mut hash);
+    let url = format!("https://sakura.invalid/{:016x}", hash.finish());
+    let mut hash = DefaultHasher::new();
+    url.hash(&mut hash);
+    std::fs::write(folder.join("covers").join(format!("{:016x}", hash.finish())), file).ok()?;
+    Some(url)
+}
+
 /// The same picture at the size it is needed, then as it was given.
-fn addresses(url: &str, px: u32) -> Vec<String> {
+pub fn addresses(url: &str, px: u32) -> Vec<String> {
     let mut list = vec![];
     let (base, size) = url.rsplit_once('=').unwrap_or((url, ""));
     if size.starts_with('w') && size.contains("-h") {

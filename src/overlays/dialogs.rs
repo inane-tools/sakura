@@ -101,17 +101,18 @@ impl Sakura {
             return;
         }
         self.close_dialog(window, cx);
+        let cover = self.cover.take();
         match dialog {
             Dialog::NewPlaylist(tracks) => {
                 if self.live.is_some() {
-                    self.edit(Edit::Create { title: name, text, tracks });
+                    self.edit(Edit::Create { title: name, text, tracks, cover });
                     return;
                 }
                 let id = self.lib.create_playlist(&name, &text, tracks);
                 self.go(Page::Playlist(id));
             }
             Dialog::EditPlaylist(id) => {
-                if !self.edit(Edit::Details { id: id.clone(), title: name.clone(), text: text.clone() }) {
+                if !self.edit(Edit::Details { id: id.clone(), title: name.clone(), text: text.clone(), cover }) {
                     return;
                 }
                 if let Some(p) = self.lib.playlists.get_mut(&id) {
@@ -123,6 +124,7 @@ impl Sakura {
                     return;
                 }
                 self.lib.delete_playlist(&id);
+                self.recent.retain(|p| *p != id);
                 if self.settings.save_in == id {
                     self.settings.save_in.clear();
                 }
@@ -136,7 +138,8 @@ impl Sakura {
         }
     }
 
-    fn playlist_form(&self, cover: Option<&str>) -> Div {
+    fn playlist_form(&self, cover: Option<&str>, cx: &Cx) -> Div {
+        let cover = self.cover.as_ref().map(|c| c.art.as_str()).or(cover);
         let th = t();
         let caption = |text: &'static str| div().text_size(u(11.)).font_weight(FontWeight::MEDIUM).text_color(th.z(400)).child(text);
         let picture = match cover {
@@ -153,7 +156,7 @@ impl Sakura {
                     .items_start()
                     .gap(u(16.))
                     .child(
-                        div().relative().flex_none().group("cover").child(picture).child(
+                        div().id("cover").relative().flex_none().group("cover").cursor_pointer().on_click(act(cx, |s, _, cx| s.choose_cover(cx))).child(picture).child(
                             centre()
                                 .flex_col()
                                 .absolute()
@@ -168,15 +171,13 @@ impl Sakura {
                                 .child(div().text_size(u(9.)).child("Upload")),
                         ),
                     )
-                    .child(
-                        col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(u(6.))
-                            .child(caption("Title"))
-                            .child(field().child(self.name_input.clone()))
-                            .child(div().text_size(u(10.)).text_color(th.z(600)).child("Hover the cover to change it. JPG or PNG.")),
-                    ),
+                    .child(col().flex_1().min_w_0().gap(u(6.)).child(caption("Title")).child(field().child(self.name_input.clone())).child(
+                        div().text_size(u(10.)).text_color(th.z(600)).child(if self.cover.is_some() {
+                            if matches!(self.dialog, Some(Dialog::NewPlaylist(_))) { "New cover applies when you press Create." } else { "New cover applies when you press Save." }
+                        } else {
+                            "Hover the cover to change it. JPG or PNG."
+                        }),
+                    )),
             )
             .child(col().gap(u(6.)).child(caption("Description")).child(field().h(u(106.)).child(self.text_input.clone())))
     }
@@ -190,11 +191,11 @@ impl Sakura {
                 let n = tracks.len();
                 let note = if n == 0 { String::new() } else { format!("{n} {} will be added", if n == 1 { "song" } else { "songs" }) };
                 let cover = tracks.first().and_then(|t| self.lib.track(t)).map(|t| t.art.as_str());
-                ("new", 448., self.dialog_header("New playlist", &note, cx).child(self.playlist_form(cover)).child(self.dialog_buttons("Create", named, cx)))
+                ("new", 448., self.dialog_header("New playlist", &note, cx).child(self.playlist_form(cover, cx)).child(self.dialog_buttons("Create", named, cx)))
             }
             Dialog::EditPlaylist(id) => {
                 let p = self.lib.playlist(id)?;
-                ("edit", 448., self.dialog_header("Edit playlist", &p.title, cx).child(self.playlist_form(Some(&p.art))).child(self.dialog_buttons("Save", named, cx)))
+                ("edit", 448., self.dialog_header("Edit playlist", &p.title, cx).child(self.playlist_form(Some(&p.art), cx)).child(self.dialog_buttons("Save", named, cx)))
             }
             Dialog::DeletePlaylist(id) => {
                 let p = self.lib.playlist(id)?;

@@ -638,6 +638,76 @@ impl Client {
         let name = json!({"action": "ACTION_SET_PLAYLIST_NAME", "playlistName": title});
         self.change(playlist, vec![name, json!({"action": "ACTION_SET_PLAYLIST_DESCRIPTION", "playlistDescription": description})])
     }
+    /// Gives a playlist a cover of its own: a JPEG or PNG file. It is handed in first, then put in place.
+    pub fn set_cover(&self, playlist: &str, picture: &[u8]) -> Result<()> {
+        let blob = self.upload(playlist, picture)?;
+        let key = json!({"type": "PLAYLIST_IMAGE_TYPE_CUSTOM_THUMBNAIL", "name": "studio_square_thumbnail"});
+        let cover = json!({"imageKey": key, "playlistScottyEncryptedBlobId": blob});
+        self.change(playlist, vec![json!({"action": "ACTION_SET_CUSTOM_THUMBNAIL", "addedCustomThumbnail": cover})])
+    }
+    fn upload(&self, playlist: &str, picture: &[u8]) -> Result<String> {
+        let kind = picture_kind(picture).ok_or_else(|| Error::Unavailable("Choose a JPG or PNG image.".into()))?;
+        let (site, account) = (self.site()?, self.account());
+        let server = MUSIC;
+        #[cfg(test)]
+        let server = self.server.as_deref().unwrap_or(server);
+        let signed = |url: &str| -> Result<_> {
+            let auth = account.authorization(MUSIC, seconds()).ok_or(Error::SignIn)?;
+            let mut r = self
+                .agent
+                .post(url)
+                .header("User-Agent", BROWSER)
+                .header("Authorization", auth)
+                .header("Cookie", &account.cookie)
+                .header("Origin", MUSIC)
+                .header("X-Origin", MUSIC)
+                .header("Referer", format!("{MUSIC}/playlist?list={}", edit_id(playlist)))
+                .header("X-Goog-AuthUser", account.index.to_string())
+                .header("X-Youtube-Bootstrap-Logged-In", "true")
+                .header("X-Youtube-Client-Name", App::Music.number())
+                .header("X-Youtube-Client-Version", &site.version)
+                .header("X-Goog-Api-Format-Version", "1")
+                .header("X-Goog-Visitor-Id", &site.visitor);
+            if !account.channel.is_empty() {
+                r = r.header("X-Goog-PageId", &account.channel);
+            }
+            // The cookies go to the address asked for, and nowhere it may point to.
+            Ok(r.config().max_redirects(0).http_status_as_error(false).timeout_recv_response(Some(Duration::from_secs(60))).build())
+        };
+        let refused = |status: u16, what: &str| {
+            let hint = if matches!(status, 401 | 403) { " Select the channel that owns this playlist, or sign in again." } else { "" };
+            Error::Unavailable(format!("YouTube Music refused to {what} the cover upload (HTTP {status}).{hint}"))
+        };
+        let start = signed(&format!("{server}/playlist_image_upload/playlist_custom_thumbnail"))?
+            .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header("X-Goog-Upload-Header-Content-Length", picture.len().to_string())
+            .header("X-Goog-Upload-Header-Content-Type", format!("image/{kind}"))
+            .send(format!("filename=cherry-playlist.{}", if kind == "png" { "png" } else { "jpg" }))?;
+        self.renew(&account, &start);
+        let status = start.status().as_u16();
+        let to = start.headers().get("x-goog-upload-url").and_then(|v| v.to_str().ok()).unwrap_or_default();
+        if status != 200 || to.is_empty() {
+            return Err(refused(status, "start"));
+        }
+        if !(to.starts_with(server) && cfg!(test) || is_upload_address(to)) {
+            return Err(Error::Unavailable("YouTube Music named an unknown place for the cover.".into()));
+        }
+        let mut done =
+            signed(to)?.header("Content-Type", "application/octet-stream").header("X-Goog-Upload-Command", "upload, finalize").header("X-Goog-Upload-Offset", "0").send(picture)?;
+        let status = done.status().as_u16();
+        if status != 200 {
+            return Err(refused(status, "finish"));
+        }
+        let text = done.body_mut().with_config().limit(1 << 20).read_to_string()?;
+        // Google guards some answers against being run as a script.
+        let answer: Value = serde_json::from_str(text.trim_start_matches(")]}'").trim()).unwrap_or_default();
+        match answer.text("encryptedBlobId") {
+            "" => Err(Error::Unavailable("The cover was uploaded, but YouTube Music did not say where to.".into())),
+            id => Ok(id.to_owned()),
+        }
+    }
     pub fn delete_playlist(&self, playlist: &str) -> Result<()> {
         self.edit("playlist/delete", json!({"playlistId": edit_id(playlist)})).map(drop)
     }
@@ -653,6 +723,22 @@ impl Client {
     pub fn bytes(&self, url: &str) -> Result<Vec<u8>> {
         Ok(self.agent.get(url).header("User-Agent", BROWSER).call()?.body_mut().with_config().limit(8 << 20).read_to_vec()?)
     }
+}
+
+/// `jpeg` or `png`, from a file's first bytes.
+pub fn picture_kind(file: &[u8]) -> Option<&'static str> {
+    if file.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpeg")
+    } else if file.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else {
+        None
+    }
+}
+/// Where covers may be sent: YouTube's own hosts.
+fn is_upload_address(url: &str) -> bool {
+    let host = url.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default();
+    matches!(host, "music.youtube.com" | "www.youtube.com" | "upload.youtube.com")
 }
 
 /// Edits take a playlist's id without the `VL` that browsing needs.
@@ -684,6 +770,43 @@ mod tests {
         assert!(is_liked("VLLM") && is_liked("LL") && !is_liked("VLPLLM"));
     }
 
+    #[test]
+    fn covers_go_to_youtube_only() {
+        assert!(is_upload_address("https://music.youtube.com/playlist_image_upload/x?upload_id=1"));
+        for bad in [
+            "http://music.youtube.com/x",
+            "https://music.youtube.com.example.com/",
+            "https://a@music.youtube.com/",
+            "https://example.com/?https://music.youtube.com/",
+            "https://music.youtube.com:8443/",
+        ] {
+            assert!(!is_upload_address(bad), "{bad}");
+        }
+        assert_eq!([picture_kind(&[0xff, 0xd8, 0xff, 0xe0]), picture_kind(b"\x89PNG\r\n\x1a\n.."), picture_kind(b"GIF89a")], [Some("jpeg"), Some("png"), None]);
+    }
+
+    #[test]
+    fn a_cover_is_uploaded_then_put_in_place() {
+        let png = b"\x89PNG\r\n\x1a\n....";
+        // Without an address to send it to, nothing more is asked.
+        let (client, server) = pretend("SAPISID=a", &["200 OK"]);
+        assert!(client.set_cover("VLPL1", png).is_err());
+        assert_eq!(server.join().unwrap().len(), 1);
+        // An unknown address is refused before anything is sent there.
+        let (client, server) = pretend("SAPISID=a", &["200 OK\r\nX-Goog-Upload-Url: https://example.com/x"]);
+        let why = client.set_cover("VLPL1", png).unwrap_err().to_string();
+        assert!(why.contains("unknown place"), "{why}");
+        server.join().unwrap();
+        // Asked for a place, sent there, put in place.
+        let (client, server) = pretend("SAPISID=a", &["200 OK\r\nX-Goog-Upload-Url: {here}/up", "200 OK", "200 OK"]);
+        client.set_cover("VLPL1", png).unwrap();
+        assert_eq!(server.join().unwrap(), ["SAPISID=a"; 3]);
+        // A redirect is not followed with the cookies.
+        let (client, server) = pretend("SAPISID=a", &["302 Found\r\nLocation: {here}/elsewhere"]);
+        assert!(client.set_cover("VLPL1", png).is_err());
+        server.join().unwrap();
+    }
+
     /// A stand-in for YouTube that gives these answers in turn, and returns the cookies it was sent.
     fn pretend(account: &str, answers: &[&str]) -> (Client, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{BufRead, BufReader, Read};
@@ -707,7 +830,9 @@ mod tests {
                 }
                 read.read_exact(&mut vec![0; length]).unwrap();
                 sent.push(cookie);
-                write!(line, "HTTP/1.1 {a}\r\nConnection: close\r\nContent-Length: 33\r\n\r\n{{\"activeAccountHeaderRenderer\":1}}").unwrap();
+                let body = r#"{"activeAccountHeaderRenderer":1,"encryptedBlobId":"b"}"#;
+                let a = a.replace("{here}", &format!("http://{}", door.local_addr().unwrap()));
+                write!(line, "HTTP/1.1 {a}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
             }
             sent
         });

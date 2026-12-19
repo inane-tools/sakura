@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+pub const APP_ID: &str = "tools.inane.sakura";
 pub const APP_NAME: &str = "Cherry Sakura";
 pub use crate::release::VERSION;
 const THEME_EASE_MS: f32 = 300.;
@@ -166,6 +167,10 @@ pub struct Sakura {
     /// Thousandths of the update that have arrived.
     pub fetched: std::sync::Arc<std::sync::atomic::AtomicU32>,
     pub log: crate::log::Log,
+    /// The picture chosen in the open playlist dialog.
+    pub cover: Option<crate::live::Cover>,
+    /// Playlists opened or played lately, the last one first.
+    pub recent: Vec<String>,
     title: String,
     pub lay: Lay,
     pub rem: Pixels,
@@ -282,6 +287,8 @@ impl Sakura {
             update: Update::Unknown,
             fetched: Default::default(),
             log: Default::default(),
+            cover: None,
+            recent: vec![],
             title: String::new(),
             lay: Lay::default(),
             rem: px(16.),
@@ -396,12 +403,20 @@ impl Sakura {
         if tracks.is_empty() {
             return;
         }
+        if let Some((_, Page::Playlist(id))) = &source {
+            self.remember(id.clone());
+        }
         self.queue = Queue::new(tracks, start, source);
         if self.shuffle {
             self.queue.shuffle();
         }
         self.seek(0.);
         self.playing = true;
+    }
+    fn remember(&mut self, playlist: String) {
+        self.recent.retain(|p| *p != playlist);
+        self.recent.insert(0, playlist);
+        self.recent.truncate(8);
     }
     /// Plays a `kind:id` reference.
     pub fn play_key(&mut self, key: &str, shuffle: bool) {
@@ -447,6 +462,9 @@ impl Sakura {
         if page == self.page {
             self.scroll("main").set_offset(point(px(0.), px(0.)));
             return;
+        }
+        if let Page::Playlist(id) = &page {
+            self.remember(id.clone());
         }
         let y = self.scroll("main").offset().y;
         let old = std::mem::replace(&mut self.page, page);
@@ -496,6 +514,7 @@ impl Sakura {
     pub fn open_dialog(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Cx) {
         self.menu = None;
         self.popup = None;
+        self.cover = None;
         let (name, text) = match &dialog {
             Dialog::EditPlaylist(id) => self.lib.playlist(id).map(|p| (p.title.clone(), p.description.clone())).unwrap_or_default(),
             Dialog::Folder(Some(id)) => (self.lib.folder(id).map(|f| f.name.clone()).unwrap_or_default(), String::new()),

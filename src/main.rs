@@ -7,6 +7,8 @@ mod covers;
 mod glyphs;
 mod input;
 mod instance;
+#[cfg(windows)]
+mod jump;
 mod link;
 mod live;
 mod log;
@@ -73,14 +75,14 @@ fn main() {
             }
         }
         // Names the app in the system's media panel and notifications.
-        cx.set_app_identity("tools.inane.sakura", app::APP_NAME);
+        cx.set_app_identity(app::APP_ID, app::APP_NAME);
         input::TextInput::bind_keys(cx);
         let (w, h) = show::window_size();
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(w), px(h)), cx)),
             window_min_size: Some(size(px(460.), px(540.))),
             titlebar: Some(TitlebarOptions { title: Some(app::APP_NAME.into()), appears_transparent: true, traffic_light_position: None }),
-            app_id: Some("tools.inane.sakura".into()),
+            app_id: Some(app::APP_ID.into()),
             ..Default::default()
         };
         let opening = cx.open_window(options, move |window, cx| {
