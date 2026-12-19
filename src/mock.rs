@@ -159,11 +159,14 @@ pub struct QueueSeed {
     pub source: String,
     pub tracks: Vec<String>,
 }
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub struct LyricLine {
     /// Seconds into the song; infinite in lyrics without timings.
     pub t: f32,
     pub text: String,
+    /// When each word is sung, where that is known.
+    #[serde(skip)]
+    pub words: Vec<engine::model::Word>,
 }
 #[derive(Deserialize, Clone, Default)]
 #[serde(default)]
@@ -194,6 +197,9 @@ pub struct Library {
     pub credits_of: HashMap<String, Vec<(String, Vec<String>)>>,
     #[serde(skip)]
     pub lyrics_from: HashMap<String, String>,
+    /// Lyrics in Latin letters, line by line.
+    #[serde(skip)]
+    pub readings: HashMap<String, Vec<Option<engine::romaji::Reading>>>,
 }
 
 /// What a `kind:id` reference points at, flattened to what cards and rows show.

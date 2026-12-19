@@ -49,6 +49,20 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
                 app.play_key(&v, false);
                 app.touched(cx);
             }
+            "spoof" => app.spoof = v.parse().ok(),
+            // Songs timed word by word are rare, so this times the made-up lyrics evenly.
+            "words" => {
+                for lines in app.lib.lyrics.values_mut() {
+                    for i in 0..lines.len() {
+                        let end = lines.get(i + 1).map_or(lines[i].t + 4., |l| l.t);
+                        let line = &mut lines[i];
+                        let count = line.text.split_inclusive(' ').count() as f32;
+                        let at = |n: usize| line.t + (end - line.t) * n as f32 / count;
+                        line.words = line.text.split_inclusive(' ').enumerate().map(|(n, w)| engine::model::Word { text: w.to_owned(), at: at(n), end: at(n + 1) }).collect();
+                    }
+                }
+            }
+            "enqueue" => app.enqueue(&v, cx),
             "vol" => app.set_volume(v.parse().unwrap_or(0.)),
             "pos" => app.seek(v.parse().unwrap_or(0.)),
             "tab" => {

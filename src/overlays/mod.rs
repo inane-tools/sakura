@@ -206,8 +206,8 @@ impl Sakura {
         };
         let queue = {
             let k = k();
-            Entry::new("Add to queue", "queue", move |s, _, _| {
-                s.enqueue(&k);
+            Entry::new("Add to queue", "queue", move |s, _, cx| {
+                s.enqueue(&k, cx);
             })
         };
         let pin = {
@@ -376,15 +376,6 @@ impl Sakura {
         Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(fade_in(card, id, 120))).with_priority(3).into_any_element())
     }
 
-    fn enqueue(&mut self, key: &str) {
-        let (kind, id) = split(key);
-        let tracks = if kind == "song" { vec![id.to_owned()] } else { self.lib.tracks_of(key) };
-        if tracks.is_empty() {
-            return self.notice("Open it first, so its songs are known.");
-        }
-        self.queue.add(tracks, false);
-        self.notice("Added to queue.");
-    }
     /// Takes a song out of an own playlist; `at` tells apart copies of the same song.
     fn remove_from(&mut self, id: &str, track: &str, at: Option<usize>) {
         let Some(p) = self.lib.playlist(id) else { return };

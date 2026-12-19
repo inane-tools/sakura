@@ -1,6 +1,7 @@
 //! Settings, section by section. Choices take effect on the interface right away.
 use super::about::{brand, logo};
 use crate::app::*;
+use crate::release;
 use crate::shell::Drag;
 use crate::state::*;
 use crate::theme::{BLACK, WHITE, hex, t};
@@ -19,7 +20,8 @@ const STAGES: [(&str, &str); 6] = [
     ("Ready", "Ready. Installing will close and restart Cherry."),
     ("Installing", "Installing and restarting…"),
 ];
-pub const UP_TO_DATE: usize = 1;
+const UP_TO_DATE: usize = 1;
+const AVAILABLE: usize = 2;
 
 /// The left or right half of a circle, filling its square parent.
 fn half_disc(left: bool, ink: impl Into<Background>) -> impl IntoElement {
@@ -66,6 +68,21 @@ fn rainbow() -> AnyElement {
             div().absolute().left(u(5. + 4.6 * a.sin())).top(u(5. - 4.6 * a.cos())).size(u(6.)).rounded_full().bg(hex(*c).solid())
         }))
         .into_any_element()
+}
+/// Release notes without their markup: each line, and whether it is a heading.
+fn plain_notes(notes: &str) -> Vec<(bool, String)> {
+    let mut out = vec![];
+    for raw in notes.lines().filter(|l| !l.trim().is_empty()) {
+        let (line, title) = (raw.trim().trim_start_matches('#').trim_start(), raw.starts_with('#'));
+        let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).map_or(line.to_owned(), |l| format!("• {l}"));
+        let line = line.replace("**", "").replace('`', "");
+        // A wrapped line belongs to the bullet above it.
+        match out.last_mut() {
+            Some((false, last)) if raw.starts_with("  ") && !line.starts_with('•') => *last = format!("{last} {line}"),
+            _ => out.push((title, line)),
+        }
+    }
+    out
 }
 fn small(text: impl Into<SharedString>) -> Div {
     div().text_size(u(12.)).text_color(t().z(300)).child(text.into())
@@ -216,7 +233,7 @@ impl Sakura {
                 col()
                     .flex_1()
                     .child(div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("About Cherry"))
-                    .child(div().text_size(u(11.)).text_color(th.z(500)).child(format!("v{VERSION} {CODENAME} · mock build"))),
+                    .child(div().text_size(u(11.)).text_color(th.z(500)).child(format!("v{VERSION} {} · {}", release::codename(VERSION), release::BUILD_DATE))),
             )
             .child(ph("caret-right", 16.).text_color(th.z(500)))
             .on_click(act(cx, |s, _, _| s.go(Page::About)));
@@ -313,10 +330,12 @@ impl Sakura {
             if s.lastfm {
                 let percent = s.scrobble.round();
                 lastfm = lastfm
-                    .child(line(name("lastfm", "Last.fm"), toggle("lastfm", true).on_click(act(cx, |s, _, _| s.settings.lastfm = false))))
+                    .child(line(name("lastfm", "Last.fm"), toggle("lastfm", true).on_click(act(cx, |s, _, _| s.disconnect_lastfm()))))
                     .child(div().mt(u(12.)).child(line(
-                        row().gap(u(4.)).child(small("Connected as")).child(small("miosato").font_weight(FontWeight::SEMIBOLD).text_color(th.accent2())),
-                        pill_button("lastfm-off", "Disconnect", None, Tone::Plain).on_click(act(cx, |s, _, _| s.settings.lastfm = false)),
+                        row().gap(u(4.)).child(small("Connected as")).child(
+                            small(if self.live.is_some() { self.lastfm.login.user.clone() } else { "miosato".into() }).font_weight(FontWeight::SEMIBOLD).text_color(th.accent2()),
+                        ),
+                        pill_button("lastfm-off", "Disconnect", None, Tone::Plain).on_click(act(cx, |s, _, _| s.disconnect_lastfm())),
                     )))
                     .child(
                         col()
@@ -333,7 +352,7 @@ impl Sakura {
                                 small("Skip tracks under"),
                                 self.dropdown(
                                     "lastfm-min",
-                                    ["No minimum", "30 seconds", "60 seconds", "90 seconds"].map(String::from).to_vec(),
+                                    ["No minimum", "30 seconds", "45 seconds", "60 seconds"].map(String::from).to_vec(),
                                     s.lastfm_min,
                                     |s, i| s.settings.lastfm_min = i,
                                     cx,
@@ -341,41 +360,72 @@ impl Sakura {
                             )),
                     );
             } else {
-                let field = |id: &'static str, hint: &'static str| Self::field_box().id(id).flex_1().px(u(12.)).py(u(8.)).text_size(u(11.)).text_color(th.z(600)).child(hint);
+                let lf = &self.lastfm;
+                let field = |input: &Entity<crate::input::TextInput>| Self::field_box().flex_1().px(u(12.)).py(u(8.)).text_size(u(11.)).text_color(th.z(100)).child(input.clone());
+                let connect = if lf.busy {
+                    "Working…"
+                } else if lf.token.is_some() {
+                    "Restart authorization"
+                } else {
+                    "Connect Last.fm"
+                };
+                let said = |icon: &str, ink: Hsla, text: &str| {
+                    row().items_start().mt(u(12.)).gap(u(6.)).text_size(u(11.)).text_color(ink).child(phf(icon, 14.)).child(div().min_w_0().child(text.to_owned()))
+                };
                 lastfm = lastfm
                     .child(name("lastfm", "Last.fm"))
                     .child(
-                        div()
+                        row()
+                            .flex_wrap()
                             .mt(u(12.))
+                            .gap_x(u(4.))
                             .text_size(u(11.))
                             .line_height(relative(1.625))
                             .text_color(th.z(400))
-                            .child("Scrobbling uses your own Last.fm API key. Create one at last.fm/api/account/create."),
+                            .child("Scrobbling uses your own Last.fm API key. Create one at")
+                            .child(
+                                div()
+                                    .id("lastfm-create")
+                                    .text_color(th.accent2())
+                                    .cursor_pointer()
+                                    .hover(|s| s.underline())
+                                    .child("last.fm/api/account/create")
+                                    .on_click(|_, _, cx| cx.open_url("https://www.last.fm/api/account/create")),
+                            ),
                     )
-                    .child(row().mt(u(12.)).gap(u(8.)).child(field("lastfm-key", "API key")).child(field("lastfm-secret", "Shared secret")))
+                    .child(row().mt(u(12.)).gap(u(8.)).child(field(&self.key_input)).child(field(&self.secret_input)))
                     .child(
-                        row().mt(u(12.)).child(
-                            pill_button("lastfm-connect", "Connect Last.fm", Some("arrow-square-out"), Tone::Accent)
-                                .on_click(act(cx, |s, _, _| s.connect("Last.fm", |x| x.lastfm = true))),
-                        ),
-                    );
+                        row()
+                            .mt(u(12.))
+                            .gap(u(8.))
+                            .child(pill_button("lastfm-connect", connect, Some("arrow-square-out"), if lf.token.is_some() { Tone::Plain } else { Tone::Accent }).on_click(act(
+                                cx,
+                                |s, _, cx| {
+                                    if !s.lastfm.busy {
+                                        s.connect_lastfm(cx);
+                                    }
+                                },
+                            )))
+                            .when(lf.token.is_some() && !lf.busy, |d| {
+                                d.child(pill_button("lastfm-finish", "I’ve authorized", Some("check"), Tone::Accent).on_click(act(cx, |s, _, cx| s.finish_lastfm(cx))))
+                            }),
+                    )
+                    .when(!lf.message.is_empty(), |d| d.child(said("check", th.z(300), &lf.message)))
+                    .when(!lf.error.is_empty(), |d| d.child(said("info", th.rose(), &lf.error)));
             }
             col()
-                .child(
-                    col()
-                        .pb(u(20.))
-                        .child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.connect("Discord", |x| x.discord ^= true)))))
-                        .child(div().mt(u(12.)).child(line(
-                            small("Show next to your name"),
-                            self.dropdown(
-                                "discord-status",
-                                ["Song title", "Artist", "App name"].map(String::from).to_vec(),
-                                s.discord_status,
-                                |s, i| s.settings.discord_status = i,
-                                cx,
-                            ),
-                        ))),
-                )
+                .child(col().pb(u(20.)).child(line(name("discord", "Discord"), toggle("discord", s.discord).on_click(act(cx, |s, _, _| s.settings.discord ^= true)))).child(
+                    div().mt(u(12.)).child(line(
+                        small("Show next to your name"),
+                        self.dropdown(
+                            "discord-status",
+                            ["Song title", "Artist", "App name"].map(String::from).to_vec(),
+                            s.discord_status,
+                            |s, i| s.settings.discord_status = i,
+                            cx,
+                        ),
+                    )),
+                ))
                 .child(lastfm)
                 .into_any_element()
         };
@@ -609,15 +659,15 @@ impl Sakura {
         let name = |icon: Div, text: &'static str, note: &'static str| {
             row().gap(u(8.)).child(icon.text_color(th.z(500))).child(small(text)).when(!note.is_empty(), |d| d.child(small(note).text_color(th.z(600))))
         };
-        let spoofed = s.update_stage != UP_TO_DATE;
+        let spoofed = self.spoof.is_some();
         let body = || {
             let stages = STAGES.iter().enumerate().map(|(i, (text, _))| {
                 pill_button(("stage", i), *text, None, Tone::Plain)
                     .h(u(24.))
                     .px(u(10.))
                     .text_size(u(11.))
-                    .when(i == s.update_stage, |d| d.bg(th.white(1.)).text_color(th.black(1.)))
-                    .on_click(act(cx, move |s, _, _| s.settings.update_stage = i))
+                    .when(Some(i) == self.spoof, |d| d.bg(th.white(1.)).text_color(th.black(1.)))
+                    .on_click(act(cx, move |s, _, _| s.spoof = Some(i)))
             });
             col()
                 .gap(u(12.))
@@ -634,7 +684,7 @@ impl Sakura {
                 ))
                 .child(line(
                     name(phd("arrow-circle-up", 14.), "Spoof an update", ""),
-                    toggle("spoof", spoofed).on_click(act(cx, |s, _, _| s.settings.update_stage = if s.settings.update_stage == UP_TO_DATE { 2 } else { UP_TO_DATE })),
+                    toggle("spoof", spoofed).on_click(act(cx, |s, _, _| s.spoof = if s.spoof.is_none() { Some(AVAILABLE) } else { None })),
                 ))
                 .when(spoofed, |d| d.child(div().pl(u(24.)).flex().flex_wrap().gap(u(6.)).children(stages)))
                 .into_any_element()
@@ -644,22 +694,63 @@ impl Sakura {
 
     fn update_settings(&self, cx: &Cx) -> Div {
         let th = t();
-        let stage = self.settings.update_stage;
-        let incoming = stage >= 2;
-        let (version, codename) = if incoming { ("2.5.0", "Abashiri") } else { (VERSION, CODENAME) };
-        let mark =
-            div().relative().flex_none().child(logo(40.)).when(incoming, |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
-        let next = match stage {
-            2 => Some(("Download", 3)),
-            3 => Some(("Finish", 4)),
-            4 => Some(("Install and restart", UP_TO_DATE)),
+        let next = release::next_version(VERSION);
+        let note = "A spoofed update, for trying the update screens. Nothing is downloaded or installed.\n\n- Release notes show here\n- So does download progress";
+        // The version on its way, what to say about it, and its notes.
+        let (incoming, status, notes) = match (self.spoof, &self.update) {
+            (Some(stage), _) => ((stage >= AVAILABLE).then_some(next.as_str()), STAGES[stage].1, if stage >= AVAILABLE { note } else { "" }),
+            (_, Update::Unknown) => (None, "New versions are looked for at startup.", ""),
+            (_, Update::Checking) => (None, STAGES[0].1, ""),
+            (_, Update::Current) => (None, STAGES[UP_TO_DATE].1, ""),
+            (_, Update::Found(r)) => (Some(r.version.as_str()), "A new version is available. Download opens its page in your browser.", r.notes.as_str()),
+            (_, Update::Failed(e)) => (None, e.as_str(), ""),
+        };
+        let version = incoming.unwrap_or(VERSION).to_owned();
+        let mark = div()
+            .relative()
+            .flex_none()
+            .child(logo(40.))
+            .when(incoming.is_some(), |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
+        let step = match self.spoof {
+            Some(2) => Some(("Download", 3)),
+            Some(3) => Some(("Finish", 4)),
+            Some(4) => Some(("Install and restart", UP_TO_DATE)),
             _ => None,
         };
-        let action = match next {
-            Some((text, to)) => pill_button("update-next", text, None, Tone::Accent).on_click(act(cx, move |s, _, _| s.settings.update_stage = to)),
-            None => pill_button("update-check", "Check for updates", None, Tone::Plain)
-                .on_click(act(cx, |s, _, _| s.notice(if s.live.is_some() { "Sakura can’t check for updates yet." } else { "You’re up to date." }))),
+        let action = match (step, self.spoof, &self.update) {
+            (Some((text, to)), ..) => pill_button("update-next", text, None, Tone::Accent).on_click(act(cx, move |s, _, _| s.spoof = Some(to))),
+            (_, None, Update::Found(r)) => {
+                let page = r.page.clone();
+                pill_button("update-next", "Download", Some("arrow-square-out"), Tone::Accent).on_click(move |_, _, cx| cx.open_url(&page))
+            }
+            (_, None, Update::Checking) => pill_button("update-check", "Please wait…", None, Tone::Plain),
+            _ => pill_button("update-check", "Check for updates", None, Tone::Plain).on_click(act(cx, |s, _, cx| s.check_updates(cx))),
         };
+        let open = self.open_sections.contains("notes");
+        let notes =
+            (!notes.is_empty()).then(|| {
+                let head = row()
+                    .id("notes")
+                    .gap(u(6.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(th.z(300))
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(th.white(1.)))
+                    .child(ph(if open { "caret-down" } else { "caret-right" }, 14.))
+                    .child("Release notes")
+                    .on_click(act(cx, |s, _, _| {
+                        if !s.open_sections.remove("notes") {
+                            s.open_sections.insert("notes");
+                        }
+                    }));
+                col().mt(u(16.)).pt(u(12.)).border_t_1().border_color(th.white(0.1)).text_size(u(12.)).text_color(th.z(400)).child(head).when(open, |d| {
+                    d.child(
+                        col().mt(u(8.)).gap(u(4.)).children(plain_notes(notes).into_iter().map(|(title, text)| {
+                            div().line_height(relative(1.5)).when(title, |d| d.mt(u(8.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(200))).child(text)
+                        })),
+                    )
+                })
+            });
         self.card_section("Updates", "New versions of Cherry, checked at startup.")
             .child(
                 row()
@@ -677,18 +768,43 @@ impl Sakura {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(th.white(1.))
                                     .child(format!("Cherry {version}"))
-                                    .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(codename)),
+                                    .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(release::codename(&version))),
                             )
-                            .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(STAGES[stage].1)),
+                            .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(status.to_owned()))
+                            .when(self.spoof.is_some(), |d| {
+                                d.child(
+                                    div()
+                                        .mt(u(2.))
+                                        .text_size(u(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(th.amber())
+                                        .child("Spoofed update · nothing is downloaded or installed"),
+                                )
+                            }),
                     )
                     .child(action),
             )
-            .when(stage == 3, |d| d.child(div().mt(u(16.)).h(u(6.)).rounded_full().bg(th.avatar()).child(div().h_full().w(relative(0.42)).rounded_full().bg(th.accent()))))
+            .when(self.spoof == Some(3), |d| {
+                d.child(div().mt(u(16.)).h(u(6.)).rounded_full().bg(th.avatar()).child(div().h_full().w(relative(0.42)).rounded_full().bg(th.accent())))
+            })
+            .children(notes)
     }
 
     /// The outline of a text field; the caller sizes it and adds the input.
     pub fn field_box() -> Div {
         let th = t();
         div().min_w_0().rounded(u(8.)).border_1().border_color(th.white(0.1)).bg(if th.light { BLACK.a(0.02) } else { th.white(0.03) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_notes;
+
+    #[test]
+    fn notes_lose_their_markup() {
+        let notes = plain_notes("## Added\n\n- **Media keys** work\n  everywhere\n- `x`\nPlain");
+        let expected = [(true, "Added"), (false, "• Media keys work everywhere"), (false, "• x"), (false, "Plain")];
+        assert_eq!(notes, expected.map(|(t, s)| (t, s.to_owned())));
     }
 }

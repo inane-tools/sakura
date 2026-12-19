@@ -8,6 +8,11 @@ Read `docs/STATUS.md` first.
   saved files (`store`). `cargo run -p engine --example live -- search TEXT` talks to the real service.
 - `src/live.rs` joins the two. The interface only reads and changes `Sakura`'s state; `settle` sees
   what that calls for and starts it. `mock.rs` is the library both the live app and the made-up data fill.
+- `src/os.rs` is everything around the window: media panel, tray, taskbar buttons (`taskbar.rs`), Discord,
+  Last.fm and update checks. `sync_os` compares what each was last told with what is playing now.
+- `src/release.rs` has Cherry's version codenames and city photos. The codename follows from the version in
+  `Cargo.toml`, so a release only changes that number. It must match Cherry's own table.
+- Debug builds take `SAKURA_DISCORD` (a pipe path), so tests don't reach your own Discord.
 - With `SAKURA_SHOW` set, and in tests, the app shows made-up data unless it has `live=1` or `live=guest`
   (no sign-in). Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
 - Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.

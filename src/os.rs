@@ -1,0 +1,517 @@
+//! Everything outside the window: media keys and the system's media panel, the tray, the taskbar
+//! buttons, Discord and Last.fm. [`Sakura::sync_os`] compares what they were last told with what is
+//! playing now, and what the user does there comes back through one channel.
+use crate::app::*;
+use crate::mock::split;
+use crate::state::*;
+use engine::discord::{Discord, Shown, Song};
+use engine::lastfm::{self, Counter, Login, Play, Rules};
+use engine::store;
+use futures_channel::{mpsc, oneshot};
+use futures_util::StreamExt;
+use gpui::{AnyWindowHandle, Window};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig, SeekDirection};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+/// A song paused this long is no longer shown as being listened to.
+const FORGOTTEN: Duration = Duration::from_secs(60);
+/// Windows does not move the media panel's clock itself.
+const MEDIA_EVERY: Duration = Duration::from_secs(5);
+/// Discord may be started after Cherry, so it is told again now and then.
+const DISCORD_EVERY: Duration = Duration::from_secs(15);
+const RETRY_EVERY: Duration = Duration::from_secs(60);
+const MAX_UNSENT: usize = 100;
+const MAX_TRAY_PINS: usize = 30;
+const LOGIN: &str = "lastfm.bin";
+const UNSENT: &str = "scrobbles.json";
+/// The "Skip tracks under" choices, in seconds.
+pub const SHORTEST: [f32; 4] = [0., 30., 45., 60.];
+
+/// What the user did outside the window.
+pub enum Command {
+    Media(MediaControlEvent),
+    /// A tray menu row or taskbar button, by name.
+    Do(String),
+    Show,
+}
+
+/// What the media panel shows.
+#[derive(Clone, PartialEq, Default)]
+struct Shelf {
+    entry: Option<(u64, u64)>,
+    title: String,
+    artist: String,
+    album: String,
+    art: String,
+    seconds: u64,
+}
+
+pub struct Os {
+    window: AnyWindowHandle,
+    media: Option<MediaControls>,
+    tray: Option<TrayIcon>,
+    tray_key: String,
+    #[cfg(windows)]
+    taskbar: Option<crate::taskbar::Buttons>,
+    shelf: Shelf,
+    /// The state last sent to the media panel: playing or not, the position, and when.
+    told: Option<(bool, f32, Instant)>,
+    discord: Discord,
+    card: Option<(Song, Instant)>,
+    paused_at: Option<Instant>,
+    /// Something played since launch. A song restored paused is not being listened to.
+    heard: bool,
+    counter: Counter,
+    unsent: Vec<Play>,
+    sending: bool,
+    retried: Instant,
+    started: Instant,
+    checked: Option<Instant>,
+}
+
+/// The Last.fm connection, as Settings shows it.
+#[derive(Default)]
+pub struct Lastfm {
+    pub login: Login,
+    /// Waiting for the user to approve this in the browser.
+    pub token: Option<String>,
+    pub busy: bool,
+    pub message: String,
+    pub error: String,
+}
+
+fn hwnd(window: &Window) -> Option<*mut std::ffi::c_void> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut _),
+        _ => None,
+    }
+}
+
+impl Sakura {
+    pub fn start_os(&mut self, window: &mut Window, cx: &mut Cx) {
+        let (send, mut commands) = mpsc::unbounded();
+        cx.spawn(async move |this, cx| {
+            while let Some(c) = commands.next().await {
+                if this.update(cx, |this, cx| this.obey(c, cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let config = PlatformConfig { display_name: APP_NAME, dbus_name: "cherry", hwnd: hwnd(window) };
+        // On Windows a missing window handle is a panic there, not an error.
+        let media = (!cfg!(windows) || config.hwnd.is_some()).then(|| MediaControls::new(config).ok()).flatten();
+        let media = media.and_then(|mut m| {
+            let send = send.clone();
+            m.attach(move |e| _ = send.unbounded_send(Command::Media(e))).ok()?;
+            Some(m)
+        });
+        let (menu, click) = (send.clone(), send.clone());
+        MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| _ = menu.unbounded_send(Command::Do(e.id.0)))));
+        TrayIconEvent::set_event_handler(Some(move |e| {
+            if matches!(e, TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. }) {
+                _ = click.unbounded_send(Command::Show);
+            }
+        }));
+        #[cfg(windows)]
+        let taskbar = hwnd(window).and_then(|h| crate::taskbar::Buttons::new(h, move |name| _ = send.unbounded_send(Command::Do(name.to_owned()))));
+
+        let folder = store::folder(false);
+        self.lastfm.login = store::load_secret(&folder, LOGIN).unwrap_or_default();
+        self.settings.lastfm &= !self.lastfm.login.session.is_empty();
+        self.os = Some(Os {
+            window: Window::window_handle(window),
+            media,
+            // macOS uses the Dock instead.
+            tray: if cfg!(target_os = "macos") { None } else { tray() },
+            tray_key: String::new(),
+            #[cfg(windows)]
+            taskbar,
+            shelf: Shelf::default(),
+            told: None,
+            discord: Discord::start(),
+            card: None,
+            paused_at: None,
+            heard: false,
+            counter: Counter::default(),
+            unsent: store::load(&folder.join(UNSENT)).unwrap_or_default(),
+            sending: false,
+            retried: Instant::now(),
+            started: Instant::now(),
+            checked: None,
+        });
+    }
+
+    fn obey(&mut self, command: Command, cx: &mut Cx) {
+        match command {
+            Command::Show => return self.raise(cx),
+            Command::Do(name) => match name.as_str() {
+                "show" => return self.raise(cx),
+                "quit" => return cx.quit(),
+                _ if self.gate.is_some() => {}
+                "toggle" => self.toggle_play(),
+                "prev" => self.prev(),
+                "next" => self.next(),
+                "shuffle" => self.toggle_shuffle(),
+                "repeat:off" => self.repeat = Repeat::Off,
+                "repeat:all" => self.repeat = Repeat::All,
+                "repeat:one" => self.repeat = Repeat::One,
+                key => self.play_key(key, false),
+            },
+            Command::Media(e) => match e {
+                MediaControlEvent::Raise => return self.raise(cx),
+                MediaControlEvent::Quit => return cx.quit(),
+                _ if self.gate.is_some() => {}
+                MediaControlEvent::Toggle => self.toggle_play(),
+                MediaControlEvent::Play if !self.playing => self.toggle_play(),
+                // Stop must never start playing.
+                MediaControlEvent::Pause | MediaControlEvent::Stop if self.playing => self.toggle_play(),
+                MediaControlEvent::Next => self.next(),
+                MediaControlEvent::Previous => self.prev(),
+                MediaControlEvent::SetPosition(p) => self.seek(p.0.as_secs_f32()),
+                MediaControlEvent::Seek(way) => self.seek(self.now() + if way == SeekDirection::Forward { 10. } else { -10. }),
+                MediaControlEvent::SeekBy(way, by) => self.seek(self.now() + if way == SeekDirection::Forward { 1. } else { -1. } * by.as_secs_f32()),
+                MediaControlEvent::SetVolume(v) => self.set_volume(v as f32),
+                MediaControlEvent::SetShuffle(on) if on != self.shuffle => self.toggle_shuffle(),
+                _ => {}
+            },
+        }
+        self.touched(cx);
+        cx.notify();
+    }
+    fn raise(&self, cx: &mut Cx) {
+        let Some(window) = self.os.as_ref().map(|o| o.window) else { return };
+        // The window is busy with this very call, so it is raised right after.
+        cx.defer(move |cx| {
+            cx.activate(true);
+            _ = window.update(cx, |_, window, _| window.activate_window());
+        });
+    }
+
+    /// `Song - Artist [ Cherry ]`, as the taskbar shows it.
+    pub fn window_title(&self) -> String {
+        match self.queue.track().and_then(|id| self.lib.track(id)) {
+            Some(t) => format!("{} - {} [ {APP_NAME} ]", t.title, self.lib.artists_of(t)),
+            None => APP_NAME.to_owned(),
+        }
+    }
+
+    /// Tells the system what is playing, if that changed. Called with every tick and action.
+    pub fn sync_os(&mut self, cx: &mut Cx) {
+        if self.os.is_none() {
+            return;
+        }
+        let loading = self.playing && self.frozen;
+        let (playing, position) = (self.playing && !self.frozen, self.now());
+        let shelf = self.queue.track().and_then(|id| self.lib.track(id)).map(|t| Shelf {
+            entry: self.queue.now(),
+            title: t.title.clone(),
+            artist: self.lib.artists_of(t),
+            album: self.lib.album(&t.album).map(|a| a.title.clone()).unwrap_or_default(),
+            art: t.art.clone(),
+            seconds: t.seconds.round() as u64,
+        });
+        let shelf = shelf.unwrap_or_default();
+        let video = self.queue.track().unwrap_or_default().to_owned();
+        let pins: Vec<(String, String)> = if self.signed_in() {
+            self.lib.pins.iter().filter(|p| split(p).0 == "playlist").filter_map(|p| Some((p.clone(), self.lib.item(p)?.title))).take(MAX_TRAY_PINS).collect()
+        } else {
+            vec![]
+        };
+        let (shuffle, repeat) = (self.shuffle, self.repeat);
+        let some = shelf.entry.is_some();
+        let Some(os) = &mut self.os else { return };
+
+        os.heard |= playing;
+        if self.playing || !some {
+            os.paused_at = None;
+        } else if os.paused_at.is_none() {
+            os.paused_at = Some(Instant::now());
+        }
+        let shown = some && os.paused_at.is_none_or(|at| at.elapsed() < FORGOTTEN);
+
+        // The media panel. While loading it keeps its last state, so it doesn't flicker between songs.
+        let moved = os.told.is_none_or(|(was, from, at)| {
+            let expected = from + if was { at.elapsed().as_secs_f32() } else { 0. };
+            was != playing || (position - expected).abs() > 1.5 || (playing && at.elapsed() > MEDIA_EVERY)
+        });
+        if let Some(media) = &mut os.media {
+            // A refused update is not worth a message: the next one comes soon.
+            if shelf != os.shelf {
+                _ = media.set_metadata(MediaMetadata {
+                    title: Some(&shelf.title),
+                    artist: Some(&shelf.artist),
+                    album: Some(&shelf.album),
+                    cover_url: shelf.art.starts_with("https://").then_some(shelf.art.as_str()),
+                    duration: Some(Duration::from_secs(shelf.seconds)),
+                });
+                os.told = None;
+            }
+            let progress = Some(MediaPosition(Duration::from_secs_f32(position.max(0.))));
+            if !shown {
+                if os.told.take().is_some() {
+                    _ = media.set_playback(MediaPlayback::Stopped);
+                }
+            } else if os.told.is_none() || (moved && !loading) {
+                _ = media.set_playback(if self.playing { MediaPlayback::Playing { progress } } else { MediaPlayback::Paused { progress } });
+                os.told = Some((playing, position, Instant::now()));
+            }
+        }
+
+        // Discord.
+        let song = (self.settings.discord && shown && os.heard).then(|| Song {
+            video,
+            title: shelf.title.clone(),
+            artist: shelf.artist.clone(),
+            album: shelf.album.clone(),
+            art: shelf.art.clone(),
+            seconds: shelf.seconds as f32,
+            position,
+            playing,
+            paused: !self.playing,
+            shown: [Shown::Title, Shown::Artist, Shown::App][self.settings.discord_status.min(2)],
+        });
+        match (song, &os.card) {
+            (None, None) => {}
+            (None, Some(_)) => {
+                os.discord.show(None);
+                os.card = None;
+            }
+            (Some(song), last) => {
+                let same = last.as_ref().is_some_and(|(l, at)| {
+                    let expected = l.position + if l.playing { at.elapsed().as_secs_f32() } else { 0. };
+                    Song { position: l.position, ..song.clone() } == *l && (song.position - expected).abs() < 1.5 && at.elapsed() < DISCORD_EVERY
+                });
+                if !same {
+                    os.discord.show(Some(song.clone()));
+                    os.card = Some((song, Instant::now()));
+                }
+            }
+        }
+
+        // The tray and the taskbar.
+        let key = format!("{some}{}{shuffle}{repeat:?}{pins:?}", self.playing);
+        if key != os.tray_key {
+            os.tray_key = key;
+            if let (Some(tray), Ok(menu)) = (&os.tray, tray_menu(self.playing, some, shuffle, repeat, &pins)) {
+                tray.set_menu(Some(Box::new(menu)));
+            }
+            #[cfg(windows)]
+            if let Some(b) = &os.taskbar {
+                b.show(some, self.playing);
+            }
+        }
+
+        self.sync_lastfm(&shelf, playing, position, cx);
+        self.sync_updates(cx);
+    }
+
+    // ---- Last.fm ----
+
+    fn sync_lastfm(&mut self, shelf: &Shelf, playing: bool, position: f32, cx: &mut Cx) {
+        let Some(os) = &mut self.os else { return };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0., |d| d.as_secs_f64());
+        let shortest = SHORTEST[self.settings.lastfm_min.min(3)];
+        let due = os.counter.look(shelf.entry, playing, position, shelf.seconds as f32, now, Rules { percent: self.settings.scrobble, shortest });
+        if !self.settings.lastfm {
+            return;
+        }
+        let play = |at| Play { artist: shelf.artist.clone(), track: shelf.title.clone(), album: shelf.album.clone(), seconds: shelf.seconds as u32, at };
+        if due.now_playing && self.settings.now_playing {
+            let (login, play) = (self.lastfm.login.clone(), play(0));
+            // Nothing to retry: it is only true for a moment.
+            std::thread::spawn(move || lastfm::now_playing(&login, &play));
+        }
+        if let Some(at) = due.scrobble {
+            os.unsent.push(play(at));
+            let extra = os.unsent.len().saturating_sub(MAX_UNSENT);
+            os.unsent.drain(..extra);
+            // Written down first, so a play is not lost with the connection or the app.
+            self.save_unsent();
+        }
+        let Some(os) = &mut self.os else { return };
+        if os.sending || os.unsent.is_empty() || (due.scrobble.is_none() && os.retried.elapsed() < RETRY_EVERY) {
+            return;
+        }
+        (os.sending, os.retried) = (true, Instant::now());
+        let (login, plays) = (self.lastfm.login.clone(), os.unsent.clone());
+        self.aside(
+            cx,
+            move || plays.into_iter().filter(|p| lastfm::scrobble(&login, p).is_ok()).collect::<Vec<_>>(),
+            |this, sent, _| {
+                if let Some(os) = &mut this.os {
+                    os.sending = false;
+                    // Only these: others may have been added meanwhile.
+                    os.unsent.retain(|p| !sent.contains(p));
+                }
+                this.save_unsent();
+            },
+        );
+    }
+    fn save_unsent(&self) {
+        if let Some(os) = &self.os
+            && let Err(e) = store::save(&store::folder(false).join(UNSENT), &os.unsent)
+        {
+            eprintln!("could not save the unsent scrobbles: {e}");
+        }
+    }
+    /// Asks Last.fm for a token and opens the page where the user approves it.
+    pub fn connect_lastfm(&mut self, cx: &mut Cx) {
+        let login = Login { key: self.key_input.read(cx).text().trim().to_owned(), secret: self.secret_input.read(cx).text().trim().to_owned(), ..Default::default() };
+        self.lastfm = Lastfm { login: login.clone(), busy: true, ..Default::default() };
+        self.aside(
+            cx,
+            move || lastfm::token(&login),
+            |this, answer, cx| {
+                this.lastfm.busy = false;
+                match answer {
+                    Ok((token, page)) => {
+                        this.lastfm.token = Some(token);
+                        this.lastfm.message = "Approve access in the browser, then click “I’ve authorized”.".into();
+                        cx.open_url(&page);
+                    }
+                    Err(e) => this.lastfm.error = e,
+                }
+            },
+        );
+    }
+    pub fn finish_lastfm(&mut self, cx: &mut Cx) {
+        let Some(token) = self.lastfm.token.clone() else { return };
+        (self.lastfm.busy, self.lastfm.error) = (true, String::new());
+        let login = self.lastfm.login.clone();
+        self.aside(
+            cx,
+            move || lastfm::session(&login, &token),
+            |this, answer, _| {
+                this.lastfm.busy = false;
+                match answer {
+                    Ok(login) => {
+                        if !store::save_secret(&store::folder(false), LOGIN, &login) {
+                            this.notice("This Last.fm connection lasts until you quit: the system has no safe place to keep it.");
+                        }
+                        this.lastfm = Lastfm { message: format!("Connected as {}.", login.user), login, ..Default::default() };
+                        this.settings.lastfm = true;
+                    }
+                    Err(e) => this.lastfm.error = e,
+                }
+            },
+        );
+    }
+    pub fn disconnect_lastfm(&mut self) {
+        self.settings.lastfm = false;
+        if self.live.is_some() {
+            store::forget_secret(&store::folder(false), LOGIN);
+            self.lastfm = Lastfm { message: "Disconnected from Last.fm.".into(), ..Default::default() };
+        }
+    }
+    /// Forgets plays that were never sent, along with the connection.
+    pub fn clear_lastfm(&mut self) {
+        self.disconnect_lastfm();
+        if let Some(os) = &mut self.os {
+            os.unsent.clear();
+        }
+        self.save_unsent();
+    }
+
+    // ---- Updates ----
+
+    /// Looks for a new version shortly after launch, then every four hours.
+    fn sync_updates(&mut self, cx: &mut Cx) {
+        let due = self.os.as_ref().is_some_and(|o| match o.checked {
+            None => o.started.elapsed() > Duration::from_secs(5),
+            Some(at) => at.elapsed() > Duration::from_secs(4 * 60 * 60),
+        });
+        if due {
+            self.check_updates(cx);
+        }
+    }
+    pub fn check_updates(&mut self, cx: &mut Cx) {
+        let Some(os) = &mut self.os else { return self.notice("You’re up to date.") };
+        if self.update == Update::Checking {
+            return;
+        }
+        os.checked = Some(Instant::now());
+        self.update = Update::Checking;
+        self.aside(
+            cx,
+            || engine::updates::check(VERSION),
+            |this, answer, _| {
+                this.update = match answer {
+                    Ok(Some(r)) => Update::Found(r),
+                    Ok(None) => Update::Current,
+                    Err(e) => Update::Failed(e),
+                }
+            },
+        );
+    }
+
+    /// Runs `job` on a thread of its own, then `done` here with the answer, whoever is signed in by then.
+    pub fn aside<T: Send + 'static>(&self, cx: &mut Cx, job: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(&mut Self, T, &mut Cx) + 'static) {
+        let (send, answer) = oneshot::channel();
+        std::thread::spawn(move || _ = send.send(job()));
+        cx.spawn(async move |this, cx| {
+            let Ok(answer) = answer.await else { return };
+            this.update(cx, |this, cx| {
+                done(this, answer, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+fn tray() -> Option<TrayIcon> {
+    let logo = image::load_from_memory(&crate::Assets::get("brand/logo.png")?.data).ok()?;
+    let logo = logo.resize(32, 32, image::imageops::FilterType::Lanczos3).to_rgba8();
+    let icon = Icon::from_rgba(logo.to_vec(), logo.width(), logo.height()).ok()?;
+    TrayIconBuilder::new().with_icon(icon).with_tooltip(APP_NAME).with_menu_on_left_click(false).build().ok()
+}
+fn tray_menu(playing: bool, some: bool, shuffle: bool, repeat: Repeat, pins: &[(String, String)]) -> tray_icon::menu::Result<Menu> {
+    let item = |id: &str, text: &str, on: bool| MenuItem::with_id(id, text, on, None);
+    let mode = |id: &str, text: &str, m: Repeat| CheckMenuItem::with_id(id, text, true, repeat == m, None);
+    let menu = Menu::new();
+    menu.append_items(&[
+        &item("toggle", if playing { "Pause" } else { "Play" }, some),
+        &item("prev", "Previous", some),
+        &item("next", "Next", some),
+        &CheckMenuItem::with_id("shuffle", "Shuffle", true, shuffle, None),
+        &Submenu::with_items("Repeat", true, &[&mode("repeat:off", "Off", Repeat::Off), &mode("repeat:all", "All", Repeat::All), &mode("repeat:one", "One", Repeat::One)])?,
+    ])?;
+    if !pins.is_empty() {
+        menu.append(&PredefinedMenuItem::separator())?;
+        for (key, title) in pins {
+            // A single & would underline the next letter.
+            menu.append(&item(key, &title.replace('&', "&&"), true))?;
+        }
+    }
+    menu.append_items(&[&PredefinedMenuItem::separator(), &item("show", "Show Cherry", true), &item("quit", "Quit", true)])?;
+    Ok(menu)
+}
+
+// The menu's own window lives on the main thread on macOS, which tests don't run on.
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tray_menu_follows_the_player() {
+        let pins = [("playlist:a".to_owned(), "Rock & Roll".to_owned())];
+        let menu = tray_menu(true, true, true, Repeat::One, &pins).unwrap();
+        let rows: Vec<String> = menu.items().iter().filter_map(|i| Some(i.as_menuitem()?.text())).collect();
+        assert_eq!(rows, ["Pause", "Previous", "Next", "Rock && Roll", "Show Cherry", "Quit"]);
+        assert!(menu.items().iter().any(|i| i.as_check_menuitem().is_some_and(|c| c.text() == "Shuffle" && c.is_checked())));
+        let repeat = menu.items().into_iter().find_map(|i| i.as_submenu().cloned()).unwrap();
+        let on: Vec<String> = repeat.items().iter().filter_map(|i| i.as_check_menuitem().filter(|c| c.is_checked()).map(|c| c.text())).collect();
+        assert_eq!(on, ["One"]);
+
+        let menu = tray_menu(false, false, false, Repeat::Off, &[]).unwrap();
+        let play = menu.items()[0].as_menuitem().unwrap().clone();
+        assert!(play.text() == "Play" && !play.is_enabled());
+    }
+}

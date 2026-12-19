@@ -22,6 +22,7 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
     placeholder: SharedString,
+    secret: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -36,6 +37,7 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             placeholder: placeholder.into(),
+            secret: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -43,6 +45,17 @@ impl TextInput {
             last_bounds: None,
             is_selecting: false,
         }
+    }
+
+    /// Shows asterisks instead of the text.
+    pub fn secret(mut self) -> Self {
+        self.secret = true;
+        self
+    }
+
+    /// What is drawn: for a secret, one asterisk per byte, so that places in it stay the same.
+    fn shown(&self) -> SharedString {
+        if self.secret { "*".repeat(self.content.len()).into() } else { self.content.clone() }
     }
 
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -338,7 +351,7 @@ impl EntityInputHandler for TextInput {
 
     fn bounds_for_range(&mut self, range_utf16: Range<usize>, bounds: Bounds<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
         let last_layout = self.last_layout.as_ref()?;
-        if last_layout.text != self.content {
+        if last_layout.text != self.shown() {
             return None;
         }
         let range = self.range_from_utf16(&range_utf16);
@@ -356,7 +369,7 @@ impl EntityInputHandler for TextInput {
         let line_point = self.last_bounds?.localize(&point)?;
         let last_layout = self.last_layout.as_ref()?;
 
-        if last_layout.text != self.content {
+        if last_layout.text != self.shown() {
             return None;
         }
         let utf8_index = last_layout.closest_index_for_x(line_point.x);
@@ -409,7 +422,7 @@ impl Element for TextElement {
         cx: &mut App,
     ) -> Self::PrepaintState {
         let input = self.input.read(cx);
-        let content = input.content.clone();
+        let content = input.shown();
         let selected_range = input.selected_range.clone();
         let cursor = input.cursor_offset();
         let style = window.text_style();

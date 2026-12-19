@@ -550,7 +550,7 @@ pub fn lyrics_id(raw: &Value) -> Option<String> {
 pub fn lyrics(raw: &Value) -> Option<Lyrics> {
     if let Some(timed) = find(raw, |v| v.at("timedLyricsData").is_array()) {
         let ms = |v: &Value| v.as_f64().or_else(|| v.as_str()?.parse().ok()).map(|n| (n / 1000.) as f32);
-        let lines = timed.list("timedLyricsData").iter().map(|l| Line { text: l.label("lyricLine"), at: ms(l.at("cueRange.startTimeMilliseconds")) });
+        let lines = timed.list("timedLyricsData").iter().map(|l| Line { text: l.label("lyricLine"), at: ms(l.at("cueRange.startTimeMilliseconds")), words: vec![] });
         let lines: Vec<Line> = lines.filter(|l| !l.text.is_empty()).collect();
         if !lines.is_empty() {
             return Some(Lyrics { synced: lines.iter().all(|l| l.at.is_some()), lines, source: timed.label("sourceMessage") });
@@ -558,7 +558,7 @@ pub fn lyrics(raw: &Value) -> Option<Lyrics> {
     }
     let shelf = find_key(raw, "musicDescriptionShelfRenderer")?;
     let text = shelf.label("description");
-    let lines = text.lines().map(|l| Line { text: l.trim().to_owned(), at: None }).collect();
+    let lines = text.lines().map(|l| Line { text: l.trim().to_owned(), ..Default::default() }).collect();
     (!text.is_empty()).then(|| Lyrics { lines, synced: false, source: shelf.label("footer") })
 }
 

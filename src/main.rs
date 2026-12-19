@@ -8,12 +8,16 @@ mod glyphs;
 mod input;
 mod live;
 mod mock;
+mod os;
 mod overlays;
+mod release;
 mod reorder;
 mod shell;
 mod show;
 mod sign_in;
 mod state;
+#[cfg(windows)]
+mod taskbar;
 mod theme;
 mod ui;
 mod views;
@@ -45,12 +49,14 @@ fn main() {
         if let Err(e) = cx.text_system().add_fonts(fonts) {
             eprintln!("could not load the bundled fonts: {e:#}");
         }
+        // Names the app in the system's media panel and notifications.
+        cx.set_app_identity("tools.inane.sakura", app::APP_NAME);
         input::TextInput::bind_keys(cx);
         let (w, h) = show::window_size();
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::centered(None, size(px(w), px(h)), cx)),
             window_min_size: Some(size(px(460.), px(540.))),
-            titlebar: Some(TitlebarOptions { title: Some("Sakura".into()), appears_transparent: true, traffic_light_position: None }),
+            titlebar: Some(TitlebarOptions { title: Some(app::APP_NAME.into()), appears_transparent: true, traffic_light_position: None }),
             app_id: Some("tools.inane.sakura".into()),
             ..Default::default()
         };
