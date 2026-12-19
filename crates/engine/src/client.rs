@@ -35,7 +35,7 @@ impl fmt::Display for Error {
             Error::SignIn => f.write_str("Session expired. Please sign in again."),
             Error::Region => f.write_str("This song is not available in your region."),
             Error::Unavailable(why) => f.write_str(why),
-            Error::Capped => f.write_str("YouTube only allowed the first part of this track: its full audio needs a token Sakura cannot create. Try again later."),
+            Error::Capped => f.write_str("YouTube only sent the first part of this song. Try again, or sign out and in again if it keeps happening."),
         }
     }
 }
@@ -293,6 +293,10 @@ impl Client {
         self.pages.lock().unwrap().clear();
     }
 
+    /// Makes the next request read the front page again, and so come from a new visitor.
+    pub fn forget_site(&self) {
+        *self.site.lock().unwrap() = None;
+    }
     pub fn site(&self) -> Result<Arc<Site>> {
         // Held while fetching, so requests made together share one fetch.
         let mut site = self.site.lock().unwrap();
