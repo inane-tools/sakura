@@ -32,10 +32,21 @@ pub enum Load {
     Failed(String),
 }
 
+/// YouTube takes no larger files either.
+const COVER_LIMIT: u64 = 15 << 20;
+
+/// A picture the user chose for a playlist.
+#[derive(Clone)]
+pub struct Cover {
+    /// What the picture cache knows it by.
+    pub art: String,
+    pub file: Arc<Vec<u8>>,
+}
+
 /// A change to send to YouTube Music. The interface already shows it.
 pub enum Edit {
-    Create { title: String, text: String, tracks: Vec<String> },
-    Details { id: String, title: String, text: String },
+    Create { title: String, text: String, tracks: Vec<String>, cover: Option<Cover> },
+    Details { id: String, title: String, text: String, cover: Option<Cover> },
     Delete(String),
     Add { id: String, tracks: Vec<String> },
     Remove { id: String, track: String, entry: String },
@@ -97,7 +108,10 @@ pub struct Live {
     pub channels: Vec<Channel>,
     /// When to write the state to disk next.
     save_at: Option<Instant>,
-    cache: PathBuf,
+    pub cache: PathBuf,
+    /// Covers the user just set, with what was there before. YouTube shows the old one for a while.
+    new_covers: HashMap<String, (String, String)>,
+    pub jump: Option<[Vec<crate::os::Shortcut>; 2]>,
     /// Bytes in the app's folders, as of the last count.
     stored: u64,
     /// "Clear everything" was pressed once.
@@ -119,6 +133,7 @@ struct Saved {
     position: f32,
     source: Option<(String, Page)>,
     pins: Vec<String>,
+    recent: Vec<String>,
     sidebar: Vec<String>,
     folders: Vec<mock::Folder>,
     collapsed: HashSet<String>,
@@ -392,6 +407,8 @@ impl Sakura {
             stored: 0,
             cache,
             clear_armed: None,
+            jump: None,
+            new_covers: HashMap::new(),
         };
         live.count_stored();
         if let Some(s) = store::load::<Saved>(&live.folder.join(STATE)) {
@@ -425,7 +442,7 @@ impl Sakura {
             self.channel = s.channel.min(lib.channels.len() - 1);
             lib.account = lib.channels[self.channel].clone();
         }
-        self.collapsed = s.collapsed;
+        (self.collapsed, self.recent) = (s.collapsed, s.recent);
         self.settings = s.settings.unwrap_or_default();
         self.gate_accepted = s.accepted;
         (self.volume, self.muted, self.shuffle) = (s.volume.clamp(0., 1.), s.muted, s.shuffle);
@@ -452,6 +469,7 @@ impl Sakura {
                 _ => playlists.insert(id),
             };
         }
+        playlists.extend(self.recent.iter().map(String::as_str));
         playlists.extend(lib.sidebar.iter().chain(lib.folders.iter().flat_map(|f| &f.playlists)).map(String::as_str));
         let tracks: Vec<_> = tracks.into_iter().filter_map(|t| lib.track(t)).cloned().collect();
         for t in &tracks {
@@ -472,6 +490,7 @@ impl Sakura {
             position: self.position,
             source: self.queue.source.clone(),
             pins: lib.pins.clone(),
+            recent: self.recent.clone(),
             sidebar: lib.sidebar.clone(),
             folders: lib.folders.clone(),
             collapsed: self.collapsed.clone(),
@@ -714,6 +733,7 @@ impl Sakura {
         };
         let next = c.next.clone();
         let new = self.lib.put_collection(kind, &id, c, first);
+        self.keep_cover(&id);
         if first {
             self.start_pending(&key);
         }
@@ -1251,7 +1271,7 @@ impl Sakura {
         let edits = self.live.as_mut().map(|l| std::mem::take(&mut l.edits)).unwrap_or_default();
         for edit in edits {
             match edit {
-                Edit::Create { title, text, tracks } => {
+                Edit::Create { title, text, tracks, cover } => {
                     let (t, d, v) = (title.clone(), text.clone(), tracks.clone());
                     self.ask(
                         cx,
@@ -1259,6 +1279,11 @@ impl Sakura {
                         move |this, answer, _| match answer {
                             Ok(id) => {
                                 this.lib.add_playlist(id.clone(), &title, &text, tracks);
+                                if let Some(cover) = cover
+                                    && let Some(live) = &mut this.live
+                                {
+                                    live.edits.push(Edit::Details { id: id.clone(), title, text, cover: Some(cover) });
+                                }
                                 this.go(Page::Playlist(id));
                             }
                             Err(e) => this.fail("edit", e.to_string()),
@@ -1270,8 +1295,14 @@ impl Sakura {
                         Edit::Details { id, .. } | Edit::Delete(id) | Edit::Add { id, .. } | Edit::Remove { id, .. } | Edit::Save { id, .. } => id.clone(),
                         Edit::Create { .. } => continue,
                     };
+                    let art = if let Edit::Details { cover: Some(c), .. } = &other { Some(c.art.clone()) } else { None };
                     let job = move |c: &Client| match &other {
-                        Edit::Details { id, title, text } => c.edit_playlist(id, title, text),
+                        Edit::Details { id, title, text, cover } => {
+                            if let Some(cover) = cover {
+                                c.set_cover(id, &cover.file)?;
+                            }
+                            c.edit_playlist(id, title, text)
+                        }
                         Edit::Delete(id) => c.delete_playlist(id),
                         Edit::Add { id, tracks } => c.add_tracks(id, tracks),
                         Edit::Remove { id, track, entry } => c.remove_track(id, track, entry),
@@ -1282,6 +1313,14 @@ impl Sakura {
                         // Read it again: after an addition for the new rows' ids, after a failure for the truth.
                         if let Some(live) = &mut this.live {
                             live.loads.remove(&format!("playlist:{list}"));
+                        }
+                        if answer.is_ok()
+                            && let (Some(art), Some(p)) = (art, this.lib.playlists.get_mut(&list))
+                        {
+                            let old = std::mem::replace(&mut p.art, art.clone());
+                            if let Some(live) = &mut this.live {
+                                live.new_covers.insert(list.clone(), (old, art));
+                            }
                         }
                         if let Err(e) = answer {
                             this.fail("edit", e.to_string());
@@ -1308,6 +1347,7 @@ impl Sakura {
                 for c in cards {
                     let key = this.lib.put_card(c);
                     let id = split(&key).1.to_owned();
+                    this.keep_cover(&id);
                     if let Some(p) = this.lib.playlists.get_mut(&id) {
                         p.owned = own.contains(&key);
                     }
@@ -1482,10 +1522,58 @@ impl Sakura {
         self.live.as_ref().map_or(86.4, |l| l.stored as f32 / 1e6)
     }
     /// Removes only what can be fetched again.
+    /// Puts a cover the user just set back, if YouTube still answered with the one before.
+    fn keep_cover(&mut self, id: &str) {
+        let Some((old, new)) = self.live.as_ref().and_then(|l| l.new_covers.get(id)) else { return };
+        if let Some(p) = self.lib.playlists.get_mut(id)
+            && p.art == *old
+        {
+            p.art.clone_from(new);
+        }
+    }
+    /// Lets the user choose a picture for the playlist in the open dialog.
+    pub fn choose_cover(&mut self, cx: &mut Cx) {
+        let options = gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) };
+        let answer = cx.prompt_for_paths(options);
+        let dialog = self.dialog.clone();
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = answer.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let file =
+                cx.background_executor().spawn(async move { std::fs::metadata(&path).is_ok_and(|m| m.len() <= COVER_LIMIT).then(|| std::fs::read(&path).ok()).flatten() }).await;
+            this.update(cx, |this, cx| {
+                // Closed in the meantime.
+                if this.dialog != dialog {
+                    return;
+                }
+                match file {
+                    Some(file) => this.take_cover(file),
+                    None => this.notice("That image could not be read. It may be larger than 15 MB."),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+    fn take_cover(&mut self, file: Vec<u8>) {
+        if engine::client::picture_kind(&file).is_none() {
+            return self.notice("Choose a JPG or PNG image.");
+        }
+        let Some(live) = &self.live else { return self.notice("Sign in to change playlist art.") };
+        match covers::keep(&live.cache, &file) {
+            Some(art) => self.cover = Some(Cover { art, file: Arc::new(file) }),
+            None => self.notice("That image could not be read. Try another file."),
+        }
+    }
+
     pub fn clear_cache(&mut self) {
         if let Some(live) = &mut self.live {
             // Only files this app names itself are touched.
             for f in std::fs::read_dir(live.cache.join("covers")).into_iter().flatten().flatten() {
+                _ = std::fs::remove_file(f.path());
+            }
+            for f in std::fs::read_dir(live.cache.join("jump")).into_iter().flatten().flatten() {
                 _ = std::fs::remove_file(f.path());
             }
             live.streams.clear();

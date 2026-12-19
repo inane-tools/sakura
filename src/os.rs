@@ -31,6 +31,12 @@ const UNSENT: &str = "scrobbles.json";
 /// The "Skip tracks under" choices, in seconds.
 pub const SHORTEST: [f32; 4] = [0., 30., 45., 60.];
 
+/// A playlist in the taskbar button's list.
+#[cfg(windows)]
+pub use crate::jump::Shortcut;
+#[cfg(not(windows))]
+pub type Shortcut = ();
+
 /// What the user did outside the window.
 pub enum Command {
     Media(MediaControlEvent),
@@ -339,7 +345,40 @@ impl Sakura {
 
         self.sync_lastfm(&shelf, playing, position, cx);
         self.sync_updates(cx);
+        self.sync_jump(cx);
     }
+
+    /// Keeps the taskbar button's list of playlists up to date.
+    #[cfg(windows)]
+    fn sync_jump(&mut self, cx: &mut Cx) {
+        // Guests and pictures run beside the real thing, and share its list.
+        if crate::show::live() != Some(false) {
+            return;
+        }
+        let some = |ids: &mut dyn Iterator<Item = &str>| -> Vec<Shortcut> {
+            let known = ids.filter_map(|id| self.lib.playlist(id)).filter(|p| !p.title.is_empty());
+            known.map(|p| Shortcut { id: p.id.clone(), title: p.title.clone(), art: p.art.clone() }).take(MAX_TRAY_PINS).collect()
+        };
+        let pins = &mut self.lib.pins.iter().map(|p| split(p)).filter(|p| p.0 == "playlist").map(|p| p.1);
+        let groups = if self.signed_in() { [some(pins), some(&mut self.recent.iter().map(String::as_str))] } else { Default::default() };
+        let Some(live) = &mut self.live else { return };
+        if live.jump.as_ref() == Some(&groups) {
+            return;
+        }
+        live.jump = Some(groups.clone());
+        let (client, folder) = (live.client.clone(), live.cache.join("jump"));
+        self.aside(
+            cx,
+            move || crate::jump::show(APP_ID, groups, &client, &folder),
+            |this, done, _| {
+                if let Err(e) = done {
+                    this.record("system", format!("The taskbar list could not be written: {e}"));
+                }
+            },
+        );
+    }
+    #[cfg(not(windows))]
+    fn sync_jump(&mut self, _: &mut Cx) {}
 
     // ---- Last.fm ----
 
