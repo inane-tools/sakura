@@ -71,6 +71,9 @@ pub enum Update {
     Checking,
     Current,
     Found(engine::updates::Release),
+    Fetching(engine::updates::Release),
+    /// Downloaded, and where to.
+    Ready(engine::updates::Release, std::path::PathBuf),
     Failed(String),
 }
 
@@ -130,15 +133,14 @@ pub struct Settings {
     pub discord: bool,
     pub discord_status: usize,
     pub lastfm: bool,
-    pub visualizer: bool,
-    pub devtools: bool,
-    pub redesign: bool,
     pub now_playing: bool,
     /// Percent of a song before it is scrobbled.
     pub scrobble: f32,
     pub lastfm_min: usize,
     pub yt_playlists: bool,
-    pub save_to: usize,
+    /// The playlist that songs are added to without asking.
+    pub save_in: String,
+    pub error_log: bool,
 }
 
 impl Default for Settings {
@@ -167,14 +169,12 @@ impl Default for Settings {
             discord: false,
             discord_status: 0,
             lastfm: false,
-            visualizer: false,
-            devtools: false,
-            redesign: false,
             now_playing: true,
             scrobble: 50.,
             lastfm_min: 1,
             yt_playlists: true,
-            save_to: 0,
+            save_in: String::new(),
+            error_log: true,
         }
     }
 }

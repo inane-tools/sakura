@@ -13,17 +13,6 @@ use gpui::*;
 type Set = fn(&mut Sakura, usize);
 
 const ACCENTS: [u32; 6] = [0xff4d5e, 0xff8a5c, 0x8b5cf6, 0x22c55e, 0x0ea5e9, 0xf5a524];
-const STAGES: [(&str, &str); 6] = [
-    ("Checking", "Checking for updates…"),
-    ("Up to date", "You’re up to date."),
-    ("Available", "A new version is available."),
-    ("Downloading", "Downloading · 42%"),
-    ("Ready", "Ready. Installing will close and restart Cherry Sakura."),
-    ("Installing", "Installing and restarting…"),
-];
-const UP_TO_DATE: usize = 1;
-const AVAILABLE: usize = 2;
-
 /// What an option does, where its name doesn't say.
 fn hint(title: &str, option: &str) -> Option<&'static str> {
     Some(match (title, option) {
@@ -262,7 +251,6 @@ impl Sakura {
                 .child(self.appearance_settings(cx))
                 .child(self.player_settings(cx))
                 .child(self.data_settings(cx))
-                .child(self.experimental_settings(cx))
                 .child(self.update_settings(cx))
                 .child(about),
         )
@@ -324,13 +312,18 @@ impl Sakura {
         });
         let mut names = vec!["Always ask".to_owned()];
         names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| p.title.clone()));
+        let into = self.lib.playlists.iter().filter(|p| p.owned).position(|p| p.id == self.settings.save_in).map_or(0, |i| i + 1);
+        let choose = |s: &mut Self, i: usize| {
+            let owned = |i| s.lib.playlists.iter().filter(|p| p.owned).nth(i);
+            s.settings.save_in = i.checked_sub(1).and_then(owned).map(|p| p.id.clone()).unwrap_or_default();
+        };
         let rule = || col().mt(u(16.)).border_t_1().border_color(th.white(0.06));
         card().child(header).when(open, |d| d.child(rule().pt(u(12.)).gap(u(2.)).children(channels))).child(
             rule()
                 .pt(u(16.))
                 .gap(u(12.))
                 .child(line(small("Show YouTube playlists"), toggle("yt-playlists", self.settings.yt_playlists).on_click(act(cx, |s, _, _| s.settings.yt_playlists ^= true))))
-                .child(line(small("Default save playlist"), self.dropdown("save-to", names, self.settings.save_to, |s, i| s.settings.save_to = i, cx))),
+                .child(line(small("Default save playlist"), self.dropdown("save-to", names, into, choose, cx))),
         )
     }
 
@@ -663,6 +656,10 @@ impl Sakura {
                 small("Local data: settings, sign-in, playlists and browser caches"),
                 div().flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{:.1} MB", self.stored_mb())),
             )))
+            .child(div().mt(u(12.)).child(line(
+                row().gap(u(8.)).child(small("Error log")).child(small("(in the main menu, kept in memory only)").text_color(th.z(600))),
+                toggle("error-log", self.settings.error_log).on_click(act(cx, |s, _, _| s.toggle_log())),
+            )))
             .child(
                 row()
                     .mt(u(12.))
@@ -672,56 +669,20 @@ impl Sakura {
             )
     }
 
-    fn experimental_settings(&self, cx: &Cx) -> Div {
-        let (th, s) = (t(), &self.settings);
-        let name = |icon: Div, text: &'static str, note: &'static str| {
-            row().gap(u(8.)).child(icon.text_color(th.z(500))).child(small(text)).when(!note.is_empty(), |d| d.child(small(note).text_color(th.z(600))))
-        };
-        let spoofed = self.spoof.is_some();
-        let body = || {
-            let stages = STAGES.iter().enumerate().map(|(i, (text, _))| {
-                pill_button(("stage", i), *text, None, Tone::Plain)
-                    .h(u(24.))
-                    .px(u(10.))
-                    .text_size(u(11.))
-                    .when(Some(i) == self.spoof, |d| d.bg(th.white(1.)).text_color(th.black(1.)))
-                    .on_click(act(cx, move |s, _, _| s.spoof = Some(i)))
-            });
-            col()
-                .gap(u(12.))
-                .child(line(
-                    name(phd("waveform", 14.), "Music visualizer in the background", ""),
-                    toggle("visualizer", s.visualizer).on_click(act(cx, |s, _, _| s.settings.visualizer ^= true)),
-                ))
-                .child(line(name(phd("play-circle", 14.), "Redesigned player bar", ""), toggle("redesign", s.redesign).on_click(act(cx, |s, _, _| s.settings.redesign ^= true))))
-                .child(label("DevTools").mt(u(12.)).mb(u(-4.)))
-                .child(line(name(ph("code", 14.), "Enable developer tools", ""), toggle("devtools", s.devtools).on_click(act(cx, |s, _, _| s.settings.devtools ^= true))))
-                .child(line(
-                    name(phd("sign-in", 14.), "Sign-in flow", "(stays signed in)"),
-                    pill_button("gate-preview", "Preview", None, Tone::Plain).on_click(act(cx, |s, _, _| s.gate = Some(Gate::Disclaimer))),
-                ))
-                .child(line(
-                    name(phd("arrow-circle-up", 14.), "Spoof an update", ""),
-                    toggle("spoof", spoofed).on_click(act(cx, |s, _, _| s.spoof = if s.spoof.is_none() { Some(AVAILABLE) } else { None })),
-                ))
-                .when(spoofed, |d| d.child(div().pl(u(24.)).flex().flex_wrap().gap(u(6.)).children(stages)))
-                .into_any_element()
-        };
-        self.fold_section("experimental", "Experimental", "Experimental options, never worn... [ developer options here too, things may be broken. ]", None, body, cx)
-    }
-
     fn update_settings(&self, cx: &Cx) -> Div {
         let th = t();
-        let next = release::next_version(VERSION);
-        let note = "A spoofed update, for trying the update screens. Nothing is downloaded or installed.\n\n- Release notes show here\n- So does download progress";
+        let part = self.fetched.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.;
+        let here = Self::installed();
         // The version on its way, what to say about it, and its notes.
-        let (incoming, status, notes) = match (self.spoof, &self.update) {
-            (Some(stage), _) => ((stage >= AVAILABLE).then_some(next.as_str()), STAGES[stage].1, if stage >= AVAILABLE { note } else { "" }),
-            (_, Update::Unknown) => (None, "New versions are looked for at startup.", ""),
-            (_, Update::Checking) => (None, STAGES[0].1, ""),
-            (_, Update::Current) => (None, STAGES[UP_TO_DATE].1, ""),
-            (_, Update::Found(r)) => (Some(r.version.as_str()), "A new version is available. Download opens its page in your browser.", r.notes.as_str()),
-            (_, Update::Failed(e)) => (None, e.as_str(), ""),
+        let (incoming, status, notes) = match &self.update {
+            Update::Unknown => (None, "New versions are looked for at startup.".to_owned(), ""),
+            Update::Checking => (None, "Checking for updates…".into(), ""),
+            Update::Current => (None, "You’re up to date.".into(), ""),
+            Update::Found(r) if here && r.setup.is_some() => (Some(r.version.as_str()), "A new version is available.".into(), r.notes.as_str()),
+            Update::Found(r) => (Some(r.version.as_str()), "A new version is available. Download opens its page in your browser.".into(), r.notes.as_str()),
+            Update::Fetching(r) => (Some(r.version.as_str()), format!("Downloading · {}%", (part * 100.).floor()), r.notes.as_str()),
+            Update::Ready(r, _) => (Some(r.version.as_str()), "Ready. Installing will close and restart Cherry Sakura.".into(), r.notes.as_str()),
+            Update::Failed(e) => (None, e.clone(), ""),
         };
         let version = incoming.unwrap_or(VERSION).to_owned();
         let mark = div()
@@ -729,19 +690,16 @@ impl Sakura {
             .flex_none()
             .child(logo(40.))
             .when(incoming.is_some(), |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
-        let step = match self.spoof {
-            Some(2) => Some(("Download", 3)),
-            Some(3) => Some(("Finish", 4)),
-            Some(4) => Some(("Install and restart", UP_TO_DATE)),
-            _ => None,
-        };
-        let action = match (step, self.spoof, &self.update) {
-            (Some((text, to)), ..) => pill_button("update-next", text, None, Tone::Accent).on_click(act(cx, move |s, _, _| s.spoof = Some(to))),
-            (_, None, Update::Found(r)) => {
+        let action = match &self.update {
+            Update::Found(r) if here && r.setup.is_some() => {
+                pill_button("update-next", "Download", Some("download-simple"), Tone::Accent).on_click(act(cx, |s, _, cx| s.fetch_update(cx)))
+            }
+            Update::Found(r) => {
                 let page = r.page.clone();
                 pill_button("update-next", "Download", Some("arrow-square-out"), Tone::Accent).on_click(move |_, _, cx| cx.open_url(&page))
             }
-            (_, None, Update::Checking) => pill_button("update-check", "Please wait…", None, Tone::Plain),
+            Update::Ready(..) => pill_button("update-next", "Install and restart", None, Tone::Accent).on_click(act(cx, |s, _, cx| s.install_update(cx))),
+            Update::Checking | Update::Fetching(_) => pill_button("update-check", "Please wait…", None, Tone::Plain),
             _ => pill_button("update-check", "Check for updates", None, Tone::Plain).on_click(act(cx, |s, _, cx| s.check_updates(cx))),
         };
         let open = self.open_sections.contains("notes");
@@ -788,22 +746,12 @@ impl Sakura {
                                     .child(format!("Cherry Sakura {version}"))
                                     .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(release::codename(&version))),
                             )
-                            .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(status.to_owned()))
-                            .when(self.spoof.is_some(), |d| {
-                                d.child(
-                                    div()
-                                        .mt(u(2.))
-                                        .text_size(u(11.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(th.amber())
-                                        .child("Spoofed update · nothing is downloaded or installed"),
-                                )
-                            }),
+                            .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(status.to_owned())),
                     )
                     .child(action),
             )
-            .when(self.spoof == Some(3), |d| {
-                d.child(div().mt(u(16.)).h(u(6.)).rounded_full().bg(th.avatar()).child(div().h_full().w(relative(0.42)).rounded_full().bg(th.accent())))
+            .when(matches!(self.update, Update::Fetching(_)), |d| {
+                d.child(div().mt(u(16.)).h(u(6.)).rounded_full().bg(th.avatar()).child(div().h_full().w(relative(part)).rounded_full().bg(th.accent())))
             })
             .children(notes)
     }

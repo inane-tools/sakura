@@ -1,0 +1,129 @@
+//! One window at a time: a second start hands its wish to the first and ends.
+use crate::link::is_id;
+
+pub const OPEN: &str = "--open-playlist=";
+/// What a start without a wish asks of a copy that is already running.
+pub const SHOW: &str = "show";
+
+/// What this start was asked to do, as a command for [`crate::os`].
+pub fn wish(args: impl Iterator<Item = String>) -> String {
+    let list = args.filter_map(|a| a.strip_prefix(OPEN).map(str::to_owned)).find(|id| is_id(id));
+    list.map_or_else(|| SHOW.to_owned(), |id| format!("open:{id}"))
+}
+/// The same, from another copy: nothing else is taken.
+#[cfg(any(windows, test))]
+fn heard(text: &str) -> Option<String> {
+    (text == SHOW || text.strip_prefix("open:").is_some_and(is_id)).then(|| text.to_owned())
+}
+
+#[cfg(windows)]
+pub use pipe::{Door, claim, knock};
+
+#[cfg(windows)]
+mod pipe {
+    use std::fs::File;
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::io::{Read, Write};
+    use std::mem::ManuallyDrop;
+    use std::os::windows::io::FromRawHandle;
+    use std::time::Duration;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_INBOUND};
+    use windows::Win32::System::Pipes::{ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT};
+    use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    use windows::core::HSTRING;
+
+    /// Where other copies knock. Windows lets only one process hold it, and frees it when that ends.
+    pub struct Door(HANDLE);
+    // SAFETY: a pipe's handle may be used from any thread, and only one has it.
+    unsafe impl Send for Door {}
+
+    /// One per data folder, so that test copies with their own don't meet the real one.
+    fn name() -> String {
+        let mut hash = DefaultHasher::new();
+        engine::store::folder(false).hash(&mut hash);
+        // Tests must not find a copy that is in use.
+        let kind = if cfg!(test) { "-test" } else { "" };
+        format!(r"\\.\pipe\sakura{kind}-{:016x}", hash.finish())
+    }
+    /// The door, or none if another copy has it.
+    pub fn claim() -> Option<Door> {
+        let mode = PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS;
+        // SAFETY: a plain call; the result is checked.
+        let pipe = unsafe { CreateNamedPipeW(&HSTRING::from(name()), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE, mode, 1, 0, 1024, 0, None) };
+        (!pipe.is_invalid()).then_some(Door(pipe))
+    }
+    /// Hands a wish to the copy behind the door. `false` if it doesn't answer.
+    pub fn knock(wish: &str) -> bool {
+        // Only the program the user just started may bring a window to the front, so it passes that on.
+        // SAFETY: a plain user32 call.
+        _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        // The door may be busy with another wish.
+        (0..20).any(|_| {
+            let done = File::options().write(true).open(name()).and_then(|mut f| f.write_all(wish.as_bytes())).is_ok();
+            if !done {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            done
+        })
+    }
+    impl Door {
+        /// Passes on every wish, on a thread of its own, until `to` has had enough.
+        pub fn listen(self, to: impl Fn(String) -> bool + Send + 'static) {
+            std::thread::spawn(move || {
+                let door = self;
+                // SAFETY: only lent to the file, which never closes it; `door` does.
+                let mut file = ManuallyDrop::new(unsafe { File::from_raw_handle(door.0.0) });
+                loop {
+                    // SAFETY: the handle is open for as long as `door` is. An error means that someone is there already.
+                    _ = unsafe { ConnectNamedPipe(door.0, None) };
+                    let mut text = String::new();
+                    _ = (&mut *file).take(512).read_to_string(&mut text);
+                    // SAFETY: as above.
+                    _ = unsafe { DisconnectNamedPipe(door.0) };
+                    if super::heard(&text).is_some_and(|w| !to(w)) {
+                        return;
+                    }
+                }
+            });
+        }
+    }
+    impl Drop for Door {
+        fn drop(&mut self) {
+            // SAFETY: opened in `claim`, and closed once.
+            _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_known_wishes_pass() {
+        let of = |args: &[&str]| wish(args.iter().map(|a| (*a).to_owned()));
+        assert_eq!(of(&["sakura"]), "show");
+        assert_eq!(of(&["sakura", "--open-playlist=VLPL1-_"]), "open:VLPL1-_");
+        assert_eq!(of(&["sakura", "--open-playlist=../x"]), "show");
+        assert_eq!(heard("open:VLPL1").as_deref(), Some("open:VLPL1"));
+        assert_eq!(heard("show").as_deref(), Some("show"));
+        for bad in ["", "quit", "open:", "open:a b", "song:x"] {
+            assert_eq!(heard(bad), None, "{bad}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_second_copy_reaches_the_first() {
+        let door = claim().expect("another copy of the tests has the door");
+        assert!(claim().is_none(), "two copies hold the door");
+        let (send, heard) = std::sync::mpsc::channel();
+        door.listen(move |w| send.send(w).is_ok());
+        for wish in ["show", "nonsense", "open:VLPL1"] {
+            assert!(knock(wish), "{wish} was not taken");
+        }
+        let next = || heard.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!((next(), next()), ("show".to_owned(), "open:VLPL1".to_owned()));
+    }
+}

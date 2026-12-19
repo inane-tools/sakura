@@ -123,13 +123,16 @@ impl Sakura {
                     return;
                 }
                 self.lib.delete_playlist(&id);
+                if self.settings.save_in == id {
+                    self.settings.save_in.clear();
+                }
                 if self.page == Page::Playlist(id) {
                     self.go(Page::Library);
                 }
                 self.notice("Playlist deleted.");
             }
             Dialog::Folder(id) => self.lib.save_folder(id.as_deref(), &name),
-            Dialog::Picker(_) | Dialog::Credits(_) | Dialog::Shortcuts => {}
+            Dialog::Picker(_) | Dialog::Credits(_) | Dialog::Shortcuts | Dialog::Log => {}
         }
     }
 
@@ -252,6 +255,7 @@ impl Sakura {
                 );
                 ("credits", 448., self.dialog_header("Song credits", "", cx).child(song).child(self.dialog_scroll("credits-list", list, height, 170., cx)))
             }
+            Dialog::Log => ("log", 560., self.log_dialog(cx)),
             Dialog::Shortcuts => {
                 let rows = SHORTCUTS.iter().map(|(label, keys)| {
                     row().h(u(22.)).justify_between().text_color(th.z(300)).child(*label).child(
@@ -275,6 +279,27 @@ impl Sakura {
         };
         let close = act(cx, |s, w, cx| s.close_dialog(w, cx));
         Some(self.scrim(id, close).child(self.dialog_card(body, width)).into_any_element())
+    }
+
+    /// Adds songs to one of the user's playlists.
+    fn add_to(&mut self, id: &str, tracks: &[String]) {
+        if !self.edit(Edit::Add { id: id.to_owned(), tracks: tracks.to_vec() }) {
+            return;
+        }
+        if let Some(p) = self.lib.playlists.get_mut(id) {
+            p.tracks.extend(tracks.iter().cloned());
+            let title = p.title.clone();
+            self.notice(format!("Added to “{title}”."));
+        }
+    }
+    /// "Add to playlist": into the default playlist if there is one, otherwise it asks which.
+    pub fn save_song(&mut self, id: &str, window: &mut Window, cx: &mut Cx) {
+        let into = self.settings.save_in.clone();
+        if self.lib.playlist(&into).is_some_and(|p| p.owned) {
+            self.add_to(&into, &[id.to_owned()]);
+        } else {
+            self.open_dialog(Dialog::Picker(vec![id.to_owned()]), window, cx);
+        }
     }
 
     /// Add to playlist; without tracks it only offers a new playlist.
@@ -310,7 +335,7 @@ impl Sakura {
         let owned: Vec<_> = self.lib.playlists.iter().filter(|p| p.owned).collect();
         let height = owned.len() as f32 * 56. + 12.;
         let rows = owned.into_iter().map(|p| {
-            let (id, title, tracks) = (p.id.clone(), p.title.clone(), tracks.to_vec());
+            let (id, tracks) = (p.id.clone(), tracks.to_vec());
             row()
                 .id(SharedString::from(format!("pick-{}", p.id)))
                 .w_full()
@@ -335,13 +360,7 @@ impl Sakura {
                 .child(ph("caret-right", 18.).text_color(th.z(600)).opacity(0.).glow_with(SharedString::from(format!("pick-{}", p.id)), |s| s.opacity(1.)))
                 .on_click(act(cx, move |s, w, cx| {
                     s.close_dialog(w, cx);
-                    if !s.edit(Edit::Add { id: id.clone(), tracks: tracks.clone() }) {
-                        return;
-                    }
-                    if let Some(p) = s.lib.playlists.get_mut(&id) {
-                        p.tracks.extend(tracks.iter().cloned());
-                    }
-                    s.notice(format!("Added to “{title}”."));
+                    s.add_to(&id, &tracks);
                 }))
         });
         head.child(div().px(u(20.)).pt(u(12.)).pb(u(8.)).text_size(u(10.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(500)).child("YOUR PLAYLISTS"))

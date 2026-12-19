@@ -80,7 +80,6 @@ impl Sakura {
             Gate::SignIn => col()
                 .child(title("Sign in with YouTube"))
                 .child(text("Cherry Sakura will open YouTube Music’s sign-in in a separate window, sign in there and we’ll continue here."))
-                .child(row().mt(u(12.)).gap(u(6.)).text_size(u(12.)).text_color(th.z(400)).child(ph("download-simple", 14.)).child("Migrate from 1.x"))
                 .child(
                     row()
                         .mt(u(24.))

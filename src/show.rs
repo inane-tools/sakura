@@ -103,7 +103,16 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                 app.play_key(&v, false);
                 app.touched(cx);
             }
-            "spoof" => app.spoof = v.parse().ok(),
+            "update" => {
+                let found = engine::updates::Release { version: "3.0.1".into(), notes: "## Fixed\n- Something".into(), page: String::new(), setup: None };
+                app.fetched.store(420, std::sync::atomic::Ordering::Relaxed);
+                app.update = match v.as_str() {
+                    "fetching" => Update::Fetching(found),
+                    "ready" => Update::Ready(found, Default::default()),
+                    _ => Update::Found(found),
+                };
+            }
+            "problem" => app.fail("player", v),
             // Songs timed word by word are rare, so this times the made-up lyrics evenly.
             "words" => {
                 for lines in app.lib.lyrics.values_mut() {
@@ -163,6 +172,7 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     "picker" => Dialog::Picker(vec![arg]),
                     "folder" => Dialog::Folder(None),
                     "credits" => Dialog::Credits(arg),
+                    "log" => return app.open_log(window, cx),
                     _ => Dialog::Shortcuts,
                 };
                 app.open_dialog(dialog, window, cx);
@@ -184,7 +194,7 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
             "noqueue" => app.settings.queue_hidden = on,
             "nowindow" => app.settings.window_controls = !on,
             "drawer" => app.drawer = on,
-            "open" => app.open_sections.extend(["integrations", "experimental", "credits"]),
+            "open" => app.open_sections.extend(["integrations", "credits"]),
             "toast" => app.notice(v),
             // Applied once the page has been laid out.
             "scroll" => {
