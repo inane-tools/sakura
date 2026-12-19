@@ -1877,7 +1877,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "3.0.0-rc1"
+version = "3.0.0-rc2"
 dependencies = [
  "boa_engine",
  "cpal",
@@ -6392,7 +6392,7 @@ checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "sakura"
-version = "3.0.0-rc1"
+version = "3.0.0-rc2"
 dependencies = [
  "engine",
  "futures-channel",

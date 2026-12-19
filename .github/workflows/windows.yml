@@ -9,13 +9,19 @@ on:
 permissions:
   contents: read
 
+# Side by side: each compiles everything in its own way, so neither can use the other's work.
 jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo test --workspace --locked --profile ci
   build:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo test --workspace --locked
       - run: cargo build --release --locked
       # The program installs itself when its name contains "setup".
       - name: Name the installer
