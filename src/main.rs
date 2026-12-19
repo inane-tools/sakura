@@ -18,6 +18,8 @@ mod os;
 mod overlays;
 mod release;
 mod reorder;
+#[cfg(windows)]
+mod setup;
 mod shell;
 mod show;
 mod sign_in;
@@ -49,6 +51,10 @@ impl AssetSource for Assets {
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(sign_in::FLAG) {
         return sign_in::run();
+    }
+    #[cfg(windows)]
+    if setup::run() {
+        return;
     }
     // Pictures and tests run beside the real thing; with it there is one window at a time.
     #[cfg(windows)]

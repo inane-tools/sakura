@@ -222,7 +222,14 @@ impl Sakura {
             .child(sub("Contributors").mb(u(12.)))
             .child(self.contributors())
             .child(
-                ruled().child(sub("Open source software")).child(div().flex().mt(u(12.)).gap(u(24.)).text_size(u(11.)).child(half(0..middle)).child(half(middle..licenses.len()))),
+                ruled()
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(sub("Open source software"))
+                            .child(pill_button("licences", "All licences", Some("arrow-square-out"), Tone::Plain).on_click(act(cx, |s, _, cx| s.open_licences(cx)))),
+                    )
+                    .child(div().flex().mt(u(12.)).gap(u(24.)).text_size(u(11.)).child(half(0..middle)).child(half(middle..licenses.len()))),
             )
             .child(
                 ruled().child(sub("Lyrics providers")).child(div().mt(u(12.)).text_size(u(12.)).font_weight(FontWeight::SEMIBOLD).text_color(th.accent2()).child("LRCLIB")).child(

@@ -523,7 +523,19 @@ impl Sakura {
 
     /// Whether this copy was put here by the installer, and can be replaced by the next one.
     pub fn installed() -> bool {
-        std::env::current_exe().is_ok_and(|p| p.with_file_name("uninstall.exe").exists())
+        #[cfg(windows)]
+        return crate::setup::installed();
+        #[cfg(not(windows))]
+        return false;
+    }
+    /// Every licence text, in the user's own text editor.
+    pub fn open_licences(&mut self, cx: &mut Cx) {
+        let file = store::folder(true).join("licences.txt");
+        let text = crate::Assets::get("licences.txt").map(|f| f.data).unwrap_or_default();
+        match store::write(&file, &text) {
+            Ok(()) => cx.open_with_system(&file),
+            Err(e) => self.fail("storage", format!("The licences could not be opened. ({e})")),
+        }
     }
     /// Downloads the update that was found.
     pub fn fetch_update(&mut self, cx: &mut Cx) {
@@ -547,7 +559,7 @@ impl Sakura {
     /// Starts the installer, which waits for this copy to end and starts the new one.
     pub fn install_update(&mut self, cx: &mut Cx) {
         let Update::Ready(_, file) = &self.update else { return };
-        match std::process::Command::new(file).args(["/S", "/RELAUNCH"]).spawn() {
+        match std::process::Command::new(file).spawn() {
             Ok(_) => cx.quit(),
             Err(e) => self.fail("update", format!("The installer could not be started. ({e})")),
         }
