@@ -318,6 +318,7 @@ impl Sakura {
         let account = store::load_account(&folder).unwrap_or_default();
         let signed_in = account.signed_in();
         let client = Arc::new(Client::new(account));
+        client.keep_in(&folder);
         let streams = Arc::new(Streams::new(client.clone(), Some(cache.clone())));
         let (poke, mut pokes) = mpsc::unbounded();
         let player = Player::new(client.clone(), streams.clone(), move || _ = poke.unbounded_send(()));
@@ -1427,11 +1428,11 @@ impl Sakura {
         self.channel = at;
         let Some(live) = &self.live else { return };
         let Some(page_id) = live.channels.get(at).map(|c| c.page_id.clone()) else { return };
-        let account = Account { channel: page_id, ..live.client.account() };
-        if !store::save_account(&live.folder, &account) {
+        let (client, folder) = (live.client.clone(), live.folder.clone());
+        self.use_account(Account { channel: page_id, ..client.account() });
+        if !store::save_account(&folder, &client.account()) {
             self.notice("This sign-in lasts until you quit: the system has no safe place to keep it.");
         }
-        self.use_account(account);
         self.lib.account = self.lib.channels[at].clone();
         // The old channel's playlists are not this one's.
         self.lib.sidebar.clear();
@@ -1440,13 +1441,14 @@ impl Sakura {
         self.load_library(cx);
     }
     pub fn sign_out(&mut self) {
-        if let Some(live) = &self.live {
-            store::forget_account(&live.folder);
-        }
         self.playing = false;
         self.queue = Queue::new(vec![], 0, None);
         self.sync_player();
         self.use_account(Account::default());
+        // Only now, as an answer still under way could have saved it again.
+        if let Some(live) = &self.live {
+            store::forget_account(&live.folder);
+        }
         self.lib = Library { account: guest(), channels: vec![guest()], ..Default::default() };
         (self.channel, self.page) = (0, Page::Home);
         self.gate = Some(Gate::SignIn);

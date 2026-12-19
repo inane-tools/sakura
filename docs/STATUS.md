@@ -82,3 +82,11 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 1. Try everything in the second list with a real account.
 2. Playlist cover upload and the visualizer.
 3. Linux and macOS.
+
+## Sign-ins that expire
+
+Reported on 2026-12-19. Renewed cookies were thrown away; now `Client::renew` keeps and saves them, the start page is
+fetched without the sign-in, and one refused request no longer counts as an expired session. Not yet confirmed with a
+real account over a day or more. If it comes back, read `session.log` in the data folder: it names the request that was
+refused and the cookies renewed before it, never their values. The next step would be asking Google's
+`RotateCookies` page for new ones, as its web pages do; its format could not be checked without an account.

@@ -204,9 +204,10 @@ pub fn run() {
     }
     _ = view.load_url(LOGIN);
 
-    let (answer, answers) = std::sync::mpsc::channel::<Option<Vec<Channel>>>();
+    let (answer, answers) = std::sync::mpsc::channel::<(Account, Account, Vec<Channel>)>();
     let mut since: Option<Instant> = None;
     let (mut opened, mut channels, mut asking) = (0, vec![], false);
+    let mut renewed: Option<(Account, Account)> = None;
     let mut ask_at = Instant::now();
     events.run(move |event, _, flow| {
         _ = &files;
@@ -236,19 +237,21 @@ pub fn run() {
             .elapsed();
         let account = Account { cookie, ..Default::default() };
         // Whether the session works is YouTube's to say, not which page happens to be open.
-        if let Ok(a) = answers.try_recv() {
+        if let Ok((sent, now, a)) = answers.try_recv() {
             asking = false;
             ask_at = Instant::now() + Duration::from_secs(1);
-            steps.note(if a.is_some() { "YouTube accepts it" } else { "YouTube does not accept it yet" });
-            channels = a.unwrap_or_default();
+            steps.note(if a.is_empty() { "YouTube does not accept it yet" } else { "YouTube accepts it" });
+            channels = a;
+            renewed = Some((sent, now));
         }
         if channels.is_empty() && !asking && Instant::now() >= ask_at {
             asking = true;
             let (account, answer) = (account.clone(), answer.clone());
             let pretend = fake.as_deref() == Some("good");
             std::thread::spawn(move || {
-                let list = if pretend { vec![Channel::default()] } else { Client::new(account).channels().unwrap_or_default() };
-                _ = answer.send(Some(list).filter(|l| !l.is_empty()));
+                let client = Client::new(account.clone());
+                let list = if pretend { vec![Channel::default()] } else { client.channels().unwrap_or_default() };
+                _ = answer.send((account, client.account(), list));
             });
         }
         match next(waited, !channels.is_empty(), account.cookie.contains("LOGIN_INFO="), opened) {
@@ -260,6 +263,8 @@ pub fn run() {
             }
             Next::Finish => {
                 steps.note("done");
+                // The check itself may have been given newer cookies than the window has.
+                let account = renewed.take().filter(|(sent, _)| *sent == account).map_or(account, |(_, now)| now);
                 // Out of sight at once: the rest happens in the app.
                 window.set_visible(false);
                 hand_over(Some(&Session { account, channels: std::mem::take(&mut channels) }));
