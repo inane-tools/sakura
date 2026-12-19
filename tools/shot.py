@@ -47,7 +47,8 @@ def shot(job):
         time.sleep(float(os.environ.get("SAKURA_WAIT", 2.2)))
         if p.poll() is not None: return f"{name}: crashed {p.stderr.read()[-1500:]}"
         im = grab(h); path = os.path.join(out, name + ".png"); im.save(path)
-        return f"{name}: {im.size}"
+        p.kill(); said = p.stderr.read()
+        return f"{name}: {im.size}" + ("\n" + said[-3000:] if said else "")
     finally:
         if p.poll() is None: p.kill()
 

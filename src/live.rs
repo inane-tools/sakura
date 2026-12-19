@@ -8,11 +8,13 @@ use crate::app::*;
 use crate::covers;
 use crate::mock::{self, Library, LyricLine, Person, split};
 use crate::state::*;
+use crate::video::Media;
 use engine::audio::{Phase, Player};
 use engine::client::{Account, Client, Filter, Result};
 use engine::model::{Card, Channel, Collection, Entry, Found, Layout, Link, Section, Target};
 use engine::store;
 use engine::streams::Streams;
+use engine::video::Screen;
 use futures_channel::{mpsc, oneshot};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
@@ -52,8 +54,8 @@ pub struct Results {
 
 pub struct Live {
     pub client: Arc<Client>,
-    streams: Arc<Streams>,
-    player: Player,
+    pub streams: Arc<Streams>,
+    pub player: Player,
     folder: PathBuf,
     /// Counts sign-ins and channel switches: answers to questions from before one are dropped.
     epoch: u64,
@@ -63,7 +65,15 @@ pub struct Live {
     home_shown: Option<usize>,
 
     /// The queue entry the player was given.
-    loaded: Option<(u64, u64)>,
+    pub loaded: Option<(u64, u64)>,
+    /// What it was given to play for it: the song, or its music video.
+    pub media: Option<Media>,
+    /// The music video of each song that was looked up.
+    pub pairs: HashMap<String, Option<String>>,
+    /// Songs whose video turned out not to play.
+    pub no_video: HashSet<String>,
+    pub screen: Option<Screen>,
+    pub poke_screen: mpsc::UnboundedSender<()>,
     prepared: Option<(u64, u64)>,
     sent_playing: bool,
     sent_volume: f32,
@@ -159,6 +169,7 @@ impl Library {
             seconds: if t.seconds > 0. { t.seconds } else { old.seconds },
             plays: if t.plays > 0 { t.plays } else { old.plays },
             credits: pick(t.credits.unwrap_or_default(), old.credits),
+            video: t.video || old.video,
         });
         t.id
     }
@@ -318,6 +329,15 @@ impl Sakura {
             }
         })
         .detach();
+        let (poke_screen, mut frames) = mpsc::unbounded();
+        cx.spawn(async move |this, cx| {
+            while frames.next().await.is_some() {
+                if this.update(cx, |this, cx| this.poll_screen(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
         let (done, mut pictures) = mpsc::unbounded();
         covers::start(&client, &cache, &done);
         cx.spawn(async move |this, cx| {
@@ -345,6 +365,11 @@ impl Sakura {
             filters: vec![],
             home_shown: None,
             loaded: None,
+            media: None,
+            pairs: HashMap::new(),
+            no_video: HashSet::new(),
+            screen: None,
+            poke_screen,
             prepared: None,
             sent_playing: false,
             sent_volume: -1.,
@@ -465,7 +490,7 @@ impl Sakura {
     // ---- Asking ----
 
     /// Runs `job` on a thread of its own, then `done` here with the answer.
-    fn ask<T: Send + 'static>(&self, cx: &mut Cx, job: impl FnOnce(&Client) -> Result<T> + Send + 'static, done: impl FnOnce(&mut Self, Result<T>, &mut Cx) + 'static) {
+    pub fn ask<T: Send + 'static>(&self, cx: &mut Cx, job: impl FnOnce(&Client) -> Result<T> + Send + 'static, done: impl FnOnce(&mut Self, Result<T>, &mut Cx) + 'static) {
         let Some(live) = &self.live else { return };
         let (client, epoch) = (live.client.clone(), live.epoch);
         let (send, answer) = oneshot::channel();
@@ -484,7 +509,7 @@ impl Sakura {
         .detach();
     }
     /// Marks `key` as loading. `false` if it already was, or has been.
-    fn begin(&mut self, key: &str) -> bool {
+    pub fn begin(&mut self, key: &str) -> bool {
         let Some(live) = &mut self.live else { return false };
         if live.loads.contains_key(key) {
             return false;
@@ -492,7 +517,7 @@ impl Sakura {
         live.loads.insert(key.to_owned(), Load::Busy);
         true
     }
-    fn finish(&mut self, key: &str, error: Option<String>) {
+    pub fn finish(&mut self, key: &str, error: Option<String>) {
         if let Some(live) = &mut self.live {
             live.loads.insert(key.to_owned(), error.map_or(Load::Done, Load::Failed));
         }
@@ -531,7 +556,12 @@ impl Sakura {
         self.settle_page(cx);
         self.settle_queue(cx);
         self.settle_song(cx);
+        if let Some(song) = self.queue.track().map(str::to_owned) {
+            self.find_pair(&song, cx);
+        }
         self.sync_player();
+        self.sync_screen();
+        self.stand_in();
         self.send_edits(cx);
     }
     /// After anything the user did: starts what it calls for, and saves it soon.
@@ -907,7 +937,9 @@ impl Sakura {
 
     /// Makes the player match the queue, the play button and the volume.
     fn sync_player(&mut self) {
-        let (now, track, position) = (self.queue.now(), self.queue.track().map(str::to_owned), self.position);
+        let (now, track) = (self.queue.now(), self.queue.track().map(str::to_owned));
+        let media = track.as_deref().map(|t| self.media_of(t));
+        let (wants_video, position) = (self.wants_video(), self.now());
         let volume = if self.muted { 0. } else { self.volume };
         let Some(live) = &mut self.live else { return };
         if (live.sent_volume - volume).abs() > f32::EPSILON {
@@ -916,21 +948,42 @@ impl Sakura {
         }
         // While scrubbing, only the released position counts.
         let seek = if matches!(self.drag, Some(crate::shell::Drag::Seek(_))) { None } else { live.seek.take() };
-        if now != live.loaded {
+        // Only another file needs loading: a song that is a video itself just gains its picture.
+        // What already plays goes on while its video is looked up.
+        let media = media.map(|m| if now == live.loaded { m.or_else(|| live.media.clone()) } else { m });
+        let other = live.loaded.is_some() && media.as_ref().is_some_and(|m| m.as_ref().map(|m| &m.id) != live.media.as_ref().map(|m| &m.id));
+        if now != live.loaded || other {
             live.loaded = None;
-            match track {
-                Some(t) if self.playing => {
-                    live.player.load(&t, position, true);
-                    (live.loaded, live.sent_playing) = (now, true);
+            live.screen = None;
+            match media {
+                // Not known yet if it has a video. The song before it must not play on meanwhile.
+                Some(None) => {
+                    if live.player.status().phase != Phase::Idle {
+                        live.player.stop();
+                        live.sent_playing = false;
+                    }
+                    self.frozen = self.playing;
+                }
+                // Paused, a video is still loaded for its picture.
+                Some(Some(m)) if self.playing || (wants_video && m.video) => {
+                    let position = seek.unwrap_or(position);
+                    live.player.load(&m.id, position, self.playing);
+                    (live.loaded, live.sent_playing) = (now, self.playing);
+                    live.media = Some(m);
+                    (self.position, self.ticked, self.media_seconds) = (position, Instant::now(), None);
                     self.frozen = true;
                 }
                 _ if live.player.status().phase != Phase::Idle => {
                     live.player.stop();
                     live.sent_playing = false;
+                    self.media_seconds = None;
                 }
                 _ => {}
             }
             return;
+        }
+        if let Some(m) = media.flatten() {
+            live.media = Some(m);
         }
         if self.playing != live.sent_playing {
             live.sent_playing = self.playing;
@@ -958,14 +1011,26 @@ impl Sakura {
                 }
                 live.failures = 0;
                 let length = s.duration;
-                // Some lists leave out how long songs are.
-                if let Some(t) = self.queue.track().map(str::to_owned).and_then(|t| self.lib.tracks.get_mut(&t))
+                let own = live.media.as_ref().is_none_or(|m| self.queue.track() == Some(m.id.as_str()));
+                let unknown = self.duration() < 1. || (!own && self.media_seconds.is_none());
+                if !own {
+                    self.media_seconds = Some(length).filter(|l| *l > 1.);
+                } else if let Some(t) = self.queue.track().map(str::to_owned).and_then(|t| self.lib.tracks.get_mut(&t))
                     && length > 1.
                     && (t.seconds - length).abs() > 1.5
                 {
                     t.seconds = length;
                 }
+                if unknown && length > 1. {
+                    // The lyrics were waiting for it.
+                    self.settle_song(cx);
+                }
                 let next = self.queue.upcoming().first().cloned();
+                // With videos on, the next song's is looked up first.
+                let next = next.filter(|_| s.position > 5.).and_then(|(at, song)| {
+                    self.find_pair(&song, cx);
+                    Some((at, self.media_of(&song)?.id))
+                });
                 let Some(live) = &mut self.live else { return };
                 if s.position > 5.
                     && let (Some((_, track)), Some(now)) = (next, now)
@@ -980,6 +1045,13 @@ impl Sakura {
                 if let Some(live) = &mut self.live {
                     live.seek = Some(0.);
                 }
+                self.settle(cx);
+            }
+            // A video that won't play doesn't mean its song won't.
+            Phase::Failed(why) if live.media.as_ref().is_some_and(|m| m.video && self.queue.track() != Some(m.id.as_str())) => {
+                eprintln!("video sound: {why}");
+                live.loaded = None;
+                live.no_video.extend(self.queue.track().map(str::to_owned));
                 self.settle(cx);
             }
             Phase::Failed(why) if self.playing => {
@@ -1033,16 +1105,30 @@ impl Sakura {
         {
             self.load_shelves(format!("artist:{artist}"), Target { id: artist, ..Default::default() }, cx);
         }
+        // On a music video the song's lyrics have to be moved to fit.
+        let song = id.clone();
+        let Some(id) = self.lyrics_id() else { return };
+        let length = self.media_seconds.unwrap_or(0.);
+        if id != song && length < 1. {
+            return;
+        }
+        // Without its title and length, no timed lyrics can be matched to it.
+        if self.lib.track(&song).is_none_or(|t| t.title.is_empty() || t.seconds < 1.) {
+            return;
+        }
         let key = format!("lyrics:{id}");
         let shown = self.lyrics_shown();
         if (self.settings.lyrics || shown) && (self.playing || shown) && self.begin(&key) {
-            let (ask, id) = (id.clone(), id.clone());
-            let song = self.lib.track(&id).cloned().unwrap_or_default();
+            let (ask, on_video, id) = (song.clone(), id != song, id.clone());
+            let song = self.lib.track(&song).cloned().unwrap_or_default();
             let artist = song.artists.first().and_then(|a| self.lib.artist(a)).map(|a| a.name.clone()).unwrap_or_default();
             let album = self.lib.album(&song.album).map(|a| a.title.clone()).unwrap_or_default();
             self.ask(
                 cx,
-                move |c| c.song_lyrics(&ask, &engine::lyrics::Song { title: &song.title, artist: &artist, album: &album, seconds: song.seconds }),
+                move |c| {
+                    let song = engine::lyrics::Song { title: &song.title, artist: &artist, album: &album, seconds: song.seconds };
+                    if on_video { c.video_lyrics(&ask, &song, length) } else { c.song_lyrics(&ask, &song) }
+                },
                 move |this, answer, _| {
                     this.finish(&key, answer.as_ref().err().map(ToString::to_string));
                     if let Ok(Some(l)) = answer {
@@ -1080,12 +1166,12 @@ impl Sakura {
 
     /// Whether the full lyrics are on screen somewhere.
     fn lyrics_shown(&self) -> bool {
-        (self.expanded && self.panel == Panel::Lyrics)
+        (self.expanded && (self.panel == Panel::Lyrics || (self.settings.video && self.settings.video_lyrics)))
             || (self.lay.queue > 0. && self.queue_tab == Tab::Lyrics)
             || (self.popup == Some(Popup::UpNext) && self.popup_tab == Tab::Lyrics)
     }
     pub fn retry_lyrics(&mut self) {
-        if let (Some(id), Some(live)) = (self.queue.track(), &mut self.live) {
+        if let (Some(id), Some(live)) = (self.lyrics_id(), &mut self.live) {
             live.loads.remove(&format!("lyrics:{id}"));
         }
     }

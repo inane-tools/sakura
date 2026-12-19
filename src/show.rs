@@ -1,5 +1,5 @@
 //! Opens the app in a given state, for screenshots and side-by-side checks with Cherry:
-//! `SAKURA_SHOW="page=album:a1;theme=dark;size=1280x850"`.
+//! `SAKURA_SHOW="page=album:a1;theme=dark;size=1280x850"`. `8s:expanded=art` waits 8 seconds first.
 use crate::app::*;
 use crate::state::*;
 use gpui::{Point, Window, point, px};
@@ -25,9 +25,40 @@ pub fn window_size() -> (f32, f32) {
 }
 
 pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
+    let (mut now, mut later) = (vec![], vec![]);
     for (k, v) in pairs() {
+        match k.split_once("s:").and_then(|(at, k)| Some((at.parse::<f32>().ok()?, k.to_owned()))) {
+            Some((at, k)) => later.push((at, k, v)),
+            None => now.push((k, v)),
+        }
+    }
+    set(app, now, window, cx);
+    for (at, k, v) in later {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs_f32(at)).await;
+            this.update_in(cx, |this, window, cx| {
+                set(this, vec![(k, v)], window, cx);
+                this.touched(cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: &mut Cx) {
+    for (k, v) in pairs {
         let on = v == "1";
         match k.as_str() {
+            "collapse" => app.expand(false),
+            // Guests are not told which video goes with a song.
+            "pair" => {
+                if let (Some((song, video)), Some(live)) = (v.split_once('/'), &mut app.live) {
+                    live.pairs.insert(song.to_owned(), Some(video.to_owned()));
+                }
+            }
+            "log" => app.log_playing(&v),
             "page" => app.go(match v.as_str() {
                 "explore" => Page::Explore,
                 "library" => Page::Library,
@@ -80,6 +111,10 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
                     _ => Panel::Art,
                 };
             }
+            "video" => app.settings.video = on,
+            "quality" => app.settings.video_quality = v.parse().unwrap_or(u32::MAX),
+            "fit" => app.settings.video_fit = on,
+            "hide" => app.settings.auto_hide = on,
             "popup" => {
                 app.popup = match v.as_str() {
                     "account" => Some(Popup::Account),
@@ -88,6 +123,7 @@ pub fn apply(app: &mut Sakura, window: &mut Window, cx: &mut Cx) {
                     "volume" => Some(Popup::Volume),
                     "sleep" => Some(Popup::Sleep),
                     "queue" => Some(Popup::UpNext),
+                    "quality" => Some(Popup::Dropdown("video-quality")),
                     _ => None,
                 }
             }

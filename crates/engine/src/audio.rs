@@ -3,12 +3,12 @@
 //! One thread owns the device. Each song gets a thread of its own that fills a short buffer and
 //! ends when another song replaces it, so a slow request can never hold up the next song.
 use crate::client::{Client, Error};
+use crate::download::Download;
 use crate::resample::Resampler;
 use crate::streams::{Stream, Streams};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample};
 use std::collections::VecDeque;
-use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
@@ -16,14 +16,12 @@ use symphonia::core::codecs::CodecParameters;
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::{MediaSource, MediaSourceStream};
+use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
 /// How much sound is kept ready, in seconds.
 const READY: f32 = 6.;
-const BLOCK: u64 = 256 * 1024;
-const BLOCKS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub enum Phase {
@@ -93,6 +91,20 @@ impl Player {
     }
     pub fn status(&self) -> Status {
         self.shared.deck().status.clone()
+    }
+    /// The time of one video's sound, for its picture to follow.
+    pub fn clock(&self, video: &str) -> Box<crate::video::Clock> {
+        let (shared, video) = (self.shared.clone(), video.to_owned());
+        Box::new(move || {
+            let d = shared.deck();
+            let s = &d.status;
+            match s.phase {
+                _ if s.video != video => None,
+                Phase::Ready => Some((f64::from(s.position), s.playing)),
+                Phase::Ended => Some((f64::from(s.position), false)),
+                _ => None,
+            }
+        })
     }
     /// Replaces the song. Playback starts as soon as there is something to hear.
     pub fn load(&self, video: &str, at: f32, play: bool) {
@@ -325,7 +337,8 @@ impl Song {
     }
 
     fn open(&self, stream: &Stream) -> Result<Opened, String> {
-        let source = Download { song: self.load, shared: self.shared.clone(), client: self.client.clone(), stream: stream.clone(), at: 0, blocks: VecDeque::new() };
+        let (load, shared) = (self.load, self.shared.clone());
+        let source = Download::new(self.client.clone(), stream.clone(), move || shared.deck().load == load);
         let source = MediaSourceStream::new(Box::new(source), Default::default());
         let mut hint = Hint::new();
         hint.with_extension("mp4");
@@ -429,77 +442,4 @@ impl Song {
 }
 fn seconds(base: TimeBase, at: Timestamp) -> f64 {
     base.calc_time(at).map_or(0., |t| t.as_secs_f64())
-}
-
-/// The song's file, fetched a block at a time with only the last few kept.
-struct Download {
-    song: u64,
-    shared: Arc<Shared>,
-    client: Arc<Client>,
-    stream: Stream,
-    at: u64,
-    blocks: VecDeque<(u64, Vec<u8>)>,
-}
-impl Download {
-    fn fetch(&self, block: u64) -> io::Result<Vec<u8>> {
-        let (from, to) = (block * BLOCK, ((block + 1) * BLOCK).min(self.stream.bytes) - 1);
-        let mut tries = 0;
-        loop {
-            if self.shared.deck().load != self.song {
-                return Err(io::Error::other("another song took over"));
-            }
-            let get = || -> Result<Vec<u8>, ureq::Error> {
-                let request = self.client.agent.get(&self.stream.url).header("User-Agent", self.stream.app.agent()).header("Range", format!("bytes={from}-{to}"));
-                request.call()?.body_mut().with_config().limit(BLOCK + 1).read_to_vec()
-            };
-            match get() {
-                Ok(b) if b.len() as u64 == to - from + 1 => return Ok(b),
-                // Refused: another address is needed, so trying again is no use.
-                Err(ureq::Error::StatusCode(code)) if code < 500 => return Err(io::Error::other(format!("YouTube refused it ({code})"))),
-                Ok(_) if tries >= 3 => return Err(io::Error::other("the download was cut short")),
-                Err(e) if tries >= 3 => return Err(io::Error::other(e.to_string())),
-                _ => std::thread::sleep(Duration::from_millis(400 << tries)),
-            }
-            tries += 1;
-        }
-    }
-}
-impl Read for Download {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if self.at >= self.stream.bytes {
-            return Ok(0);
-        }
-        let block = self.at / BLOCK;
-        if self.blocks.iter().all(|b| b.0 != block) {
-            let bytes = self.fetch(block)?;
-            if self.blocks.len() >= BLOCKS {
-                self.blocks.pop_front();
-            }
-            self.blocks.push_back((block, bytes));
-        }
-        let bytes = self.blocks.iter().find(|b| b.0 == block).map_or(&[][..], |b| &b.1[(self.at % BLOCK) as usize..]);
-        let n = bytes.len().min(out.len());
-        out[..n].copy_from_slice(&bytes[..n]);
-        self.at += n as u64;
-        Ok(n)
-    }
-}
-impl Seek for Download {
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let at = match to {
-            SeekFrom::Start(n) => Some(n),
-            SeekFrom::End(n) => self.stream.bytes.checked_add_signed(n),
-            SeekFrom::Current(n) => self.at.checked_add_signed(n),
-        };
-        self.at = at.ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        Ok(self.at)
-    }
-}
-impl MediaSource for Download {
-    fn is_seekable(&self) -> bool {
-        true
-    }
-    fn byte_len(&self) -> Option<u64> {
-        Some(self.stream.bytes)
-    }
 }

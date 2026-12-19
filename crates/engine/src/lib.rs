@@ -2,10 +2,12 @@
 pub mod audio;
 pub mod client;
 pub mod discord;
+pub mod download;
 pub mod json;
 pub mod lastfm;
 pub mod lyrics;
 pub mod model;
+pub mod mp4;
 pub mod parse;
 pub mod player_js;
 pub mod resample;
@@ -13,3 +15,6 @@ pub mod romaji;
 pub mod store;
 pub mod streams;
 pub mod updates;
+pub mod video;
+#[cfg(windows)]
+mod video_windows;

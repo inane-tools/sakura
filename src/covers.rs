@@ -222,6 +222,10 @@ pub fn colour(url: &str) -> Option<Option<Rgb>> {
 }
 
 /// Once a frame: notes the window's scale and frees dropped pictures from the graphics card.
+/// Lets go of a picture once the frame that may still show it is over.
+pub fn retire(image: Arc<RenderImage>) {
+    COVERS.with_borrow_mut(|c| c.old.push(image));
+}
 pub fn begin_frame(window: &mut Window) {
     let scale = window.scale_factor() * f32::from(window.rem_size()) / 16.;
     let old = COVERS.with_borrow_mut(|c| {

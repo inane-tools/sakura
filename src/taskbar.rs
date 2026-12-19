@@ -6,12 +6,18 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::{
     DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, THB_FLAGS, THB_ICON, THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THBN_CLICKED, THUMBBUTTON, TaskbarList,
 };
-use windows::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, HICON, RegisterWindowMessageW, WM_COMMAND};
+use windows::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, HICON, RegisterWindowMessageW, SetCursor, WM_COMMAND};
 use windows::core::w;
 
 const NAMES: [&str; 3] = ["prev", "toggle", "next"];
 const SUBCLASS: usize = 0x5a4b;
 const SIZE: i32 = 32;
+
+/// Hides the mouse pointer until it moves, when its shape is set again.
+pub fn hide_pointer() {
+    // SAFETY: a plain user32 call on the window's thread.
+    unsafe { SetCursor(None) };
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Glyph {
