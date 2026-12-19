@@ -5,6 +5,9 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::core::Result;
 
+/// The most answers taken for one packet.
+const MOST: usize = 64;
+
 pub struct Decoder {
     decoder: IMFTransform,
     rate: u32,
@@ -94,14 +97,18 @@ impl Decoder {
     }
 
     fn drain(&mut self, out: &mut Vec<Piece>) -> std::result::Result<(), String> {
-        loop {
+        // A packet gives a piece or two. Damaged ones can make the decoder answer for ever.
+        for _ in 0..MOST {
             match output(&self.decoder) {
                 Ok(sample) => out.push(self.read(&sample).map_err(|e| e.message())?),
                 Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(()),
-                Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => self.choose_output().map_err(|e| e.message())?,
+                Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                    self.choose_output().map_err(|e| e.message())?;
+                }
                 Err(e) => return Err(e.message()),
             }
         }
+        Err("The sound is damaged.".into())
     }
     fn read(&self, sample: &IMFSample) -> Result<Piece> {
         // SAFETY: the locked memory holds `bytes` bytes until it is unlocked, after they were copied.
@@ -111,7 +118,7 @@ impl Decoder {
             let (mut from, mut bytes) = (std::ptr::null_mut(), 0);
             buffer.Lock(&mut from, None, Some(&mut bytes))?;
             let raw = std::slice::from_raw_parts(from, bytes as usize);
-            let sound = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+            let sound = raw.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
             buffer.Unlock()?;
             Ok(Piece { begins, rate: self.rate, channels: self.channels, sound })
         }
