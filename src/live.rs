@@ -1330,21 +1330,24 @@ impl Sakura {
     pub fn start_sign_in(&mut self, cx: &mut Cx) {
         let Some(live) = &mut self.live else { return };
         let (send, answer) = oneshot::channel();
-        match crate::sign_in::Window::open(move |account| _ = send.send(account)) {
+        match crate::sign_in::Window::open(move |session| _ = send.send(session)) {
             Ok(w) => live.sign_in = Some(w),
             Err(e) => return self.notice(format!("The sign-in window could not be opened: {e}")),
         }
         self.gate = Some(Gate::Waiting);
         cx.spawn(async move |this, cx| {
-            let account = answer.await.ok().flatten();
+            let session = answer.await.ok().flatten();
             this.update(cx, |this, cx| {
                 // Cancelled in the meantime.
                 if this.gate != Some(Gate::Waiting) {
                     return;
                 }
-                match account {
-                    Some(a) => this.signed_in_as(a, cx),
+                match session {
+                    Some(s) => this.signed_in_as(s, cx),
                     None => {
+                        if let Some(live) = &mut this.live {
+                            live.sign_in = None;
+                        }
                         this.gate = Some(Gate::SignIn);
                         this.notice("Sign-in was not finished.");
                     }
@@ -1361,18 +1364,37 @@ impl Sakura {
         }
         self.gate = Some(Gate::SignIn);
     }
-    fn signed_in_as(&mut self, account: Account, cx: &mut Cx) {
-        self.use_account(account);
+    fn signed_in_as(&mut self, session: crate::sign_in::Session, cx: &mut Cx) {
+        self.use_account(session.account);
         self.ask(
             cx,
-            |c| {
-                let list = c.channels()?;
+            move |c| {
+                let mut list = session.channels;
+                // A brief failure must not cost the user the whole sign-in.
+                for wait in [0, 1, 2, 4] {
+                    if !list.is_empty() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_secs(wait));
+                    match c.channels() {
+                        Ok(l) => list = l,
+                        Err(e) if wait == 4 => return Err(e),
+                        Err(_) => {}
+                    }
+                }
                 let best = c.fullest_channel(&list).unwrap_or(0);
                 Ok((list, best))
             },
             |this, answer, _| match answer {
+                // Cancelled in the meantime.
+                _ if this.gate != Some(Gate::Waiting) => {}
                 Ok((list, best)) if !list.is_empty() => {
                     this.take_channels(list, best);
+                    // Kept from here on, even if the app closes before a channel is chosen.
+                    if let Some(live) = &this.live {
+                        let channel = live.channels[best].page_id.clone();
+                        store::save_account(&live.folder, &Account { channel, ..live.client.account() });
+                    }
                     this.gate = Some(Gate::Account);
                 }
                 other => {
