@@ -5,7 +5,9 @@ use crate::parse;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use std::fmt;
-use std::sync::{Arc, Mutex, RwLock};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::Agent;
 
@@ -66,7 +68,44 @@ impl fmt::Debug for Account {
 fn cookie_value<'a>(cookie: &'a str, name: &str) -> Option<&'a str> {
     cookie.split(';').filter_map(|p| p.trim().split_once('=')).find(|p| p.0 == name && !p.1.is_empty()).map(|p| p.1)
 }
+/// Whether a `Set-Cookie` line takes its cookie away rather than setting it. `today` is in days since 1970.
+fn removes(attributes: &str, today: u64) -> bool {
+    attributes.split(';').filter_map(|a| a.trim().split_once('=')).any(|(name, value)| match name.to_ascii_lowercase().as_str() {
+        "max-age" => value.parse::<i64>().is_ok_and(|n| n <= 0),
+        // Such as `Thu, 17-Jun-2027 13:12:44 GMT`. To the month is close enough.
+        "expires" => {
+            let mut parts = value.split([' ', '-']).skip(2);
+            let month = parts.next().and_then(|m| "JanFebMarAprMayJunJulAugSepOctNovDec".find(m)).unwrap_or(0) / 3;
+            let year = parts.next().and_then(|y| y.parse::<u64>().ok()).unwrap_or(9999);
+            (year.saturating_sub(1970) * 12 + month as u64) < today * 12 / 365
+        }
+        _ => false,
+    })
+}
 impl Account {
+    /// Takes over the cookies Google replaces as the session goes on, as a browser does. It stops
+    /// accepting the old ones after a while. Returns the names of those that changed.
+    fn renew<'a>(&mut self, lines: impl Iterator<Item = &'a str>, today: u64) -> Vec<String> {
+        let mut changed = vec![];
+        for line in lines {
+            let (pair, attributes) = line.split_once(';').unwrap_or((line, ""));
+            let Some((name, value)) = pair.split_once('=').map(|(n, v)| (n.trim(), v.trim())) else { continue };
+            let known = cookie_value(&self.cookie, name);
+            // Only what belongs to the session; a refusal must not empty it either.
+            let ours = known.is_some() || name.ends_with("SIDTS") || name.ends_with("SIDCC");
+            if !ours || value.is_empty() || value.contains(['\r', '\n']) || known == Some(value) || removes(attributes, today) {
+                continue;
+            }
+            let others = self.cookie.split(';').map(str::trim).filter(|p| !p.is_empty() && p.split_once('=').is_none_or(|p| p.0 != name));
+            self.cookie = others.map(str::to_owned).chain([format!("{name}={value}")]).collect::<Vec<_>>().join("; ");
+            changed.push(name.to_owned());
+        }
+        changed
+    }
+    /// Whether both are the same sign-in, whatever was renewed since.
+    fn same_session(&self, other: &Account) -> bool {
+        self.signed_in() && self.signing() == other.signing()
+    }
     pub fn signed_in(&self) -> bool {
         self.signing().is_some()
     }
@@ -170,11 +209,21 @@ struct Kept {
     page: Arc<Page>,
 }
 
+fn seconds() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+}
+
 pub struct Client {
     pub(crate) agent: Agent,
     account: RwLock<Account>,
     site: Mutex<Option<Arc<Site>>>,
     pages: Mutex<Vec<Kept>>,
+    /// Where renewed sign-ins are saved, for the client that has one to keep.
+    folder: OnceLock<PathBuf>,
+    /// When the sign-in was last seen to work although a request was refused.
+    vouched: Mutex<Option<Instant>>,
+    #[cfg(test)]
+    server: Option<String>,
 }
 
 impl Client {
@@ -186,14 +235,56 @@ impl Client {
             .max_idle_connections(6)
             .build()
             .into();
-        Client { agent, account: RwLock::new(account), site: Mutex::new(None), pages: Mutex::new(vec![]) }
+        Client {
+            agent,
+            account: RwLock::new(account),
+            site: Mutex::new(None),
+            pages: Mutex::new(vec![]),
+            folder: OnceLock::new(),
+            vouched: Mutex::new(None),
+            #[cfg(test)]
+            server: None,
+        }
+    }
+    /// From now on renewed sign-ins are saved here.
+    pub fn keep_in(&self, folder: &Path) {
+        _ = self.folder.set(folder.to_owned());
+    }
+    /// Notes what happens to the sign-in: names and places, never a cookie's value.
+    fn log(&self, text: &str) {
+        let Some(path) = self.folder.get().map(|f| f.join("session.log")) else { return };
+        let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 << 10);
+        let file = std::fs::OpenOptions::new().create(true).write(true).append(!fresh).truncate(fresh).open(path);
+        _ = file.and_then(|mut f| writeln!(f, "{} {text}", seconds()));
+    }
+    /// Keeps what an answer renewed, unless the user signed out or in as someone else meanwhile.
+    fn renew<B>(&self, sent: &Account, answer: &ureq::http::Response<B>) {
+        let lines = answer.headers().get_all("set-cookie").iter().filter_map(|v| v.to_str().ok());
+        let mut account = self.account.write().unwrap();
+        if !account.same_session(sent) {
+            return;
+        }
+        let changed = account.renew(lines, seconds() / 86400);
+        if changed.is_empty() {
+            return;
+        }
+        // Saved while still locked, so that a sign-out can't be undone by this.
+        if let Some(folder) = self.folder.get() {
+            crate::store::save_account(folder, &account);
+        }
+        drop(account);
+        self.log(&format!("renewed {}", changed.join(", ")));
     }
     pub fn account(&self) -> Account {
         self.account.read().unwrap().clone()
     }
     /// Signs in, out, or switches channel. Nothing fetched for the last one is kept.
     pub fn set_account(&self, account: Account) {
-        *self.account.write().unwrap() = account;
+        let was = std::mem::replace(&mut *self.account.write().unwrap(), account.clone());
+        if was.signing() != account.signing() {
+            self.log(if account.signed_in() { "signed in" } else { "signed out" });
+        }
+        *self.vouched.lock().unwrap() = None;
         *self.site.lock().unwrap() = None;
         self.forget();
     }
@@ -208,9 +299,9 @@ impl Client {
         if let Some(s) = &*site {
             return Ok(s.clone());
         }
-        let account = self.account();
+        // Asked without the sign-in: opening the page with it makes Google renew the session for a browser.
         // Without an answer to its consent page, Google redirects there in Europe. This is "reject all".
-        let cookie = if account.cookie.is_empty() { "SOCS=CAI".to_owned() } else { account.cookie };
+        let cookie = "SOCS=CAI";
         let request = self.agent.get(format!("{MUSIC}/")).header("User-Agent", BROWSER).header("Accept-Language", "en").header("Cookie", cookie);
         let html = request.call()?.body_mut().with_config().limit(20 << 20).read_to_string()?;
         let value = |key: &str| {
@@ -230,13 +321,40 @@ impl Client {
     pub fn call(&self, app: App, endpoint: &str, body: Value) -> Result<Value> {
         self.call_as(app, endpoint, body, &self.account())
     }
-    fn call_as(&self, app: App, endpoint: &str, mut body: Value, account: &Account) -> Result<Value> {
+    fn call_as(&self, app: App, endpoint: &str, body: Value, account: &Account) -> Result<Value> {
+        let first = self.send(app, endpoint, body.clone(), account);
+        if !matches!(first, Err(Error::SignIn)) || !account.signed_in() {
+            return first;
+        }
+        // One refusal does not mean the session is over. The sign-in may have been renewed in the meantime.
+        let now = self.account();
+        let account = if now.same_session(account) { Account { channel: account.channel.clone(), ..now } } else { account.clone() };
+        let second = self.send(app, endpoint, body, &account);
+        if !matches!(second, Err(Error::SignIn)) {
+            self.log(&format!("{app:?} {endpoint}: refused once, then accepted"));
+            return second;
+        }
+        let vouched = self.vouched.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(60));
+        // The menu names the account only to someone signed in.
+        let menu = || self.send(App::Music, "account/account_menu", json!({}), &Account { channel: String::new(), ..account });
+        if vouched || menu().is_ok_and(|m| m.to_string().contains("activeAccountHeaderRenderer")) {
+            *self.vouched.lock().unwrap() = Some(Instant::now());
+            self.log(&format!("{app:?} {endpoint}: refused, but the sign-in works"));
+            return Err(Error::Unavailable("YouTube refused this request. Try again later.".into()));
+        }
+        self.log(&format!("{app:?} {endpoint}: the sign-in is no longer accepted"));
+        second
+    }
+    fn send(&self, app: App, endpoint: &str, mut body: Value, account: &Account) -> Result<Value> {
         let site = self.site()?;
         body["context"] = json!({"client": app.context(&site), "user": {"lockedSafetyMode": false}, "request": {"useSsl": true}});
         let host = app.host();
+        let server = host;
+        #[cfg(test)]
+        let server = self.server.as_deref().unwrap_or(server);
         let mut request = self
             .agent
-            .post(format!("{host}/youtubei/v1/{endpoint}?prettyPrint=false&alt=json"))
+            .post(format!("{server}/youtubei/v1/{endpoint}?prettyPrint=false&alt=json"))
             .header("User-Agent", app.agent())
             .header("Accept-Language", "en")
             .header("Origin", host)
@@ -245,17 +363,27 @@ impl Client {
             .header("X-Youtube-Client-Name", app.number())
             .header("X-Youtube-Client-Version", app.version(&site));
         // Only the browser apps sign in with cookies.
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let mut signed = false;
         if matches!(app, App::Web | App::Music | App::Tv)
-            && let Some(auth) = account.authorization(host, now)
+            && let Some(auth) = account.authorization(host, seconds())
         {
+            signed = true;
             request = request.header("Authorization", auth).header("Cookie", &account.cookie).header("X-Goog-AuthUser", account.index.to_string());
             if !account.channel.is_empty() {
                 body["context"]["user"]["onBehalfOfUser"] = account.channel.clone().into();
                 request = request.header("X-Goog-PageId", &account.channel);
             }
         }
-        Ok(request.send_json(body)?.body_mut().with_config().limit(40 << 20).read_json()?)
+        // A refusal is read like any answer, as it can carry renewed cookies too.
+        let mut answer = request.config().http_status_as_error(false).build().send_json(body)?;
+        if signed {
+            self.renew(account, &answer);
+        }
+        let status = answer.status().as_u16();
+        if status >= 400 {
+            return Err(ureq::Error::StatusCode(status).into());
+        }
+        Ok(answer.body_mut().with_config().limit(40 << 20).read_json()?)
     }
 
     // ---- Pages ----
@@ -542,5 +670,94 @@ mod tests {
     fn playlist_ids() {
         assert_eq!((edit_id("VLPL1"), edit_id("PL1")), ("PL1", "PL1"));
         assert!(is_liked("VLLM") && is_liked("LL") && !is_liked("VLPLLM"));
+    }
+
+    /// A stand-in for YouTube that gives these answers in turn, and returns the cookies it was sent.
+    fn pretend(account: &str, answers: &[&str]) -> (Client, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Read};
+        let door = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = Client::new(Account { cookie: account.into(), ..Default::default() });
+        client.server = Some(format!("http://{}", door.local_addr().unwrap()));
+        *client.site.lock().unwrap() = Some(Arc::new(Site { version: "1".into(), visitor: "v".into(), player: String::new() }));
+        let answers: Vec<String> = answers.iter().map(|a| (*a).to_owned()).collect();
+        let server = std::thread::spawn(move || {
+            let mut sent = vec![];
+            for a in answers {
+                let (mut line, _) = door.accept().unwrap();
+                let (mut length, mut cookie, mut read) = (0, String::new(), BufReader::new(line.try_clone().unwrap()));
+                for l in read.by_ref().lines().map(|l| l.unwrap()).take_while(|l| !l.is_empty()) {
+                    let (name, value) = l.split_once(": ").unwrap_or_default();
+                    match name.to_ascii_lowercase().as_str() {
+                        "content-length" => length = value.parse().unwrap(),
+                        "cookie" => cookie = value.to_owned(),
+                        _ => {}
+                    }
+                }
+                read.read_exact(&mut vec![0; length]).unwrap();
+                sent.push(cookie);
+                write!(line, "HTTP/1.1 {a}\r\nConnection: close\r\nContent-Length: 33\r\n\r\n{{\"activeAccountHeaderRenderer\":1}}").unwrap();
+            }
+            sent
+        });
+        (client, server)
+    }
+
+    #[test]
+    fn renewed_cookies_are_used_and_saved() {
+        let folder = std::env::temp_dir().join(format!("sakura-renew-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let fresh = "200 OK\r\nSet-Cookie: __Secure-1PSIDTS=new; Domain=.youtube.com; Expires=Thu, 17-Jun-2099 13:12:44 GMT; Secure\r\nSet-Cookie: YSC=x";
+        let (client, server) = pretend("SAPISID=a; __Secure-1PSIDTS=old; SID=b", &[fresh, "200 OK"]);
+        client.keep_in(&folder);
+        client.call(App::Music, "x", json!({})).unwrap();
+        client.call(App::Music, "x", json!({})).unwrap();
+        let want = "SAPISID=a; SID=b; __Secure-1PSIDTS=new";
+        assert_eq!(server.join().unwrap(), ["SAPISID=a; __Secure-1PSIDTS=old; SID=b", want]);
+        if cfg!(windows) {
+            assert_eq!(crate::store::load_account(&folder).unwrap().cookie, want);
+        }
+        let log = std::fs::read_to_string(folder.join("session.log")).unwrap();
+        assert!(log.contains("renewed __Secure-1PSIDTS") && !log.contains("new;") && !log.contains("=new"), "{log}");
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn one_refusal_does_not_end_the_session() {
+        let no = "401 Unauthorized";
+        let ask = |answers: &[&str]| {
+            let (client, server) = pretend("SAPISID=a; SID=b", answers);
+            let got = client.call(App::Tv, "player", json!({}));
+            server.join().unwrap();
+            got
+        };
+        assert!(ask(&[no, "200 OK"]).is_ok());
+        assert!(matches!(ask(&[no, no, "200 OK"]), Err(Error::Unavailable(_))), "the sign-in itself still works");
+        assert!(matches!(ask(&[no, no, no]), Err(Error::SignIn)));
+    }
+
+    #[test]
+    fn a_refusal_does_not_empty_the_session() {
+        let mut a = Account { cookie: "SAPISID=a; SID=b".into(), ..Default::default() };
+        let lines = [
+            "SID=; Max-Age=0",
+            "SID=gone; Max-Age=0",
+            "SAPISID=EXPIRED; Expires=Sun, 24-Mar-2024 13:12:44 GMT",
+            "SAPISID=EXPIRED; Expires=Mon, 01 Jan 1990 00:00:00 GMT",
+            "OTHER=1",
+        ];
+        assert!(a.renew(lines.into_iter(), 20_800).is_empty());
+        assert_eq!(a.renew(["SIDCC=c; Expires=Sun, 19 Dec 2027 13:12:44 GMT"].into_iter(), 20_800), ["SIDCC"]);
+        assert_eq!(a.cookie, "SAPISID=a; SID=b; SIDCC=c");
+    }
+
+    #[test]
+    fn late_answers_do_not_bring_back_a_session() {
+        let (client, server) = pretend("SAPISID=a; SID=b", &["200 OK\r\nSet-Cookie: SIDCC=c"]);
+        let old = client.account();
+        client.set_account(Account::default());
+        *client.site.lock().unwrap() = Some(Arc::new(Site { version: "1".into(), visitor: "v".into(), player: String::new() }));
+        client.call_as(App::Music, "x", json!({}), &old).unwrap();
+        server.join().unwrap();
+        assert!(!client.account().signed_in());
     }
 }
