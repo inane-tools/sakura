@@ -1,6 +1,7 @@
 //! Timed lyrics from LRCLIB: community lyrics, often with more timing than YouTube Music's own.
 //! It is only told the title, artist, album and length, never who is asking.
 use crate::model::{Line, Lyrics, Stretch, Word};
+use crate::romaji::{is_japanese, is_romaji};
 use regex_lite::Regex;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -130,6 +131,9 @@ fn entry(e: &Value) -> Option<Lyrics> {
         (!lines.is_empty()).then(|| Lyrics { lines, synced: false, source: "LRCLIB".into() })
     })
 }
+fn lines_of(l: &Lyrics) -> Vec<String> {
+    l.lines.iter().map(|l| l.text.clone()).collect()
+}
 /// Same artist and length: another edit or a live version would not keep time.
 fn same_recording(e: &Value, song: &Song) -> bool {
     let artist = e.get("artistName").and_then(Value::as_str).is_some_and(|a| plain(a).contains(&plain(song.artist)));
@@ -147,18 +151,27 @@ fn choose(song: &Song, get: impl Fn(&str, &[(&str, &str)]) -> Option<Value>, ref
     if !song.album.is_empty() {
         query.push(("album_name", song.album));
     }
+    // Japanese lyrics somebody typed in as romaji: good enough only if nobody has the Japanese.
+    let mut romaji = None;
     let title = |e: &Value| e.get("trackName").and_then(Value::as_str).unwrap_or_default().to_owned();
     if let Some(e) = get("get", &query)
         && same_title(&title(&e), song.title)
         && same_recording(&e, song)
         && let Some(l) = entry(&e)
     {
-        return Some(l);
+        if !is_romaji(&lines_of(&l)) {
+            return Some(l);
+        }
+        romaji = Some(l);
     }
     // The exact lookup misses titles YouTube Music decorates, so search for the plain one.
-    let found = get("search", &[("track_name", &base_title(song.title)), ("artist_name", song.artist)])?;
-    let mut found: Vec<_> = found.as_array()?.iter().filter(|e| same_recording(e, song)).filter_map(|e| Some((title(e), entry(e)?))).collect();
-    found.sort_by_key(|f| !f.1.synced);
+    let Some(found) = get("search", &[("track_name", &base_title(song.title)), ("artist_name", song.artist)]) else { return romaji };
+    let mut found: Vec<_> = found.as_array().into_iter().flatten().filter(|e| same_recording(e, song)).filter_map(|e| Some((title(e), entry(e)?))).collect();
+    if let Some(l) = romaji {
+        let japanese = |f: &&(String, Lyrics)| f.1.synced >= l.synced && same_title(&f.0, song.title) && is_japanese(&lines_of(&f.1));
+        return found.iter().find(japanese).map(|f| f.1.clone()).or(Some(l));
+    }
+    found.sort_by_key(|f| (!f.1.synced, is_romaji(&lines_of(&f.1))));
     found.truncate(5);
     if found.is_empty() {
         return None;
@@ -273,6 +286,18 @@ mod tests {
         // Without YouTube's words, only a matching title is trusted.
         assert_eq!(choose(&song, get, || None).unwrap().lines.len(), 1);
         assert!(choose(&song, get, || Some(lyrics("Never heard of it"))).is_none());
+    }
+
+    #[test]
+    fn japanese_lyrics_beat_the_same_ones_in_romaji() {
+        const ROMAJI: &str = "[00:01]Yume naraba dore hodo yokatta deshou\n[00:06]Imada ni anata no koto wo yume ni miru";
+        let e = |d: u32, synced: &str| json!({"trackName": "Lemon", "artistName": "Kenshi Yonezu", "duration": d, "syncedLyrics": synced});
+        let song = Song { title: "Lemon", artist: "Kenshi Yonezu", album: "Lemon", seconds: 256. };
+        let pick = |others: Value| choose(&song, |path, _| Some(if path == "get" { e(256, ROMAJI) } else { others.clone() }), || None).unwrap().lines[0].text.clone();
+        assert_eq!(pick(json!([e(256, ROMAJI), e(274, "[00:02]長い夢"), e(256, "[00:01]夢ならば")])), "夢ならば");
+        // Another recording would not keep time, so the romaji stays.
+        assert!(pick(json!([e(274, "[00:02]長い夢")])).starts_with("Yume"));
+        assert!(pick(json!(null)).starts_with("Yume"));
     }
 
     #[test]

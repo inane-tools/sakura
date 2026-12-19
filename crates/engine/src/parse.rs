@@ -378,6 +378,8 @@ pub fn collection(raw: &Value) -> Collection {
     let shelf = LISTS.iter().find_map(|k| find_key(raw, k));
     let rows = shelf.map_or_else(|| appended(raw), |s| s.at("contents"));
     let tracks = rows.as_array().into_iter().flatten().filter_map(|r| r.get("musicResponsiveListItemRenderer"));
+    // Songs YouTube has taken down or blocked here stay in the list greyed out, and would not play.
+    let tracks = tracks.filter(|r| !r.text("musicItemRendererDisplayPolicy").ends_with("GREY_OUT"));
     let tracks = tracks.filter_map(|r| if let Some(Entry::Track(t)) = row_entry(r) { Some(t) } else { None }).collect();
     let next = match shelf {
         Some(s) => token_of(s),
@@ -687,6 +689,14 @@ mod tests {
         let raw = json!({"onResponseReceivedActions": [{"appendContinuationItemsAction": {"continuationItems": [song_row()]}}]});
         let c = collection(&raw);
         assert_eq!((c.tracks.len(), c.next), (1, None));
+    }
+
+    #[test]
+    fn playlists_leave_out_songs_that_cannot_be_played() {
+        let mut gone = song_row();
+        gone["musicResponsiveListItemRenderer"]["musicItemRendererDisplayPolicy"] = "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT".into();
+        let raw = json!({"musicPlaylistShelfRenderer": {"contents": [gone, song_row()]}});
+        assert_eq!(collection(&raw).tracks.len(), 1);
     }
 
     #[test]
