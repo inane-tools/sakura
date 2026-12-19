@@ -1,4 +1,4 @@
-//! Looks for a newer version among Cherry's public releases.
+//! Looks for a newer version among Sakura's own releases. Cherry's are kept apart until the two become one.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use ureq::Agent;
 
-const LATEST: &str = "https://api.github.com/repos/inane-tools/cherry/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/inane-tools/sakura/releases/latest";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -25,13 +25,13 @@ pub struct Setup {
     sha256: String,
 }
 /// Where releases are, and the only place an installer is taken from.
-const FILES: &str = "https://github.com/inane-tools/cherry/releases/download/";
+const FILES: &str = "https://github.com/inane-tools/sakura/releases/download/";
 /// No installer is anywhere near this large.
 const MOST: u64 = 400 << 20;
 
 /// The installer among a release's files. One without a checksum is left alone.
 fn setup(raw: &Value, version: &str) -> Option<Setup> {
-    let want = format!("Cherry-Sakura-{version}-setup.exe");
+    let want = format!("Sakura-{version}-setup.exe");
     let file = raw.get("assets")?.as_array()?.iter().find(|a| a.get("name").and_then(Value::as_str) == Some(&want))?;
     let text = |k: &str| file.get(k).and_then(Value::as_str).unwrap_or_default();
     let sha256 = text("digest").strip_prefix("sha256:").filter(|d| d.len() == 64)?.to_ascii_lowercase();
@@ -52,14 +52,17 @@ fn newer(raw: &Value, than: &str) -> Option<Release> {
         return None;
     }
     let setup = setup(raw, &version).filter(|_| cfg!(windows));
-    Some(Release { setup, page: format!("https://github.com/inane-tools/cherry/releases/tag/v{version}"), notes: text("body").replace("\r\n", "\n"), version })
+    Some(Release { setup, page: format!("https://github.com/inane-tools/sakura/releases/tag/v{version}"), notes: text("body").replace("\r\n", "\n"), version })
 }
 
 /// The latest release, if it is newer than `than`.
 pub fn check(than: &str) -> Result<Option<Release>, String> {
     let agent: Agent = Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let mut answer =
-        agent.get(LATEST).header("User-Agent", "Cherry").header("Accept", "application/vnd.github+json").call().map_err(|e| format!("Could not check for updates. ({e})"))?;
+    let mut answer = match agent.get(LATEST).header("User-Agent", "Cherry").header("Accept", "application/vnd.github+json").call() {
+        // Nothing has been released yet.
+        Err(ureq::Error::StatusCode(404)) => return Ok(None),
+        answer => answer.map_err(|e| format!("Could not check for updates. ({e})"))?,
+    };
     let raw = answer.body_mut().with_config().limit(4 << 20).read_json().map_err(|_| "The update server sent something unexpected.".to_owned())?;
     Ok(newer(&raw, than))
 }
@@ -121,7 +124,7 @@ mod tests {
     #[test]
     fn installers_come_from_the_release_with_a_checksum() {
         let file = |name: &str, url: &str, digest: &str| json!({"assets": [{"name": name, "browser_download_url": url, "digest": digest, "size": 5}]});
-        let (name, sum) = ("Cherry-Sakura-3.0.1-setup.exe", format!("sha256:{}", "a".repeat(64)));
+        let (name, sum) = ("Sakura-3.0.1-setup.exe", format!("sha256:{}", "a".repeat(64)));
         let url = format!("{FILES}v3.0.1/{name}");
         assert!(setup(&file(name, &url, &sum), "3.0.1").is_some());
         assert!(setup(&file(name, &url, ""), "3.0.1").is_none());

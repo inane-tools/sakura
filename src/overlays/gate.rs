@@ -79,7 +79,7 @@ impl Sakura {
                 })))),
             Gate::SignIn => col()
                 .child(title("Sign in with YouTube"))
-                .child(text("Cherry Sakura will open YouTube Music’s sign-in in a separate window, sign in there and we’ll continue here."))
+                .child(text("Sakura will open YouTube Music’s sign-in in a separate window, sign in there and we’ll continue here."))
                 .child(
                     row()
                         .mt(u(24.))
@@ -136,7 +136,7 @@ impl Sakura {
                         Self::gate_later(Gate::Done, None, 1600, cx);
                     }))))
             }
-            Gate::Done => col().child(title("Done.")).child(text("Welcome to Cherry Sakura :3")),
+            Gate::Done => col().child(title("Done.")).child(text("Welcome to Sakura :3")),
         };
         let card = glass(col(), 16.)
             .w(u(448.))

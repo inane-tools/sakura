@@ -1,4 +1,4 @@
-Cherry Sakura is built on the work of others. These are their licences.
+Sakura is built on the work of others. These are their licences.
 
 ================================================================================
 accesskit 0.24.1 (MIT OR Apache-2.0) https://github.com/AccessKit/accesskit

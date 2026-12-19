@@ -290,14 +290,14 @@ mod tests {
 
     #[test]
     fn japanese_lyrics_beat_the_same_ones_in_romaji() {
-        const ROMAJI: &str = "[00:01]Yume naraba dore hodo yokatta deshou\n[00:06]Imada ni anata no koto wo yume ni miru";
-        let e = |d: u32, synced: &str| json!({"trackName": "Lemon", "artistName": "Kenshi Yonezu", "duration": d, "syncedLyrics": synced});
-        let song = Song { title: "Lemon", artist: "Kenshi Yonezu", album: "Lemon", seconds: 256. };
+        const ROMAJI: &str = "[00:01]Ame naraba kasa wo sashita deshou\n[00:06]Eki de tomodachi no koto wo matte iru";
+        let e = |d: u32, synced: &str| json!({"trackName": "Rain", "artistName": "Someone", "duration": d, "syncedLyrics": synced});
+        let song = Song { title: "Rain", artist: "Someone", album: "Rain", seconds: 256. };
         let pick = |others: Value| choose(&song, |path, _| Some(if path == "get" { e(256, ROMAJI) } else { others.clone() }), || None).unwrap().lines[0].text.clone();
-        assert_eq!(pick(json!([e(256, ROMAJI), e(274, "[00:02]長い夢"), e(256, "[00:01]夢ならば")])), "夢ならば");
+        assert_eq!(pick(json!([e(256, ROMAJI), e(274, "[00:02]長い雨"), e(256, "[00:01]雨ならば")])), "雨ならば");
         // Another recording would not keep time, so the romaji stays.
-        assert!(pick(json!([e(274, "[00:02]長い夢")])).starts_with("Yume"));
-        assert!(pick(json!(null)).starts_with("Yume"));
+        assert!(pick(json!([e(274, "[00:02]長い雨")])).starts_with("Ame"));
+        assert!(pick(json!(null)).starts_with("Ame"));
     }
 
     #[test]

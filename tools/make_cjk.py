@@ -3,6 +3,7 @@
 On the web they come as about a hundred slices each; GPUI takes one file per font.
 Every font keeps only what the ones before it lack, in Cherry's order:
 Onest, M PLUS 2 (Japanese), Pretendard (Korean), Noto Sans SC (the rest of Chinese).
+Pretendard's licence reserves its name for the original, so the trimmed one is called Sakura Hangul.
 
     python tools/make_cjk.py <path to cherry>
 
@@ -77,10 +78,13 @@ def join(package):
 def rename(font, family):
     """The web files call themselves after their thinnest weight, which hides the family from Windows."""
     names = font["name"]
-    for n in [n for n in names.names if n.nameID in (16, 17, 21, 22)]:
+    for n in [n for n in names.names if n.nameID in (3, 16, 17, 18, 21, 22, 25)]:
         names.names.remove(n)
     for number, text in ((1, family), (2, "Regular"), (4, family), (6, family.replace(" ", "") + "-Regular")):
         names.setName(text, number, 3, 1, 0x409)
+    for n in names.names:
+        if n.nameID > 255:
+            n.string = n.toUnicode().replace("PretendardVariable", "SakuraHangul")
     font["OS/2"].usWeightClass = 400
 
 
@@ -98,7 +102,7 @@ def trim(font, taken):
 taken = set(TTFont(fonts / "Onest.ttf").getBestCmap())
 for name, family, font in (
     ("MPLUS2", "M PLUS 2", lambda: join("m-plus-2")),
-    ("Pretendard", "Pretendard Variable", lambda: TTFont(modules / "pretendard/dist/public/variable/PretendardVariable.ttf")),
+    ("SakuraHangul", "Sakura Hangul", lambda: TTFont(modules / "pretendard/dist/public/variable/PretendardVariable.ttf")),
     ("NotoSansSC", "Noto Sans SC", lambda: join("noto-sans-sc")),
 ):
     f = font()

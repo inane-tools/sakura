@@ -48,7 +48,7 @@ struct Token {
 }
 
 /// Whether a token belongs to the word before it: endings (よかっ|た → yokatta, 帰っ|て → kaette) and
-/// suffixes. The copula (だ, です), helper verbs and particles stand alone, as in "yume nara".
+/// suffixes. The copula (だ, です), helper verbs and particles stand alone, as in "ame nara".
 fn joins(t: &Token) -> bool {
     match t.kind.as_str() {
         "助動詞" => t.base != "だ" && t.base != "です",
@@ -153,12 +153,12 @@ mod tests {
     #[test]
     fn lyric_lines_are_read_word_by_word() {
         let expected = [
-            ("夢ならばどれほどよかったでしょう", "yume nara ba dorehodo yokatta deshou"),
-            ("未だにあなたのことを夢にみる", "imadani anata no koto o yume ni miru"),
+            ("雨ならば傘をさしたでしょう", "ame nara ba kasa o sashita deshou"),
+            ("駅で友達のことを待つ", "eki de tomodachi no koto o matsu"),
             ("帰ってきた", "kaette kita"),
-            ("忘れた物を取りに帰るように", "wasureta mono o tori ni kaeru you ni"),
+            ("古い本を探しに行くように", "furui hon o sagashi ni iku you ni"),
             ("私はラーメンへ行った", "watashi wa raamen e itta"),
-            ("Lemonみたいに、苦い", "Lemon mitai ni、 nigai"),
+            ("Melonみたいに、甘い", "Melon mitai ni、 amai"),
         ];
         let lines: Vec<String> = expected.iter().map(|e| e.0.to_owned()).collect();
         let read = read_lines(&lines).unwrap();
@@ -172,9 +172,9 @@ mod tests {
     #[test]
     fn romaji_is_told_from_other_lyrics() {
         let is = |t: &str| is_romaji(&t.lines().map(str::to_owned).collect::<Vec<_>>());
-        assert!(is("Lemon - Kenshi Yonezu\nYume naraba dore hodo yokatta deshou\nImada ni anata no koto wo yume ni miru\nWasureta mono wo tori ni kaeru you ni"));
-        assert!(!is("If it were a dream how much better would it have been\nI still see you in my dreams"));
-        assert!(!is("夢ならばどれほどよかったでしょう"));
+        assert!(is("Rain - Someone\nAme naraba kasa wo sashita deshou\nEki de tomodachi no koto wo matte iru\nFurui hon wo sagashi ni iku you ni"));
+        assert!(!is("If it rains I will open my umbrella by the door\nWaiting at the station for a friend of mine"));
+        assert!(!is("雨ならば傘をさしたでしょう"));
         assert!(!is("La la la"));
     }
 

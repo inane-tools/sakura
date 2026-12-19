@@ -25,7 +25,7 @@ fn main() {
     {
         // What the taskbar, Task Manager and the volume mixer show.
         let mut about = winresource::WindowsResource::new();
-        about.set_icon("packaging/sakura.ico").set("FileDescription", "Cherry Sakura").set("ProductName", "Cherry Sakura");
+        about.set_icon("packaging/sakura.ico").set("FileDescription", "Sakura").set("ProductName", "Sakura");
         about.compile().expect("the icon could not be added");
     }
 }
