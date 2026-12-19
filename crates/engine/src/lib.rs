@@ -12,6 +12,8 @@ pub mod parse;
 pub mod player_js;
 pub mod resample;
 pub mod romaji;
+#[cfg(windows)]
+mod sound_windows;
 pub mod store;
 pub mod streams;
 pub mod updates;

@@ -162,6 +162,16 @@ impl Streams {
         self.first_served(app, &raw, &formats)
     }
 
+    /// One certain file, to test what is seldom the only choice.
+    #[cfg(all(test, windows))]
+    pub fn find_itag(&self, video: &str, wanted: u64) -> Option<Stream> {
+        [App::Music, App::Web, App::Tv, App::Android].into_iter().find_map(|app| {
+            let (raw, mut formats) = self.offers(video, app).ok()??;
+            formats.retain(|f| itag(f) == wanted);
+            self.first_served(app, &raw, &formats).ok()?
+        })
+    }
+
     /// The moving picture of a video, no higher than `limit` where there is a choice.
     pub fn find_picture(&self, video: &str, limit: u32, rejected: bool) -> Result<Picture> {
         let mut avoid = None;

@@ -11,7 +11,17 @@ Adding an album or playlist to the queue without opening it first.
 Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device).
 
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
-window title, and the update check. An update is only announced: Download opens its page.
+window title, the taskbar button's list of pinned and recent playlists, and the update check. A second start
+hands over to the window that is open.
+
+Links to songs and playlists pasted into the search. A default playlist for "Add to playlist". An error log
+(account menu, or the warning in the title bar), kept in memory only, with a switch in Settings → Data.
+
+"HE" AAC sound, through Windows' own decoder (`sound_windows.rs`). About half of the well-known music videos
+offer guests nothing else.
+
+Installing (`src/setup.rs`): the program file installs itself when its name contains "setup", for this user
+only, and is removed under Installed apps. `SAKURA_INSTALL=<folder>` tries it without touching anything real.
 
 Called Cherry Sakura for now, to tell it from Cherry; it becomes Cherry later. The name is `APP_NAME`, `build.rs`
 and the texts that say it; the program file and its data folder are still `sakura`.
@@ -35,15 +45,18 @@ made-up timing, because few songs have it. Finding the separate video of an albu
 name one to guests, so that answer's format is taken from Cherry's tests, and switching was tested with a
 pair supplied by hand.
 
+Playlist cover upload, tested only against a stand-in server. YouTube may take a while to show a new cover.
+
+Updating from inside the app: downloading and checking the file is tested, but no release has one yet. It looks
+for `Cherry-Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/cherry`; without it, Download opens the page.
+
 Choosing and switching channels, the library, the profile page, and
 creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
 
-- Playlist cover upload, the visualizer
-- The default save playlist, the jump list, and installing updates from inside the app
-- Importing from Cherry 1.x ("Migrate" does nothing)
-- "HE" AAC sound. Some videos offer guests nothing else; the song plays instead.
+- Left out on purpose: the experimental settings (visualizer, developer tools) and importing from Cherry 1.x
+- Importing from Cherry 2.x: planned for later
 - Linux and macOS: untried, and without music videos. The sign-in is only remembered on Windows; Linux has no sign-in window.
 
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and

@@ -15,6 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONQUESTION, MB_
 use windows::core::{GUID, HSTRING, Interface};
 
 pub const REMOVE: &str = "--uninstall";
+/// After `REMOVE`: without asking.
+const QUIET: &str = "--quiet";
 const PROGRAM: &str = "sakura.exe";
 /// Where Windows looks for installed apps.
 const LISTED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -32,6 +34,10 @@ struct Place {
 }
 impl Place {
     fn real() -> Option<Place> {
+        // For trying it out: everything goes into this folder, and nothing real is touched.
+        if let Some(root) = std::env::var_os("SAKURA_INSTALL").map(PathBuf::from).filter(|p| p.is_absolute()) {
+            return Some(Place { folder: root.join(APP_NAME), menu: root.join("menu.lnk"), desktop: root.join("desktop.lnk"), key: format!(r"Software\{APP_ID}.try") });
+        }
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute())?;
         let link = format!("{APP_NAME}.lnk");
         Some(Place {
@@ -71,7 +77,8 @@ pub fn run() -> bool {
             return true;
         }
         let question = format!("Remove {APP_NAME}?\n\nYour settings and sign-in stay on this computer.");
-        if say(&question, MB_YESNO | MB_ICONQUESTION) != MESSAGEBOX_RESULT(6) {
+        let quiet = std::env::args().nth(2).as_deref() == Some(QUIET);
+        if !quiet && say(&question, MB_YESNO | MB_ICONQUESTION) != MESSAGEBOX_RESULT(6) {
             return true;
         }
         Place::real().ok_or("The programs folder was not found.".to_owned()).and_then(|p| {
@@ -149,6 +156,7 @@ fn list(place: &Place) -> windows::core::Result<()> {
     key.set_string("DisplayIcon", format!("{path},0"))?;
     key.set_string("InstallLocation", place.folder.display().to_string())?;
     key.set_string("UninstallString", format!("\"{path}\" {REMOVE}"))?;
+    key.set_string("QuietUninstallString", format!("\"{path}\" {REMOVE} {QUIET}"))?;
     key.set_u32("EstimatedSize", std::fs::metadata(&program).map_or(0, |m| (m.len() >> 10) as u32))?;
     key.set_u32("NoModify", 1)?;
     key.set_u32("NoRepair", 1)

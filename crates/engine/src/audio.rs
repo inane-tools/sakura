@@ -13,11 +13,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 use symphonia::core::codecs::CodecParameters;
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
+use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 
 /// How much sound is kept ready, in seconds.
@@ -283,9 +284,69 @@ struct Song {
     streams: Arc<Streams>,
 }
 
+/// Decoded sound, all channels in turn.
+pub struct Piece {
+    /// In the file's own time.
+    pub begins: f64,
+    pub rate: u32,
+    pub channels: usize,
+    pub sound: Vec<f32>,
+}
+enum Decoder {
+    Own(Box<dyn AudioDecoder>),
+    #[cfg(windows)]
+    System(crate::sound_windows::Decoder),
+}
+impl Decoder {
+    fn new(codec: &AudioCodecParameters) -> Result<Decoder, String> {
+        let why = match symphonia::default::get_codecs().make_audio_decoder(codec, &AudioDecoderOptions::default()) {
+            Ok(d) => return Ok(Decoder::Own(d)),
+            Err(e) => e.to_string(),
+        };
+        #[cfg(windows)]
+        if let Some(config) = &codec.extra_data {
+            let channels = codec.channels.as_ref().map_or(2, |c| c.count() as u32);
+            return crate::sound_windows::Decoder::new(config, codec.sample_rate.unwrap_or(44100), channels).map(Decoder::System);
+        }
+        Err(why)
+    }
+    fn decode(&mut self, packet: &Packet, base: TimeBase) -> Result<Vec<Piece>, String> {
+        let begins = seconds(base, packet.pts);
+        match self {
+            Decoder::Own(d) => match d.decode(packet) {
+                Ok(pcm) => {
+                    let mut p = Piece { begins, rate: pcm.spec().rate(), channels: pcm.spec().channels().count().max(1), sound: vec![] };
+                    pcm.copy_to_vec_interleaved(&mut p.sound);
+                    Ok(vec![p])
+                }
+                // One damaged packet is a click at worst.
+                Err(symphonia::core::errors::Error::DecodeError(_)) => Ok(vec![]),
+                Err(e) => Err(e.to_string()),
+            },
+            #[cfg(windows)]
+            Decoder::System(d) => d.decode(&packet.data, begins),
+        }
+    }
+    /// What is still inside at the end of the file.
+    fn finish(&mut self) -> Vec<Piece> {
+        match self {
+            Decoder::Own(_) => vec![],
+            #[cfg(windows)]
+            Decoder::System(d) => d.finish(),
+        }
+    }
+    fn reset(&mut self) {
+        match self {
+            Decoder::Own(d) => d.reset(),
+            #[cfg(windows)]
+            Decoder::System(d) => d.flush(),
+        }
+    }
+}
+
 struct Opened {
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    decoder: Decoder,
     track: u32,
     base: TimeBase,
     /// Where the sound starts in the file's own time.
@@ -338,17 +399,7 @@ impl Song {
 
     fn open(&self, stream: &Stream) -> Result<Opened, String> {
         let (load, shared) = (self.load, self.shared.clone());
-        let source = Download::new(self.client.clone(), stream.clone(), move || shared.deck().load == load);
-        let source = MediaSourceStream::new(Box::new(source), Default::default());
-        let mut hint = Hint::new();
-        hint.with_extension("mp4");
-        let format = symphonia::default::get_probe().probe(&hint, source, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
-        let track = format.first_track_known_codec(TrackType::Audio).ok_or("it has no sound")?;
-        let Some(CodecParameters::Audio(codec)) = &track.codec_params else { return Err("it has no sound".into()) };
-        let decoder = symphonia::default::get_codecs().make_audio_decoder(codec, &AudioDecoderOptions::default()).map_err(|e| e.to_string())?;
-        let base = track.time_base.ok_or("it has no clock")?;
-        let (id, start) = (track.id, seconds(base, track.start_ts));
-        Ok(Opened { format, decoder, track: id, base, start })
+        open(Box::new(Download::new(self.client.clone(), stream.clone(), move || shared.deck().load == load)))
     }
 
     /// Plays to the end. `Ok` also when another song took over.
@@ -362,7 +413,7 @@ impl Song {
         });
         let mut resampler: Option<Resampler> = None;
         let (mut rate, mut done) = (0, false);
-        let (mut heard, mut ready): (Vec<f32>, Vec<[f32; 2]>) = (vec![], vec![]);
+        let mut ready: Vec<[f32; 2]> = vec![];
         // Sound before the spot that was asked for is decoded but not played.
         let mut skip_to = 0f64;
         loop {
@@ -406,31 +457,26 @@ impl Song {
                 });
                 continue;
             }
-            let packet = match o.format.next_packet() {
-                Ok(Some(p)) if p.track_id == o.track => p,
+            let pieces = match o.format.next_packet() {
+                Ok(Some(p)) if p.track_id == o.track => o.decoder.decode(&p, o.base)?,
                 Ok(Some(_)) => continue,
                 Ok(None) => {
                     done = true;
-                    continue;
+                    o.decoder.finish()
                 }
                 Err(_) if !self.current() => return Ok(()),
                 Err(e) => return Err(e.to_string()),
             };
-            let pcm = match o.decoder.decode(&packet) {
-                Ok(p) => p,
-                // One damaged packet is a click at worst.
-                Err(symphonia::core::errors::Error::DecodeError(_)) => continue,
-                Err(e) => return Err(e.to_string()),
-            };
-            let channels = pcm.spec().channels().count().max(1);
-            let source_rate = pcm.spec().rate();
-            heard.clear();
-            pcm.copy_to_vec_interleaved(&mut heard);
-            let begins = seconds(o.base, packet.pts) - o.start;
-            let skip = (((skip_to - begins) * f64::from(source_rate)).max(0.) as usize).min(heard.len() / channels);
-            let frames = heard.chunks_exact(channels).skip(skip).map(|c| [c[0], c[usize::from(channels > 1)]]);
             ready.clear();
-            resampler.get_or_insert_with(|| Resampler::new(source_rate, rate)).push(frames, &mut ready);
+            for p in &pieces {
+                let begins = p.begins - o.start;
+                let skip = (((skip_to - begins) * f64::from(p.rate)).max(0.) as usize).min(p.sound.len() / p.channels);
+                let frames = p.sound.chunks_exact(p.channels).skip(skip).map(|c| [c[0], c[usize::from(p.channels > 1)]]);
+                resampler.get_or_insert_with(|| Resampler::new(p.rate, rate)).push(frames, &mut ready);
+            }
+            if ready.is_empty() {
+                continue;
+            }
             self.update(|d| {
                 if d.seek.is_none() && d.rate == rate {
                     d.sound.extend(&ready);
@@ -440,6 +486,72 @@ impl Song {
         }
     }
 }
+fn open(source: Box<dyn MediaSource>) -> Result<Opened, String> {
+    let source = MediaSourceStream::new(source, Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("mp4");
+    let format = symphonia::default::get_probe().probe(&hint, source, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
+    let track = format.first_track_known_codec(TrackType::Audio).ok_or("it has no sound")?;
+    let Some(CodecParameters::Audio(codec)) = &track.codec_params else { return Err("it has no sound".into()) };
+    let decoder = Decoder::new(codec)?;
+    let base = track.time_base.ok_or("it has no clock")?;
+    let (id, start) = (track.id, seconds(base, track.start_ts));
+    Ok(Opened { format, decoder, track: id, base, start })
+}
 fn seconds(base: TimeBase, at: Timestamp) -> f64 {
     base.calc_time(at).map_or(0., |t| t.as_secs_f64())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::client::Account;
+
+    /// Asks the real service: `cargo test -p engine he_sound -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "needs the network"]
+    fn he_sound_plays_without_gaps() {
+        let client = Arc::new(Client::new(Account::default()));
+        let streams = Streams::new(client.clone(), None);
+        let mut played = 0;
+        // Guests are often offered only the old files with video, whose sound is "HE" in about half of them.
+        for video in ["kJQP7kiw5Fk", "hTWKbfoikeg", "dQw4w9WgXcQ"] {
+            let Some(stream) = streams.find_itag(video, 18) else { continue };
+            let mut o = open(Box::new(Download::new(client.clone(), stream, || true))).unwrap();
+            if !matches!(o.decoder, Decoder::System(_)) {
+                continue;
+            }
+            let (mut at, mut loud) = (o.start, 0.);
+            while at < 20. {
+                let p = o.format.next_packet().unwrap().unwrap();
+                if p.track_id != o.track {
+                    continue;
+                }
+                for p in o.decoder.decode(&p, o.base).unwrap() {
+                    assert!((p.begins - at).abs() < 0.002, "{video}: {} after {at}", p.begins);
+                    assert_eq!((p.rate, p.channels), (44100, 2));
+                    at += (p.sound.len() / p.channels) as f64 / f64::from(p.rate);
+                    loud += p.sound.iter().map(|s| s.abs()).sum::<f32>() / 88200.;
+                }
+            }
+            assert!(loud > 0.1, "{video} is silent");
+            played += 1;
+        }
+        assert!(played > 0, "no video offered it");
+    }
+
+    /// Broken data ends in an error or silence, never in a loop.
+    #[test]
+    fn damaged_he_sound_ends() {
+        // HE-AAC, 22050 Hz doubled, stereo.
+        let mut d = crate::sound_windows::Decoder::new(&[0x2b, 0x92, 0x08, 0x00], 22050, 2).unwrap();
+        for i in 0..200_u32 {
+            let junk: Vec<u8> = (0..900_u32).map(|j| (i * 31 + j * j * 7) as u8).collect();
+            if d.decode(&junk, f64::from(i)).is_err() {
+                break;
+            }
+        }
+        d.flush();
+        d.finish();
+    }
 }

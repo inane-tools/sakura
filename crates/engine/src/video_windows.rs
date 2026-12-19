@@ -13,16 +13,16 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, Co
 use windows::core::{GUID, Interface, Result};
 
 /// Media Foundation counts in tenths of a microsecond.
-const TICKS: f64 = 10_000_000.;
+pub const TICKS: f64 = 10_000_000.;
 
 fn pair(a: u32, b: u32) -> u64 {
     u64::from(a) << 32 | u64::from(b)
 }
 
 /// Keeps COM and Media Foundation running on this thread.
-struct System;
+pub struct System;
 impl System {
-    fn start() -> Result<System> {
+    pub fn start() -> Result<System> {
         // SAFETY: balanced by `drop`, on the same thread.
         unsafe {
             CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
@@ -115,22 +115,7 @@ impl Decoder {
 
     /// Hands over one compressed picture. `false`: finished ones must be taken out first.
     pub fn feed(&mut self, data: &[u8], time: f64) -> std::result::Result<bool, String> {
-        let give = || -> Result<()> {
-            // SAFETY: the buffer is locked while it is written, and is as long as `data`.
-            unsafe {
-                let buffer = MFCreateMemoryBuffer(data.len() as u32)?;
-                let mut to = std::ptr::null_mut();
-                buffer.Lock(&mut to, None, None)?;
-                std::ptr::copy_nonoverlapping(data.as_ptr(), to, data.len());
-                buffer.Unlock()?;
-                buffer.SetCurrentLength(data.len() as u32)?;
-                let sample = MFCreateSample()?;
-                sample.AddBuffer(&buffer)?;
-                sample.SetSampleTime((time * TICKS) as i64)?;
-                self.decoder.ProcessInput(0, &sample, 0)
-            }
-        };
-        match give() {
+        match feed(&self.decoder, data, time) {
             Ok(()) => Ok(true),
             Err(e) if e.code() == MF_E_NOTACCEPTING => Ok(false),
             Err(e) => Err(e.message()),
@@ -223,8 +208,24 @@ fn graphics() -> Result<IMFDXGIDeviceManager> {
         Ok(manager)
     }
 }
+/// Gives a decoder something compressed that starts at `time`.
+pub fn feed(to: &IMFTransform, data: &[u8], time: f64) -> Result<()> {
+    // SAFETY: the buffer is locked while it is written, and is as long as `data`.
+    unsafe {
+        let buffer = MFCreateMemoryBuffer(data.len() as u32)?;
+        let mut room = std::ptr::null_mut();
+        buffer.Lock(&mut room, None, None)?;
+        std::ptr::copy_nonoverlapping(data.as_ptr(), room, data.len());
+        buffer.Unlock()?;
+        buffer.SetCurrentLength(data.len() as u32)?;
+        let sample = MFCreateSample()?;
+        sample.AddBuffer(&buffer)?;
+        sample.SetSampleTime((time * TICKS) as i64)?;
+        to.ProcessInput(0, &sample, 0)
+    }
+}
 /// Takes one result out of a decoder or scaler.
-fn output(from: &IMFTransform) -> Result<IMFSample> {
+pub fn output(from: &IMFTransform) -> Result<IMFSample> {
     // SAFETY: the samples in `out` are released exactly once, below.
     unsafe {
         let info = from.GetOutputStreamInfo(0)?;
