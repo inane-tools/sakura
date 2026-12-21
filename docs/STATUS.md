@@ -118,8 +118,9 @@ and nothing outside that browser can renew it.
 
 - Proven, without an account (`python tools/bound_session.py`): the old window took such an offer from
   `www.youtube.com`, the new one does not. The window's browser is gone at once afterwards, so it renews nothing.
-- Not proven: that Google made the offer to the sign-ins that expired. `sign-in.log` says so from now on: "Google offers
-  to tie the session to this browser: turned down".
+- Seen with a real account in 3.0-rc3 on 2026-12-21: Google does make the offer, right after the password.
+  `sign-in.log` notes it: "Google offers to tie the session to this browser: turned down".
+- Not proven yet: that turning it down makes a sign-in last. That one has to outlive 34 hours.
 - To confirm: sign out and in with this version, then read `session.log` after some hours and after two days. Once an
   hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
   also names the cookies a sign-in began with.
