@@ -59,6 +59,9 @@ pub struct Account {
     pub index: u32,
     /// The brand channel to act as; empty for the personal one.
     pub channel: String,
+    /// When the user signed in, in seconds since 1970. 0 if that is not known.
+    #[serde(default)]
+    pub since: u64,
 }
 // Never print the cookie.
 impl fmt::Debug for Account {
@@ -107,6 +110,15 @@ impl Account {
             changed.push(name.to_owned());
         }
         changed
+    }
+    /// The names of its cookies, which are safe to note.
+    fn names(&self) -> String {
+        self.cookie.split(';').filter_map(|p| p.trim().split_once('=')).map(|p| p.0).collect::<Vec<_>>().join(", ")
+    }
+    /// How long ago the user signed in, for notes.
+    fn age(&self, now: u64) -> String {
+        let minutes = now.saturating_sub(self.since) / 60;
+        if self.since == 0 { String::new() } else { format!(", {} h {} min after signing in", minutes / 60, minutes % 60) }
     }
     /// Whether both are the same sign-in, whatever was renewed since.
     fn same_session(&self, other: &Account) -> bool {
@@ -230,6 +242,8 @@ pub struct Client {
     vouched: Mutex<Option<Instant>>,
     /// How many answers in a row treated the sign-in as none.
     ignored: AtomicU32,
+    /// When it was last noted that the sign-in works.
+    noted: Mutex<Option<Instant>>,
     #[cfg(test)]
     server: Option<String>,
 }
@@ -251,6 +265,7 @@ impl Client {
             folder: OnceLock::new(),
             vouched: Mutex::new(None),
             ignored: AtomicU32::new(0),
+            noted: Mutex::new(None),
             #[cfg(test)]
             server: None,
         }
@@ -288,10 +303,19 @@ impl Client {
         self.account.read().unwrap().clone()
     }
     /// Signs in, out, or switches channel. Nothing fetched for the last one is kept.
-    pub fn set_account(&self, account: Account) {
-        let was = std::mem::replace(&mut *self.account.write().unwrap(), account.clone());
-        if was.signing() != account.signing() {
-            self.log(if account.signed_in() { "signed in" } else { "signed out" });
+    pub fn set_account(&self, mut account: Account) {
+        let mut held = self.account.write().unwrap();
+        let other = held.signing() != account.signing();
+        if other {
+            account.since = if account.signed_in() { seconds() } else { 0 };
+        } else {
+            account.since = held.since;
+        }
+        *held = account.clone();
+        drop(held);
+        if other {
+            self.log(&if account.signed_in() { format!("signed in, with {}", account.names()) } else { "signed out".into() });
+            *self.noted.lock().unwrap() = None;
         }
         *self.vouched.lock().unwrap() = None;
         self.ignored.store(0, Ordering::Relaxed);
@@ -361,7 +385,7 @@ impl Client {
             self.log(&format!("{app:?} {endpoint}: refused, but the sign-in works"));
             return Err(Error::Unavailable("YouTube refused this request. Try again later.".into()));
         }
-        self.log(&format!("{app:?} {endpoint}: the sign-in is no longer accepted"));
+        self.log(&format!("{app:?} {endpoint}: the sign-in is no longer accepted{}", self.account().age(seconds())));
         second
     }
     fn send(&self, app: App, endpoint: &str, mut body: Value, account: &Account) -> Result<Value> {
@@ -409,8 +433,15 @@ impl Client {
         {
             if taken {
                 self.ignored.store(0, Ordering::Relaxed);
+                // Once an hour, so that the log tells how long a sign-in lasts.
+                let mut noted = self.noted.lock().unwrap();
+                if noted.is_none_or(|at| at.elapsed() >= Duration::from_secs(3600)) {
+                    *noted = Some(Instant::now());
+                    self.log(&format!("the sign-in works{}", account.age(seconds())));
+                }
             } else if self.ignored.fetch_add(1, Ordering::Relaxed) == 1 {
-                self.log(&format!("{app:?} {endpoint}: answered as if signed out"));
+                self.log(&format!("{app:?} {endpoint}: answered as if signed out{}", account.age(seconds())));
+                *self.noted.lock().unwrap() = None;
             }
         }
         Ok(answer)
@@ -889,6 +920,33 @@ mod tests {
         let log = std::fs::read_to_string(folder.join("session.log")).unwrap();
         assert!(log.contains("renewed __Secure-1PSIDTS") && !log.contains("new;") && !log.contains("=new"), "{log}");
         std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_log_tells_how_long_a_sign_in_lasts() {
+        let folder = std::env::temp_dir().join(format!("sakura-age-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let (works, out) = ("200 OK|1", "200 OK|0");
+        let (client, server) = pretend("", &[works, works, out, out]);
+        client.keep_in(&folder);
+        let site = client.site().unwrap();
+        let account = |channel: &str| Account { cookie: "SAPISID=secret; SID=hidden".into(), channel: channel.into(), ..Default::default() };
+        client.set_account(account(""));
+        assert!(client.account().since > 0);
+        client.account.write().unwrap().since -= 2 * 3600 + 20 * 60;
+        // Another channel of the same sign-in does not start it anew.
+        client.set_account(account("c"));
+        *client.site.lock().unwrap() = Some(site);
+        (0..4).for_each(|_| _ = client.call(App::Music, "x", json!({})).unwrap());
+        server.join().unwrap();
+        let log = std::fs::read_to_string(folder.join("session.log")).unwrap();
+        let notes: Vec<&str> = log.lines().filter_map(|l| l.split_once(' ')).map(|l| l.1).collect();
+        let age = "2 h 20 min after signing in";
+        assert_eq!(notes, ["signed in, with SAPISID, SID", &format!("the sign-in works, {age}"), &format!("Music x: answered as if signed out, {age}")]);
+        std::fs::remove_dir_all(folder).unwrap();
+        // One saved by an earlier version says nothing about its age.
+        let old: Account = serde_json::from_str(r#"{"cookie":"SAPISID=a","index":0,"channel":""}"#).unwrap();
+        assert_eq!((old.since, old.age(1_800_000_000)), (0, String::new()));
     }
 
     #[test]

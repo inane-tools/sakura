@@ -96,7 +96,7 @@ mod tests {
     fn the_sign_in_is_never_in_the_clear() {
         let dir = std::env::temp_dir().join(format!("sakura-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let account = Account { cookie: "SAPISID=made-up-value".into(), index: 2, channel: "c".into() };
+        let account = Account { cookie: "SAPISID=made-up-value".into(), index: 2, channel: "c".into(), since: 7 };
         assert!(save_account(&dir, &account));
         let raw = std::fs::read(dir.join(SIGN_IN)).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("made-up"));

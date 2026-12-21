@@ -110,6 +110,53 @@ fn cookie_header(cookies: impl IntoIterator<Item = (String, String)>) -> Option<
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn run() {}
 
+/// Arguments for the browser behind the window. They replace wry's own, so its three come first.
+///
+/// `DeviceBoundSessions`: Edge would otherwise let Google tie the session to a key that only that browser has.
+/// The cookies handed to the app then stop working after a while, as only the browser can renew them.
+#[cfg(windows)]
+const BROWSER_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,DeviceBoundSessions";
+
+/// Whether an answer's headers, as the browser reports them, offer to tie the session to this computer.
+#[cfg(any(windows, test))]
+fn offers_binding(report: &str) -> bool {
+    let report: serde_json::Value = serde_json::from_str(report).unwrap_or_default();
+    let names = ["secure-session-registration", "sec-session-registration", "sec-session-google-registration", "sec-session-google-registration-list"];
+    report["headers"].as_object().is_some_and(|h| h.keys().any(|k| names.contains(&k.to_ascii_lowercase().as_str())))
+}
+
+/// Notes when Google offers what `BROWSER_ARGUMENTS` turns down. This event also covers redirects, which most
+/// of the sign-in is made of. It has the headers of answers only, never what the user types.
+#[cfg(windows)]
+fn watch_for_binding(view: &wry::WebView, steps: std::rc::Rc<Steps>) -> windows::core::Result<()> {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, take_pwstr};
+    use windows::core::{PWSTR, w};
+    use wry::WebViewExtWindows;
+
+    let mut noted = false;
+    let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, event| {
+        let Some(event) = event.filter(|_| !noted) else { return Ok(()) };
+        let mut report = PWSTR::null();
+        // SAFETY: the browser hands over a text of its own making, which `take_pwstr` frees.
+        let report = unsafe {
+            event.ParameterObjectAsJson(&mut report)?;
+            take_pwstr(report)
+        };
+        if offers_binding(&report) {
+            noted = true;
+            steps.note("Google offers to tie the session to this browser: turned down");
+        }
+        Ok(())
+    }));
+    let started = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    let (view, mut token) = (view.webview(), Default::default());
+    // SAFETY: plain calls on the window's own thread. The web view keeps both handlers for as long as it needs them.
+    unsafe {
+        view.GetDevToolsProtocolEventReceiver(w!("Network.responseReceivedExtraInfo"))?.add_DevToolsProtocolEventReceived(&handler, &mut token)?;
+        view.CallDevToolsProtocolMethod(w!("Network.enable"), w!("{}"), &started)
+    }
+}
+
 /// What the window does once the cookies of a session are there.
 #[derive(Debug, PartialEq)]
 enum Next {
@@ -161,7 +208,10 @@ pub fn run() {
     // The web view's own files: beside the program, where it puts them by itself, may not be writable.
     let mut files = wry::WebContext::new(Some(engine::store::folder(true).join("sign-in")));
     // Private browsing: nothing of the session stays behind in a browser profile.
-    let view = wry::WebViewBuilder::new_with_web_context(&mut files)
+    let view = wry::WebViewBuilder::new_with_web_context(&mut files);
+    #[cfg(windows)]
+    let view = wry::WebViewBuilderExtWindows::with_additional_browser_args(view, BROWSER_ARGUMENTS);
+    let view = view
         .with_url("about:blank")
         .with_incognito(true)
         .with_navigation_handler(move |url| {
@@ -189,6 +239,10 @@ pub fn run() {
         Ok(v) => v,
         Err(e) => return eprintln!("sign-in page: {e}"),
     };
+    #[cfg(windows)]
+    if watch_for_binding(&view, steps.clone()).is_err() {
+        steps.note("the answers can't be watched");
+    }
     // "Reject all" to YouTube's cookie question, which would otherwise come up in the middle.
     let mut cookies = vec!["SOCS=CAI"];
     if fake.as_deref().is_some_and(|f| f != "page") {
@@ -316,6 +370,22 @@ mod tests {
         // Stuck on some page: YouTube Music is opened, with more time before each further try.
         assert_eq!([next(s(4.1), false, true, 0), next(s(5.), false, true, 1), next(s(12.1), false, true, 1)], [Next::OpenMusic, Next::Wait, Next::OpenMusic]);
         assert_eq!(next(s(25.1), false, false, 3), Next::Finish);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_session_is_not_tied_to_the_window() {
+        // Chromium goes by the last such switch only, so there must be just one.
+        assert_eq!(BROWSER_ARGUMENTS.matches("--disable-features=").count(), 1);
+        let off: Vec<&str> = BROWSER_ARGUMENTS.split_once('=').unwrap().1.split(',').collect();
+        assert!(off.contains(&"DeviceBoundSessions") && off.contains(&"msSmartScreenProtection"), "{off:?}");
+    }
+    #[test]
+    fn notices_an_offer_to_tie_the_session() {
+        assert!(offers_binding(r#"{"headers":{"Location":"x","Secure-Session-Registration":"(ES256);path=\"a\""}}"#));
+        assert!(offers_binding(r#"{"headers":{"sec-session-google-registration":"x"}}"#));
+        assert!(!offers_binding(r#"{"headers":{"Set-Cookie":"Secure-Session-Registration=1"}}"#));
+        assert!(!offers_binding("") && !offers_binding("{}"));
     }
 
     #[test]

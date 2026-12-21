@@ -109,8 +109,26 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 
 ## Sign-ins that expire
 
-Reported on 2026-12-19. Renewed cookies were thrown away; now `Client::renew` keeps and saves them, the start page is
-fetched without the sign-in, and one refused request no longer counts as an expired session. Not yet confirmed with a
-real account over a day or more. If it comes back, read `session.log` in the data folder: it names the request that was
-refused and the cookies renewed before it, never their values. The next step would be asking Google's
-`RotateCookies` page for new ones, as its web pages do; its format could not be checked without an account.
+One sign-in lasted at most 2 h 20 min and the next at most 34 hours, while Cherry, which never renews its cookies,
+seems to keep one for weeks. The
+sign-in window is Edge (WebView2). Unlike Cherry's Electron, it accepts a site's offer to tie the session to a key on this
+computer that only that browser has ("device-bound session credentials", on by default in Chrome and Edge since 2026).
+The app's copy of the cookies then stops working, and nothing outside that browser can renew it.
+`BROWSER_ARGUMENTS` in `src/sign_in.rs` now turns that down, as Electron and Firefox do.
+
+- Proven, without an account (`python tools/bound_session.py`): the old window took such an offer from
+  `www.youtube.com`, the new one does not. The window's browser is gone at once afterwards, so it renews nothing.
+- Not proven: that Google made the offer to the sign-ins that expired. `sign-in.log` says so from now on: "Google offers
+  to tie the session to this browser: turned down".
+- To confirm: sign out and in with this version, then read `session.log` after some hours and after two days. Once an
+  hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
+  also names the cookies a sign-in began with.
+- The price: a copy of the cookies would work on another computer, as it does with Cherry. They are still only saved
+  encrypted for the Windows user.
+- Don't ask Google's `RotateCookies` for new ones. Others measured (music-assistant/server#7448) that it does not make a
+  session last longer, and that it signs out every other copy; one never renewed lasted 21 days.
+- If it still expires: see whether `__Secure-1PSIDTS` was among the first cookies, and whether the log names anything
+  renewed before the end.
+
+Earlier, on 2026-12-19: renewed cookies are kept (`Client::renew`), the start page is fetched without the sign-in, and
+one refused request no longer counts as an expired session. Right, but not the cause.

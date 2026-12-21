@@ -40,6 +40,8 @@ tao = "0.38"
 wry = "0.58"
 
 [target.'cfg(windows)'.dependencies]
+# To see what the sign-in window is answered. The same version wry uses.
+webview2-com = "0.39"
 # The buttons under the taskbar preview. The same version GPUI uses.
 windows-registry = "0.6"
 windows = { version = "0.62", features = [
