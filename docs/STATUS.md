@@ -109,11 +109,11 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 
 ## Sign-ins that expire
 
-One sign-in lasted at most 2 h 20 min and the next at most 34 hours, while Cherry, which never renews its cookies,
-seems to keep one for weeks. The
-sign-in window is Edge (WebView2). Unlike Cherry's Electron, it accepts a site's offer to tie the session to a key on this
-computer that only that browser has ("device-bound session credentials", on by default in Chrome and Edge since 2026).
-The app's copy of the cookies then stops working, and nothing outside that browser can renew it.
+One sign-in lasted at most 2 h 20 min and the next at most 34 hours, while one in Cherry, which never renews its
+cookies, has lasted eight weeks with the same account. The sign-in window is Edge (WebView2). Unlike Cherry's Electron,
+it accepts a site's offer to tie the session to a key on this computer that only that browser has ("device-bound
+session credentials", on by default in Chrome and Edge since 2026). The app's copy of the cookies then stops working,
+and nothing outside that browser can renew it.
 `BROWSER_ARGUMENTS` in `src/sign_in.rs` now turns that down, as Electron and Firefox do.
 
 - Proven, without an account (`python tools/bound_session.py`): the old window took such an offer from
