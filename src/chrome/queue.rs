@@ -1,5 +1,6 @@
 //! The queue: pinned sidebar, popup and the expanded player's list, plus the Song tab.
 use crate::app::*;
+use crate::carry::{Cargo, picks_up};
 use crate::mock::Track;
 use crate::motion::*;
 use crate::reorder::{RowId, act_row};
@@ -112,10 +113,14 @@ impl Sakura {
         let Some(now) = self.queue.track().and_then(|id| self.lib.track(id)) else {
             return div().px(u(8.)).py(u(24.)).text_center().text_size(u(12.)).text_color(th.z(500)).child("Queue is empty. Play something and it will show up here.");
         };
-        let mut list = col()
-            .w_full()
-            .child(head(div()).child("Now playing"))
-            .child(self.queue_row(now, true).mb(u(16.)).when(self.playing, |d| d.child(phf("speaker-high", 16.).text_color(th.accent2()))));
+        let mut list = col().w_full().child(head(div()).child("Now playing")).child(
+            self.queue_row(now, true)
+                .id("queue-now")
+                .debug_selector(|| "queue-now".into())
+                .mb(u(16.))
+                .on_mouse_down(MouseButton::Left, picks_up(cx, Cargo::Song(now.id.clone())))
+                .when(self.playing, |d| d.child(phf("speaker-high", 16.).text_color(th.accent2()))),
+        );
         let next = self.queue.upcoming();
         if next.is_empty() {
             return list.child(div().px(u(8.)).py(u(12.)).text_center().text_size(u(11.)).text_color(th.z(600)).child("End of queue."));

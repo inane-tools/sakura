@@ -357,6 +357,11 @@ pub fn colour(url: &str) -> Option<Option<Rgb>> {
     COVERS.with_borrow(|c| c.colours.get(url).copied())
 }
 
+/// Notes a picture's main colour from an earlier run, for use before the picture itself is here.
+pub fn remember(url: &str, colour: Option<Rgb>) {
+    COVERS.with_borrow_mut(|c| _ = c.colours.entry(url.to_owned()).or_insert(colour));
+}
+
 /// Lets go of a picture once the frame that may still show it is over.
 pub fn retire(image: Arc<RenderImage>) {
     COVERS.with_borrow_mut(|c| c.old.push(image));

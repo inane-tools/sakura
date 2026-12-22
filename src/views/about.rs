@@ -238,7 +238,7 @@ impl Sakura {
                         .text_size(u(11.))
                         .line_height(relative(1.625))
                         .text_color(th.z(400))
-                        .child("Community-sourced lyrics & timing. Synced lyrics come from LRCLIB first. LRCLIB is in no way affiliated with Sakura."),
+                        .child("Community-sourced lyrics & timing, for songs YouTube Music has no timed lyrics of. LRCLIB is in no way affiliated with Sakura."),
                 ),
             );
         let footer = row()

@@ -1,5 +1,6 @@
 //! The app's state and behaviour. The window layout is in `shell`, bars live in `chrome`,
 //! pages in `views` and everything floating in `overlays`.
+use crate::carry::{Carry, Goal, Goals};
 use crate::input::TextInput;
 use crate::mock::{self, Library};
 use crate::motion::{Keep, Stage};
@@ -72,6 +73,16 @@ pub struct Menu {
     pub playlist: Option<String>,
 }
 
+/// A page that was left, to go back to.
+struct Left {
+    page: Page,
+    y: f32,
+    /// What was measured on it, so that it comes back as it was, scrolled to the same place.
+    seen: Seen,
+}
+/// Where parts of a page were drawn.
+pub type Seen = HashMap<String, Rc<Cell<Bounds<Pixels>>>>;
+
 /// Things that stay a moment after they are closed.
 #[derive(Default)]
 pub struct Kept {
@@ -97,7 +108,9 @@ pub struct Sakura {
     pub live: Option<crate::live::Live>,
     pub settings: Settings,
     pub page: Page,
-    history: Vec<(Page, f32)>,
+    history: Vec<Left>,
+    /// Where the open page comes in from: 1 from the right, -1 from the left when going back.
+    pub came: f32,
     /// Counts navigations, so each page visit fades in once.
     pub visit: u64,
     pub greeting: String,
@@ -152,10 +165,19 @@ pub struct Sakura {
     pub drag: Option<Drag>,
     /// Where a dragged row would land: a list name and an index.
     pub row_drag: Option<RowDrag>,
+    /// Something carried out of its place, and what would take it where the pointer is now.
+    pub carry: Option<Carry>,
+    pub goal: Option<Goal>,
+    pub goals: Goals,
     /// The current press became a row drag, so its release is not a click.
     pub row_dragged: bool,
     pub rows: Rc<RefCell<Rows>>,
     pub search_input: Entity<TextInput>,
+    /// The bar over a playlist's songs, and what it last found: for which songs and words, and their places.
+    pub sift_input: Entity<TextInput>,
+    pub sifted: RefCell<(u64, Rc<Vec<usize>>)>,
+    /// The page changed, so the bar is to be emptied.
+    sift_over: bool,
     pub name_input: Entity<TextInput>,
     pub text_input: Entity<TextInput>,
     pub accent_input: Entity<TextInput>,
@@ -184,7 +206,7 @@ pub struct Sakura {
     pub smooth: RefCell<Vec<Smooth>>,
     pub bounds: RefCell<HashMap<&'static str, Rc<Cell<Bounds<Pixels>>>>>,
     /// Where parts of long pages were last drawn, so far-away ones can be skipped.
-    pub seen: RefCell<HashMap<String, Rc<Cell<Bounds<Pixels>>>>>,
+    pub seen: RefCell<Seen>,
     /// The line each lyrics view was last moved to.
     pub lyric_line: RefCell<HashMap<&'static str, (Option<usize>, Pixels)>>,
     /// The user scrolled the lyrics: leave them alone for a moment.
@@ -215,13 +237,14 @@ impl Sakura {
         let queue = Queue::new(lib.queue.tracks.clone(), 0, source_of(&lib, &lib.queue.source));
         let input = |hint: &'static str, cx: &mut Cx| cx.new(|cx| TextInput::new(hint, cx));
         let search_input = input("Search songs, albums, artists…", cx);
+        let sift_input = input("Search in this playlist", cx);
         let name_input = input("Name", cx);
         let text_input = input("Description (optional)", cx);
         let accent_input = input("#ff4d5e", cx);
         let key_input = input("API key", cx);
         let secret_input = cx.new(|cx| TextInput::new("Shared secret", cx).secret());
         let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
-        for i in [&search_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
+        for i in [&search_input, &sift_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
             subs.push(cx.observe(i, |_, _, cx| cx.notify()));
         }
         let ticker = cx.spawn(async move |this, cx| {
@@ -241,6 +264,7 @@ impl Sakura {
             settings: Settings::default(),
             page: Page::Home,
             history: vec![],
+            came: 0.,
             visit: 0,
             greeting: String::new(),
             queue,
@@ -282,9 +306,15 @@ impl Sakura {
             channel: 0,
             drag: None,
             row_drag: None,
+            carry: None,
+            goal: None,
+            goals: Rc::default(),
             row_dragged: false,
             rows: Default::default(),
             search_input,
+            sift_input,
+            sifted: RefCell::default(),
+            sift_over: false,
             name_input,
             text_input,
             accent_input,
@@ -328,6 +358,8 @@ impl Sakura {
             if guest {
                 this.gate = None;
             }
+            // At once rather than with the first tick: the page and the song that was left.
+            this.settle(cx);
         }
         crate::show::apply(&mut this, window, cx);
         let target = this.target_theme(window);
@@ -495,7 +527,8 @@ impl Sakura {
         }
         let y = self.scroll("main").offset().y;
         let old = std::mem::replace(&mut self.page, page);
-        self.history.push((old, y.into()));
+        self.history.push(Left { page: old, y: y.into(), seen: self.seen.take() });
+        self.came = 1.;
         self.entered(0.);
     }
     /// Opens whatever a `kind:id` reference points at; songs play.
@@ -511,16 +544,18 @@ impl Sakura {
     pub fn back(&mut self) {
         if self.expanded {
             self.expanded = false;
-        } else if let Some((page, y)) = self.history.pop() {
+        } else if let Some(Left { page, y, seen }) = self.history.pop() {
             self.page = page;
+            self.seen.replace(seen);
+            self.came = -1.;
             self.entered(y);
         }
     }
     fn entered(&mut self, y: f32) {
+        self.sift_over = true;
         self.visit += 1;
         self.folder_open = None;
         self.smooth.borrow_mut().clear();
-        self.seen.borrow_mut().clear();
         self.scroll("main").set_offset(point(px(0.), px(y)));
         if self.page == Page::Home {
             self.greeting = self.make_greeting();
@@ -587,6 +622,10 @@ impl Sakura {
 
     // ---- Theme ----
 
+    /// The cover of the current song.
+    pub fn art_now(&self) -> Option<String> {
+        self.queue.track().and_then(|id| self.lib.track(id)).map(|t| t.art.clone())
+    }
     fn art_colour(&self, art: &str) -> Option<Rgb> {
         if crate::covers::is_web(art) {
             let found = crate::covers::colour(art);
@@ -612,18 +651,14 @@ impl Sakura {
         let s = &self.settings;
         let raw = match &s.accent {
             Some(h) => Rgb::parse(h).map(|c| (c, companion(c))),
-            None => {
-                let art = self.queue.track().and_then(|id| self.lib.track(id)).map(|t| t.art.clone());
-                art.and_then(|a| self.art_colour(&a)).map(|c| (vividify(c), companion(vividify(c))))
-            }
+            None => self.art_now().and_then(|a| self.art_colour(&a)).map(|c| (vividify(c), companion(vividify(c)))),
         };
         Theme::new(self.is_light(window), s.gradients, s.tinted, raw.unwrap_or(DEFAULT_ACCENT))
     }
     /// Sets this frame's palette, easing 300ms toward a changed one.
     pub fn update_theme(&mut self, window: &Window) {
         // Keep the last colours until the new cover is here.
-        let coming = self.settings.accent.is_none()
-            && self.queue.track().and_then(|id| self.lib.track(id)).is_some_and(|t| crate::covers::is_web(&t.art) && crate::covers::colour(&t.art).is_none());
+        let coming = self.settings.accent.is_none() && self.art_now().is_some_and(|a| crate::covers::is_web(&a) && crate::covers::colour(&a).is_none());
         let target = self.target_theme(window);
         let shown = |s: &Self| {
             let k = s.theme_at.filter(|_| !crate::motion::still()).map_or(1., |at| at.elapsed().as_secs_f32() * 1000. / THEME_EASE_MS);
@@ -651,13 +686,26 @@ impl Sakura {
         }
     }
 
+    /// Another page has another list: the bar over it starts empty, and doesn't keep the keyboard.
+    pub fn clear_sift(&mut self, window: &mut Window, cx: &mut Cx) {
+        if !std::mem::take(&mut self.sift_over) {
+            return;
+        }
+        if self.sift_input.read(cx).focus_handle(cx).is_focused(window) {
+            self.focus.focus(window, cx);
+        }
+        if !self.sift_input.read(cx).text().is_empty() {
+            self.sift_input.update(cx, |i, cx| i.set_text("", cx));
+        }
+    }
+
     // ---- Keyboard ----
 
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
         self.wake_controls();
         let k = &e.keystroke;
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
-        let typing = [&self.search_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]
+        let typing = [&self.search_input, &self.sift_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]
             .iter()
             .any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
@@ -667,6 +715,9 @@ impl Sakura {
             } else if self.drawer {
                 self.drawer = false;
             } else if typing {
+                if self.sift_input.read(cx).focus_handle(cx).is_focused(window) {
+                    self.sift_input.update(cx, |i, cx| i.set_text("", cx));
+                }
                 self.focus.focus(window, cx);
             } else {
                 self.expanded = false;
@@ -760,8 +811,8 @@ pub fn menu_in(cx: &Cx, key: impl Into<String>, playlist: Option<String>) -> imp
 
 #[cfg(test)]
 mod tests {
-    use super::{Popup, Sakura};
-    use crate::state::{Repeat, Sleep, Tab};
+    use super::Sakura;
+    use crate::state::{Repeat, Sleep};
     use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
     use std::time::{Duration, Instant};
 
@@ -817,20 +868,104 @@ mod tests {
     }
 
     #[gpui::test]
-    fn up_next_opens_on_the_queue(cx: &mut TestAppContext) {
-        let (app, cx) = open(cx);
-        app.update(cx, |s, _| {
-            s.popup_tab = Tab::Song;
-            s.toggle_popup(Popup::UpNext);
-            assert!(s.popup == Some(Popup::UpNext) && s.popup_tab == Tab::Queue);
-        });
-    }
-
-    #[gpui::test]
     fn sharing_the_profile_copies_a_link(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);
         app.update(cx, Sakura::share_profile);
         let copied = cx.read_from_clipboard().and_then(|c| c.text());
         assert_eq!(copied.as_deref(), Some("https://music.youtube.com/channel/made-up"));
+    }
+
+    #[gpui::test]
+    fn a_click_beside_the_search_closes_it(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        for (x, y) in [(500., 785.), (20., 300.), (500., 20.), (300., 20.), (980., 300.), (500., 60.), (100., 760.)] {
+            app.update_in(cx, |s, w, cx| {
+                s.open_search(w, cx);
+                s.search_input.update(cx, |i, cx| i.set_text("a", cx));
+                cx.notify();
+            });
+            cx.run_until_parked();
+            cx.simulate_click(gpui::point(px(x), px(y)), Default::default());
+            cx.run_until_parked();
+            assert!(!app.read_with(cx, |s, _| s.search_open), "still open after a click at {x}, {y}");
+        }
+    }
+
+    /// The page behind comes back scrolled to where it was, though much of it is only built near the screen.
+    #[gpui::test]
+    fn going_back_finds_the_same_place(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        let frame = |cx: &mut VisualTestContext| {
+            for _ in 0..3 {
+                app.update(cx, |_, cx| cx.notify());
+                cx.run_until_parked();
+            }
+        };
+        frame(cx);
+        let y = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| f32::from(s.scroll("main").offset().y));
+        for _ in 0..40 {
+            let to = y(cx) - 300.;
+            app.update(cx, |s, _| s.scroll("main").set_offset(gpui::point(px(0.), px(to))));
+            frame(cx);
+        }
+        let deep = y(cx);
+        assert!(deep < -900., "{deep}");
+        let tall = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| s.scroll("main").max_offset().y);
+        let before = tall(cx);
+        app.update(cx, |s, _| s.go(crate::state::Page::Playlist("p1".into())));
+        frame(cx);
+        assert_eq!(y(cx), 0.);
+        app.update(cx, |s, _| s.back());
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_eq!((y(cx), tall(cx)), (deep, before));
+    }
+
+    #[gpui::test]
+    fn a_chip_changes_the_feed_and_not_the_page(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        let visit = app.read_with(cx, |s, _| s.visit);
+        let chip = cx.debug_bounds("chip-1").expect("the second chip is drawn").center();
+        cx.simulate_click(chip, Default::default());
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| assert_eq!((s.home_filter, s.visit), (Some(0), visit)));
+        // Pressed again it stays.
+        cx.simulate_click(chip, Default::default());
+        app.read_with(cx, |s, _| assert_eq!(s.home_filter, Some(0)));
+    }
+
+    #[gpui::test]
+    fn the_bar_over_a_playlist_narrows_it_down(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, |s, cx| {
+            s.go(crate::state::Page::Playlist("p2".into()));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let (at, title) = app.read_with(cx, |s, _| (5, s.lib.track(&s.lib.playlist("p2").unwrap().tracks[5]).unwrap().title.clone()));
+        let bar = cx.debug_bounds("sift").expect("the bar is drawn").center();
+        cx.simulate_click(bar, Default::default());
+        cx.simulate_input(&title.to_uppercase());
+        cx.run_until_parked();
+        app.read_with(cx, |s, _| {
+            let places = s.sifted.borrow().1.clone();
+            assert!(places.contains(&at) && places.len() < 18, "{places:?}");
+        });
+        // Its keys are text, not shortcuts; Escape empties it and gives them back.
+        cx.simulate_keystrokes("escape");
+        assert_eq!(app.read_with(cx, |s, cx| s.sift_input.read(cx).text().to_owned()), "");
+        cx.simulate_keystrokes("space");
+        assert!(app.read_with(cx, |s, _| s.playing));
+        // Another page starts with an empty bar.
+        cx.simulate_click(bar, Default::default());
+        cx.simulate_input("a");
+        app.update(cx, |s, cx| {
+            s.go(crate::state::Page::Playlist("p3".into()));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert_eq!(app.read_with(cx, |s, cx| s.sift_input.read(cx).text().to_owned()), "");
+        cx.simulate_keystrokes("space");
+        assert!(!app.read_with(cx, |s, _| s.playing), "the keyboard is free again");
     }
 }

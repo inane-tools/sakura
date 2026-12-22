@@ -229,6 +229,7 @@ impl Sakura {
                 let default = self.lib.playlist(&self.settings.save_in).filter(|p| p.owned);
                 let label = default.map_or("Add to playlist…".into(), |p| format!("Add to “{}”", p.title));
                 let add = Entry::new(label, "plus-circle", move |s, w, cx| s.save_song(&b, w, cx));
+                let add = if let Some(p) = default { add.drawn(art(&p.art, 20., 4.).into_any_element()) } else { add };
                 let mut rows = vec![Entry::new("Start mix", "", move |s, _, _| s.play_key(&a, false)).drawn(brand("mix", 20.))];
                 if default.is_some() {
                     let song = own.clone();
@@ -414,6 +415,10 @@ impl Sakura {
         let Some(id) = id else { return self.notice("Could not copy profile link") };
         cx.write_to_clipboard(ClipboardItem::new_string(format!("https://music.youtube.com/channel/{id}")));
         self.notice("Profile link copied");
+    }
+    /// Whether the library shows a playlist: YouTube Music itself leaves out some, and so can Sakura.
+    pub fn is_listed(&self, id: &str) -> bool {
+        self.settings.yt_playlists || self.lib.playlist(id).is_none_or(|p| !p.youtube)
     }
     /// Whether a playlist is in the library.
     pub fn is_saved(&self, id: &str) -> bool {

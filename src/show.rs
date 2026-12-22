@@ -1,6 +1,7 @@
 //! Opens the app in a given state, for screenshots and side-by-side checks with Cherry:
 //! `SAKURA_SHOW="page=album:a1;theme=dark;size=1280x850"`. `8s:expanded=art` waits 8 seconds first.
 use crate::app::*;
+use crate::carry::Cargo;
 use crate::state::*;
 use gpui::{Point, Window, point, px};
 use std::cell::Cell;
@@ -38,6 +39,38 @@ fn bench(name: String, frames: usize, window: &Window, cx: &mut Cx) {
         whole.sort();
         let (n, ms) = (whole.len(), |d: Duration| d.as_secs_f32() * 1000.);
         println!("{name}: frame {:.2} ms (99%: {:.2}), of which building {:.2}", ms(whole[n / 2]), ms(whole[n * 99 / 100]), ms(built[n / 2]));
+    })
+    .detach();
+}
+
+/// Opens page after page and back again, and prints what the first frame of each costs: that is the wait after a click.
+fn hop(name: String, window: &Window, cx: &mut Cx) {
+    cx.spawn_in(window, async move |this, cx| {
+        let pages = [Page::Playlist("p1".into()), Page::Album("a1".into()), Page::Artist("hana".into()), Page::Library, Page::Explore, Page::Home, Page::Profile];
+        let (mut there, mut back) = (vec![], vec![]);
+        for page in pages.iter().cycle().take(70) {
+            for forth in [true, false] {
+                let page = page.clone();
+                let moved = this.update(cx, |s, _| if forth { s.go(page) } else { s.back() });
+                let took = cx.update(|window, cx| {
+                    window.refresh();
+                    let start = Instant::now();
+                    window.draw(cx).clear(cx);
+                    start.elapsed()
+                });
+                let (Ok(()), Ok(took)) = (moved, took) else { return };
+                if forth {
+                    there.push(took)
+                } else {
+                    back.push(took)
+                }
+                cx.background_executor().timer(Duration::from_millis(20)).await;
+            }
+        }
+        there.sort();
+        back.sort();
+        let ms = |d: Duration| d.as_secs_f32() * 1000.;
+        println!("{name}: opening {:.2} ms (slowest {:.2}), going back {:.2} (slowest {:.2})", ms(there[35]), ms(there[69]), ms(back[35]), ms(back[69]));
     })
     .detach();
 }
@@ -117,9 +150,42 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                 }
             }
             "compact" => app.settings.compact_sidebar = on,
+            "savein" => app.settings.save_in = v,
+            // One of the chips over Home, from 1; 0 is All.
+            "chip" => app.home_filter = v.parse::<usize>().ok().and_then(|n| n.checked_sub(1)),
+            // The made-up account has no page of its own: this gives it a banner.
+            "banner" => {
+                app.lib.profile = Some(crate::mock::ProfileHead { banner: v, about: "12 subscribers".into(), mix: Some(("playlist:m1".into(), "a3".into())), ..Default::default() })
+            }
+            // What is typed into the bar over a playlist.
+            "sift" => app.sift_input.update(cx, |i, cx| i.set_text(&v, cx)),
+            "romaji" => (app.settings.romanized, app.settings.romaji_first) = (true, v == "first"),
+            // Holds something at a place: `carry=song:a1-1@600,400`.
+            "carry" => {
+                let place = v.split_once('@').and_then(|(key, at)| Some((key, at.split_once(',')?)));
+                if let Some((key, (x, y))) = place
+                    && let (Ok(x), Ok(y)) = (x.parse(), y.parse())
+                {
+                    let id = crate::mock::split(key).1.to_owned();
+                    let what = if key.starts_with("song:") { Cargo::Song(id) } else { Cargo::Playlist(id) };
+                    app.carry = Some(crate::carry::Carry::new(what, point(px(0.), px(0.))));
+                    app.move_carry(point(px(x), px(y)));
+                    // Once more when the goals have said where they are.
+                    cx.spawn_in(window, async move |this, cx| {
+                        cx.background_executor().timer(std::time::Duration::from_millis(400)).await;
+                        this.update(cx, |this, cx| {
+                            this.move_carry(point(px(x), px(y)));
+                            cx.notify();
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+            }
             "log" => app.log_playing(&v),
             // `5s:bench=NAME` measures frames; `many=5000` first makes every playlist and the queue that long.
             "bench" => bench(v, 300, window, cx),
+            "hop" => hop(v, window, cx),
             "many" => {
                 let n = v.parse().unwrap_or(1000);
                 let mut all: Vec<_> = app.lib.playlists.iter().flat_map(|p| p.tracks.clone()).collect();
@@ -218,6 +284,7 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     "volume" => Some(Popup::Volume),
                     "sleep" => Some(Popup::Sleep),
                     "queue" => Some(Popup::UpNext),
+                    "save-to" => Some(Popup::Dropdown("save-to")),
                     "quality" => Some(Popup::Dropdown("video-quality")),
                     _ => None,
                 }

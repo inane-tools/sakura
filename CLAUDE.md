@@ -33,7 +33,7 @@ Read `docs/STATUS.md` first.
   classes rather than judging by eye.
 - Icons come from `src/glyphs.rs`. After using a new icon name run
   `python tools/make_fonts.py ../cherry`, or debug builds panic.
-- `python tools/bench.py` measures what a frame costs in heavy states (release build). Release builds leave out the
+- `python tools/bench.py` measures what a frame costs in heavy states (release build), and `pages` what opening one costs. Release builds leave out the
   made-up library's pictures: add `--features made-up` to measure one or take its picture.
 - GPUI rounds every length to the screen's pixels, so rows left out of a long list are measured with `drawn`, not `u`.
 - Movement goes through `motion.rs`, which stops it when Windows' "Animation effects" are off. Use `waited` for delays.
@@ -42,6 +42,9 @@ Read `docs/STATUS.md` first.
 - `crates/engine/build.rs` makes the Japanese dictionary, with only the fields `romaji.rs` reads.
 - Check changes with `tools/shot.py` and look at the result. Screenshots go in `logs/` (ignored).
 - Popups are `deferred`, `.occlude()`, and close on `on_mouse_down_out`.
+- Two elements in the same place of the tree must not share an id: GPUI then loses clicks on one (the search's
+  backdrop once shared one with its button).
+- Songs and playlists are carried out of their lists by `carry.rs`: what takes them adds a `goal_spot` and lights up with `over`.
 - Drags are followed on the window (`drag_tracker` in `shell.rs`), because elements on top of the root
   block its own listeners. Row reordering is in `reorder.rs`: wrap rows in `movable`, use `act_row` for
   their clicks, and stop left presses on buttons inside them.

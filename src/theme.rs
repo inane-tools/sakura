@@ -75,6 +75,8 @@ impl Rgb {
     }
 }
 
+/// How far down the window the accent's wash reaches.
+pub const WASH: f32 = 220.;
 pub const WHITE: Rgb = hex(0xffffff);
 pub const BLACK: Rgb = hex(0x000000);
 pub const DEFAULT_ACCENT: (Rgb, Rgb) = (hex(0xff4d5e), hex(0xff8a5c));
@@ -221,9 +223,6 @@ impl Theme {
     pub fn rose(&self) -> Hsla {
         self.pick(0xffa1ad, 0xbe123c)
     }
-    pub fn amber(&self) -> Hsla {
-        self.pick(0xfee685, 0x92400e)
-    }
     pub fn line(&self) -> Hsla {
         self.pick(0x262626, 0xe4e4e7)
     }
@@ -287,6 +286,13 @@ impl Theme {
     }
     pub fn danger(&self, k: f32) -> Hsla {
         self.card.mix(hex(0xf43f5e), k).solid()
+    }
+    /// The page's colour `y` units below the window's top, where the wash still tints it.
+    pub fn behind(&self, y: f32) -> Rgb {
+        if !self.gradients {
+            return self.surface;
+        }
+        self.surface.mix(self.accent, self.wash() * (1. - y / WASH).clamp(0., 1.))
     }
     pub fn shell_wash(&self) -> Background {
         fade(180., self.accent.a(if self.gradients { self.wash() } else { 0. }), self.accent.a(0.))

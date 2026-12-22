@@ -20,7 +20,9 @@ fn hint(title: &str, option: &str) -> Option<&'static str> {
         (_, "Subtle") => "An accent wash and tinted bars",
         (_, "Rich") => "Cards, menus and fields take the colour too",
         ("Word-by-word lyrics", _) => "Fill each word as it is sung, on songs with word timing",
-        ("Romanized lyrics", _) => "Romaji under Japanese lyrics",
+        ("Romanized lyrics", _) => "Romaji with Japanese lyrics",
+        ("Romaji position", "Below") => "Japanese lyrics, with small romaji below",
+        ("Romaji position", _) => "Romaji lyrics, with small Japanese below",
         ("Window buttons", _) => "Minimise, maximise and close in the top bar",
         _ => return None,
     })
@@ -157,40 +159,57 @@ impl Sakura {
 
     /// A settings button that opens a list of choices.
     fn dropdown(&self, id: &'static str, options: Vec<String>, on: usize, set: Set, cx: &Cx) -> Div {
+        self.pictured_dropdown(id, options.into_iter().map(|o| (o, None)).collect(), on, set, cx)
+    }
+    /// One whose choices have a picture each, as playlists do, or none for "ask me".
+    fn pictured_dropdown(&self, id: &'static str, options: Vec<(String, Option<String>)>, on: usize, set: Set, cx: &Cx) -> Div {
         let th = t();
-        let current = options.get(on).cloned().unwrap_or_default();
+        let (current, picture) = options.get(on).cloned().unwrap_or_default();
+        let pictured = options.iter().any(|o| o.1.is_some());
+        let face = move |picture: Option<String>| match picture {
+            Some(p) => art(&p, 20., 4.),
+            None => centre().flex_none().size(u(20.)).rounded(u(4.)).bg(th.white(0.05)).child(ph("question", 12.)),
+        };
+        // As tall as its rows, up to a point: a library can have hundreds of playlists.
+        let tall = options.len() as f32 * if pictured { 34. } else { 30. };
         let open = self.popup == Some(Popup::Dropdown(id));
         let button = pill_button(id, "", None, Tone::Plain)
             .max_w(u(288.))
-            .when(id == "save-to" && on == 0, |d| d.child(centre().size(u(20.)).rounded(u(4.)).bg(th.white(0.05)).child(ph("question", 12.))))
+            .when(pictured || id == "save-to", |d| d.child(face(picture)))
             .child(div().min_w_0().truncate().child(current))
             .child(ph("caret-down", 12.).text_color(th.z(400)))
             .on_click(act(cx, move |s, _, _| s.toggle_popup(Popup::Dropdown(id))));
         let menu = open.then(|| {
-            let rows = options.into_iter().enumerate().map(|(i, text)| {
+            let rows = options.into_iter().enumerate().map(|(i, (text, picture))| {
                 row()
                     .id((id, i + 1))
                     .justify_between()
                     .gap(u(16.))
                     .px(u(10.))
-                    .py(u(6.))
+                    .h(u(if pictured { 34. } else { 30. }))
+                    .flex_none()
                     .rounded(u(8.))
                     .text_size(u(11.))
                     .whitespace_nowrap()
                     .text_color(if i == on { th.white(1.) } else { th.z(300) })
                     .cursor_pointer()
                     .glow(|s| s.bg(th.white(0.06)).text_color(th.white(1.)))
-                    .child(text)
+                    .child(row().min_w_0().gap(u(8.)).when(pictured, |d| d.child(face(picture))).child(div().min_w_0().truncate().child(text)))
                     .child(if i == on { ph("check", 14.).text_color(th.accent2()) } else { div().size(u(14.)) })
                     .on_click(act(cx, move |s, _, _| {
                         set(s, i);
                         s.popup = None;
                     }))
             });
-            let card = glass(col(), 12.).min_w(u(160.)).p(u(4.)).shadow(drop_shadow(18., 50., 0.5)).children(rows).on_mouse_down_out(cx.listener(|s, _, _, cx| {
-                s.close_popup();
-                cx.notify();
-            }));
+            let rows = col().children(rows);
+            let list = if tall > 300. { col().h(u(300.)).child(self.scroll_area("dropdown", rows, cx)) } else { rows };
+            let card =
+                glass(col(), 12.).occlude().min_w(u(if pictured { 240. } else { 160. })).max_w(u(320.)).p(u(4.)).shadow(drop_shadow(18., 50., 0.5)).child(list).on_mouse_down_out(
+                    cx.listener(|s, _, _, cx| {
+                        s.close_popup();
+                        cx.notify();
+                    }),
+                );
             deferred(div().absolute().top(u(38.)).right_0().child(self.stage.popup.place(card, -4.)))
         });
         div().relative().flex_none().child(button).children(menu)
@@ -310,8 +329,8 @@ impl Sakura {
                     }
                 }))
         });
-        let mut names = vec!["Always ask".to_owned()];
-        names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| p.title.clone()));
+        let mut names = vec![("Always ask".to_owned(), None)];
+        names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| (p.title.clone(), Some(p.art.clone()))));
         let into = self.lib.playlists.iter().filter(|p| p.owned).position(|p| p.id == self.settings.save_in).map_or(0, |i| i + 1);
         let choose = |s: &mut Self, i: usize| {
             let owned = |i| s.lib.playlists.iter().filter(|p| p.owned).nth(i);
@@ -323,7 +342,7 @@ impl Sakura {
                 .pt(u(16.))
                 .gap(u(12.))
                 .child(line(small("Show YouTube playlists"), toggle("yt-playlists", self.settings.yt_playlists).on_click(act(cx, |s, _, _| s.settings.yt_playlists ^= true))))
-                .child(line(small("Default save playlist"), self.dropdown("save-to", names, into, choose, cx))),
+                .child(line(small("Default save playlist"), self.pictured_dropdown("save-to", names, into, choose, cx))),
         )
     }
 
@@ -643,7 +662,16 @@ impl Sakura {
                             usize::from(!s.romanized),
                             |s, i| s.settings.romanized = i == 0,
                             cx,
-                        )),
+                        ))
+                        .when(s.romanized, |d| {
+                            d.child(self.segmented(
+                                "Romaji position",
+                                vec![(icon("arrow-down"), "Below"), (icon("arrow-up"), "In place of Japanese")],
+                                usize::from(s.romaji_first),
+                                |s, i| s.settings.romaji_first = i == 1,
+                                cx,
+                            ))
+                        }),
                 )
                 .child(col().child(label("Player bar buttons").mb(u(8.))).child(bar).child(div().mt(u(12.)).flex().flex_wrap().gap(u(8.)).children(chips))),
         )
@@ -685,11 +713,11 @@ impl Sakura {
             Update::Failed(e) => (None, e.clone(), ""),
         };
         let version = incoming.unwrap_or(VERSION).to_owned();
-        let mark = div()
-            .relative()
-            .flex_none()
-            .child(logo(40.))
-            .when(incoming.is_some(), |d| d.child(phf("arrow-circle-up", 18.).absolute().bottom(u(-4.)).right(u(-4.)).text_color(th.amber())));
+        let mark = div().relative().flex_none().child(logo(40.)).when(incoming.is_some(), |d| {
+            // A disc of its own, set off from the logo by a ring of the card's colour.
+            let disc = centre().size(u(18.)).rounded_full().bg(hex(0xfbbf24).solid()).text_color(hex(0x1c1206).solid()).child(phf("arrow-fat-up", 11.));
+            d.child(centre().absolute().bottom(u(-6.)).right(u(-6.)).size(u(23.)).rounded_full().bg(th.card.solid()).child(disc))
+        });
         let action = match &self.update {
             Update::Found(r) if here && r.setup.is_some() => {
                 pill_button("update-next", "Download", Some("download-simple"), Tone::Accent).on_click(act(cx, |s, _, cx| s.fetch_update(cx)))

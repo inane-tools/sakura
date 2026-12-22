@@ -1,13 +1,16 @@
 //! Home, Explore, Library, Profile, Browse and the playlist, album and artist pages.
 use super::columns;
 use crate::app::*;
+use crate::carry::{Cargo, Goal, picks_up};
 use crate::mock::{Folder, Item, Playlist, Section};
 use crate::motion::*;
+use crate::reorder::act_row;
 use crate::state::Page;
 use crate::theme::{BLACK, WHITE, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::rc::Rc;
 
 /// A shelf made up on the spot, for pages the mock data has no sections for.
 fn section(title: &str, layout: &str, items: Vec<String>) -> Section {
@@ -21,8 +24,10 @@ impl Sakura {
     fn filters(&self, cx: &Cx) -> Div {
         let th = t();
         let chip = |label: &str, on: bool, value: Option<usize>| {
+            let k = tween(SharedString::from(format!("chosen-{label}")), f32::from(u8::from(on)), 160., sine);
             div()
                 .id(SharedString::from(format!("filter-{label}")))
+                .debug_selector(|| format!("chip-{}", value.map_or(0, |i| i + 1)))
                 .flex_none()
                 .rounded_full()
                 .px(u(16.))
@@ -32,19 +37,25 @@ impl Sakura {
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
                 .cursor_pointer()
-                .map(|d| if on { d.bg(th.white(1.)).text_color(th.black(1.)) } else { d.bg(th.control()).text_color(th.z(200)).glow(|s| s.bg(th.control_hover())) })
+                .bg(blend(th.control(), th.white(1.), k))
+                .text_color(blend(th.z(200), th.black(1.), k))
+                .when(!on, |d| d.glow(|s| s.bg(th.control_hover())))
                 .child(label.to_owned())
                 .on_click(act(cx, move |s, _, _| {
-                    s.home_filter = value;
-                    s.visit += 1;
+                    if s.home_filter != value {
+                        s.home_filter = value;
+                        s.smooth.borrow_mut().clear();
+                        s.scroll("main").set_offset(point(px(0.), px(0.)));
+                    }
                 }))
         };
         let handle = self.scroll("filters");
         let (x, max) = (-f32::from(handle.offset().x), f32::from(handle.max_offset().x).abs());
         let arrow = |id: &'static str, icon: &str, off: bool, dir: f32| {
             nav_button(id, 32., ph(icon, 20.)).when(off, |d| d.opacity(0.3).cursor_default()).on_click(act(cx, move |s, _, _| {
-                let h = s.scroll("filters");
-                s.scroll_to("filters", true, f32::from(h.offset().x) - dir * f32::from(h.bounds().size.width) * 0.7);
+                // From where it is going: quick clicks add up.
+                let view = f32::from(s.scroll("filters").bounds().size.width);
+                s.scroll_to("filters", true, s.scroll_goal("filters") - dir * (view * 0.8).max(80.));
             }))
         };
         let strip = row()
@@ -55,17 +66,51 @@ impl Sakura {
         row()
             .my(u(20.))
             .gap(u(12.))
-            .when(max > 1., |d| d.child(arrow("filters-left", "caret-left", x < 1., -1.)))
-            .child(div().id("filters").flex().flex_1().min_w_0().overflow_hidden().track_scroll(&handle).child(strip))
-            .when(max > 1., |d| d.child(arrow("filters-right", "caret-right", x > max - 1., 1.)))
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().id("filters").flex().flex_1().min_w_0().overflow_hidden().track_scroll(&handle).child(strip))
+                    .children(self.cut_edge(x, false, handle.bounds()))
+                    .children(self.cut_edge(max - x, true, handle.bounds())),
+            )
+            .when(max > 1., |d| {
+                d.child(row().flex_none().gap(u(8.)).child(arrow("filters-left", "caret-left", x < 1., -1.)).child(arrow("filters-right", "caret-right", x > max - 1., 1.)))
+            })
             .child(nav_button("refresh", 32., ph("arrow-clockwise", 20.)).tooltip(tip("Refresh recommendations")).on_click(act(cx, |s, _, _| s.reload_page())))
+    }
+
+    /// Fades out what goes on past one side of a row, when `more` pixels of it do. It reaches a pixel further, as
+    /// the row may end between two.
+    fn cut_edge(&self, more: f32, right: bool, strip: Bounds<Pixels>) -> Option<Div> {
+        let side = more.min(28.) / 28.;
+        if side <= 0.03 {
+            return None;
+        }
+        // In thin bands, as the colour behind the row changes a little from its top to its bottom.
+        const BANDS: usize = 6;
+        let unit = f32::from(self.rem) / 16.;
+        let (top, tall) = (f32::from(strip.top()) / unit, f32::from(strip.size.height) / unit);
+        let bands = (0..BANDS).map(|i| {
+            let behind = t().behind(top + tall * (i as f32 + 0.5) / BANDS as f32);
+            div().flex_1().bg(crate::theme::fade(if right { 270. } else { 90. }, behind.a(side), behind.a(0.)))
+        });
+        Some(col().absolute().top_0().bottom_0().w(u(28.)).map(|d| if right { d.right(px(-1.)) } else { d.left(px(-1.)) }).children(bands))
     }
 
     pub(super) fn home_page(&self, cx: &Cx) -> Div {
         let live = self.live.is_some();
-        let waiting = self.waiting(self.lib.home.is_empty(), || Self::shelf_skeleton(true, false), cx);
+        let key = crate::live::home_key(self.home_filter);
+        let feed = match self.lib.pages.get(&key) {
+            Some(own) => own.as_slice(),
+            None if live && self.home_filter.is_some() => &[],
+            None => &self.lib.home,
+        };
+        let waiting = self.waiting(feed.is_empty(), || Self::shelf_skeleton(true, false), cx);
         let shift = self.home_filter.map_or(0, |f| f + 1);
-        let shelves = self.lib.home.iter().enumerate().map(|(i, s)| {
+        let shelves = feed.iter().enumerate().map(|(i, s)| {
             let mut s = s.clone();
             if !live && !s.items.is_empty() {
                 // Another filter is the same feed in another order.
@@ -73,16 +118,16 @@ impl Sakura {
                 s.items.rotate_left(by);
             }
             let hero = i == 0;
-            self.shelf_block("home", &s, i, hero, 32., cx)
+            self.shelf_block(&key, &s, i, hero, 32., cx)
         });
         let shelves: Vec<_> = if waiting.is_some() { vec![] } else { shelves.collect() };
-        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(self.filters(cx)).children(waiting).children(shelves)
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(self.filters(cx)).children(waiting).child(self.arriving(col().children(shelves)))
     }
 
     pub(super) fn explore_page(&self, cx: &Cx) -> Div {
         let shelves = self.lib.explore.iter().enumerate().map(|(i, s)| self.shelf_block("explore", s, i, false, 36., cx));
         let waiting = self.waiting(self.lib.explore.is_empty(), || Self::shelf_skeleton(false, false), cx);
-        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title("Explore").my(u(24.))).children(waiting).children(shelves)
+        col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title("Explore").my(u(24.))).children(waiting).child(self.arriving(col().children(shelves)))
     }
 
     /// Everything behind a shelf's title, or a mood.
@@ -96,7 +141,7 @@ impl Sakura {
                 many => col().children(many.iter().enumerate().map(|(i, s)| self.shelf_block("browse", s, i, false, 36., cx))),
             };
             let name = self.browse_title(title).to_owned();
-            return col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title(name).my(u(24.))).children(waiting).child(body);
+            return col().mx_auto().w_full().max_w(u(1600.)).pb(u(24.)).child(Self::page_title(name).my(u(24.))).children(waiting).child(self.arriving(body));
         }
         let found = self.lib.home.iter().chain(&self.lib.explore).find(|s| s.title == title);
         let body = match found {
@@ -141,9 +186,15 @@ impl Sakura {
     pub(super) fn profile_page(&self, cx: &Cx) -> Div {
         let th = t();
         let me = &self.lib.channels[self.channel];
-        let mix = self.lib.playlists.iter().find(|p| p.kind == "mix").map(|p| p.id.clone());
-        let aside = mix.map(|id| {
-            let cover = centre().flex_none().size(u(64.)).rounded(u(12.)).bg(th.accent_gradient(135.)).text_color(WHITE.a(0.9)).child(phf("shuffle", 24.));
+        let head = self.lib.profile.clone().unwrap_or_default();
+        let made_up_mix = || self.lib.playlists.iter().find(|p| p.kind == "mix").map(|p| (format!("playlist:{}", p.id), String::new()));
+        let mix = head.mix.clone().or_else(|| if self.live.is_none() { made_up_mix() } else { None });
+        let aside = mix.map(|(key, picture)| {
+            let cover = if picture.is_empty() {
+                centre().flex_none().size(u(64.)).rounded(u(12.)).bg(th.accent_gradient(135.)).text_color(WHITE.a(0.9)).child(phf("shuffle", 24.))
+            } else {
+                art(&picture, 64., 12.)
+            };
             row()
                 .id("personal-mix")
                 .w_full()
@@ -164,11 +215,14 @@ impl Sakura {
                         .child(row().mt(u(2.)).gap(u(4.)).text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(ph("lock-simple", 12.)).child("Made for you")),
                 )
                 .child(ph("caret-right", 16.).text_color(th.z(500)))
-                .on_click(act(cx, move |s, _, _| s.go(Page::Playlist(id.clone()))))
+                .on_click(act(cx, move |s, _, _| s.open_key(&key)))
                 .into_any_element()
         });
         let buttons = row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, cx| s.share_profile(cx))));
-        let text = self.collection_heading("Profile", &me.name, std::slice::from_ref(&me.handle), None, "", Some(buttons));
+        let or = |new: &str, known: &str| if new.is_empty() { known.to_owned() } else { new.to_owned() };
+        let (name, about, face) = (or(&head.name, &me.name), or(&head.about, &me.handle), or(&head.art, &me.art));
+        let text = self.collection_heading("Profile", &name, std::slice::from_ref(&about), None, &head.description, Some(buttons));
+        let banner = (!head.banner.is_empty()).then_some(head.banner.as_str());
         let keys = |kind: &str, ids: Vec<&String>| ids.into_iter().map(|i| format!("{kind}:{i}")).collect::<Vec<_>>();
         let songs: Vec<String> = self.lib.tracks.iter().step_by(6).take(16).map(|t| format!("song:{}", t.id)).collect();
         let made_up = || {
@@ -187,15 +241,68 @@ impl Sakura {
             .max_w(u(1280.))
             .pt(u(24.))
             .pb(u(24.))
-            .child(self.entity_header(&me.art, None, true, String::new(), text, aside, cx))
+            .child(self.entity_header(&face, banner, true, String::new(), text, aside, cx))
             .children(waiting)
-            .children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block("profile", s, i, false, 36., cx)))
+            .child(self.arriving(col().children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block("profile", s, i, false, 36., cx)))))
+    }
+
+    /// The places of the songs that have all of `query`'s words in their title, artists or album. It is asked
+    /// with every frame, so the last answer is kept.
+    fn sift(&self, tracks: &[String], query: &str) -> Rc<Vec<usize>> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        (tracks, query).hash(&mut hash);
+        let key = hash.finish();
+        let mut last = self.sifted.borrow_mut();
+        if last.0 != key {
+            let words: Vec<&str> = query.split_whitespace().collect();
+            let fits = |id: &String| {
+                let Some(t) = self.lib.track(id) else { return false };
+                let album = self.lib.album(&t.album).map_or("", |a| a.title.as_str());
+                let text = format!("{}\n{}\n{album}", t.title, self.lib.artists_of(t)).to_lowercase();
+                words.iter().all(|w| text.contains(w))
+            };
+            *last = (key, Rc::new(tracks.iter().enumerate().filter(|(_, id)| fits(id)).map(|(i, _)| i).collect()));
+        }
+        last.1.clone()
+    }
+    /// The bar that narrows a playlist down, with how many songs are left.
+    fn sift_bar(&self, found: Option<usize>, cx: &Cx) -> Div {
+        let th = t();
+        let clear = centre()
+            .id("sift-clear")
+            .flex_none()
+            .size(u(24.))
+            .rounded_full()
+            .cursor_pointer()
+            .text_color(th.z(400))
+            .glow(|s| s.bg(th.white(0.08)).text_color(th.white(1.)))
+            .child(ph("x", 14.))
+            .on_click(act(cx, |s, _, cx| s.sift_input.update(cx, |i, cx| i.set_text("", cx))));
+        row()
+            .debug_selector(|| "sift".into())
+            .mb(u(12.))
+            .h(u(36.))
+            .w_full()
+            .max_w(u(360.))
+            .gap(u(8.))
+            .pl(u(12.))
+            .pr(u(6.))
+            .rounded_full()
+            .bg(th.control())
+            .child(ph("magnifying-glass", 16.).text_color(th.z(400)))
+            .child(div().flex_1().min_w_0().text_size(u(12.)).line_height(u(18.)).text_color(th.z(100)).child(self.sift_input.clone()))
+            .when_some(found, |d, n| {
+                d.child(digits(div()).flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{n} {}", if n == 1 { "song" } else { "songs" }))).child(clear)
+            })
     }
 
     pub(super) fn playlist_page(&self, id: &str, cx: &Cx) -> Div {
         let th = t();
         let Some(p) = self.lib.playlist(id) else {
-            return self.waiting(true, || Self::list_skeleton(9).pt(u(48.)), cx).unwrap_or_else(|| Self::missing("This playlist was deleted."));
+            return self
+                .waiting(true, || Self::list_skeleton(9).pt(u(48.)), cx)
+                .unwrap_or_else(|| empty_note("music-notes", "This playlist was deleted", "It is no longer in your library."));
         };
         let key = format!("playlist:{id}");
         let mut buttons = self.collection_buttons(&key, cx);
@@ -231,8 +338,21 @@ impl Sakura {
             let text = if p.owned { "Right-click a song and choose Add to playlist." } else { "Nothing in it can be played right now." };
             empty_note("music-notes", if p.owned { "No songs yet" } else { "This playlist is empty" }, text)
         } else {
+            let query = self.sift_input.read(cx).text().trim().to_lowercase();
+            let found = (!query.is_empty()).then(|| self.sift(&p.tracks, &query));
+            let bar = self.sift_bar(found.as_ref().map(|f| f.len()), cx);
+            if let Some(places) = &found {
+                let list = if places.is_empty() {
+                    empty_note("magnifying-glass", "Nothing found", format!("No song in this playlist matches “{}”.", self.sift_input.read(cx).text().trim()))
+                } else {
+                    col().child(Self::list_header(false)).child(self.part_of_list("playlist", &p.tracks, Some(places), &key, false, p.owned.then_some(id), cx))
+                };
+                let head = self.entity_header(&p.art, None, false, key, text, None, cx);
+                return col().mx_auto().w_full().max_w(u(1280.)).py(u(24.)).child(head).child(bar).child(list);
+            }
             let first = self.lib.track(&p.tracks[0]).map(|t| self.lib.artists_of(t)).unwrap_or_default();
             col()
+                .child(bar)
                 .child(Self::list_header(false))
                 .child(self.track_list("playlist", &p.tracks, &key, false, p.owned.then_some(id), cx))
                 .child(div().mt(u(16.)).px(u(12.)).text_size(u(11.)).text_color(th.z(600)).child(format!("{first} and more — {} songs.", p.tracks.len())))
@@ -242,7 +362,9 @@ impl Sakura {
 
     pub(super) fn album_page(&self, id: &str, cx: &Cx) -> Div {
         let Some(a) = self.lib.album(id) else {
-            return self.waiting(true, || Self::list_skeleton(8).pt(u(48.)), cx).unwrap_or_else(|| Self::missing("No album selected."));
+            return self
+                .waiting(true, || Self::list_skeleton(8).pt(u(48.)), cx)
+                .unwrap_or_else(|| empty_note("vinyl-record", "Album not found", "It may have been removed from YouTube Music."));
         };
         let waiting = self.waiting(a.tracks.is_empty(), || Self::list_skeleton(8), cx);
         let key = format!("album:{id}");
@@ -261,12 +383,14 @@ impl Sakura {
             .child(self.entity_header(&a.art, None, false, key.clone(), text, None, cx))
             .child(Self::list_header(true))
             .children(waiting)
-            .child(self.track_list("album", &a.tracks, &key, true, None, cx))
+            .child(self.arriving(self.track_list("album", &a.tracks, &key, true, None, cx)))
     }
 
     pub(super) fn artist_page(&self, id: &str, cx: &Cx) -> Div {
         let Some(a) = self.lib.artist(id) else {
-            return self.waiting(true, || Self::shelf_skeleton(false, false), cx).unwrap_or_else(|| Self::missing("No artist selected."));
+            return self
+                .waiting(true, || Self::shelf_skeleton(false, false), cx)
+                .unwrap_or_else(|| empty_note("user", "Artist not found", "They may have been removed from YouTube Music."));
         };
         let text = self.collection_heading("Artist", &a.name, std::slice::from_ref(&a.subtitle), None, &a.description, None);
         if self.live.is_some() {
@@ -280,7 +404,7 @@ impl Sakura {
                 .py(u(24.))
                 .child(self.entity_header(&a.art, banner, true, format!("artist:{id}"), text, None, cx))
                 .children(waiting)
-                .children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block(id, s, i, false, 32., cx)));
+                .child(self.arriving(col().children(shelves.iter().enumerate().map(|(i, s)| self.shelf_block(id, s, i, false, 32., cx)))));
         }
         let songs = self.lib.top_tracks(id).into_iter().take(16).map(|t| format!("song:{t}")).collect();
         let albums = self.lib.albums.iter().filter(|x| x.artist == id).map(|x| format!("album:{}", x.id)).collect();
@@ -301,10 +425,6 @@ impl Sakura {
             .children(shelves.iter().filter(|s| !s.items.is_empty()).map(|s| div().mb(u(32.)).child(self.shelf_heading(s, false, cx)).child(self.shelf(id, s, false, cx))))
     }
 
-    fn missing(text: &'static str) -> Div {
-        div().py(u(24.)).text_size(u(13.)).text_color(t().z(500)).child(text)
-    }
-
     // ---- Library ----
 
     fn library_card(&self, scope: &str, p: &Playlist, w: f32, cx: &Cx) -> AnyElement {
@@ -312,6 +432,7 @@ impl Sakura {
         let page = Page::Playlist(p.id.clone());
         col()
             .id(SharedString::from(format!("{scope}-{}", p.id)))
+            .debug_selector(|| format!("{scope}-{}", p.id))
             .flex_none()
             .w(u(w))
             .p(u(8.))
@@ -321,13 +442,16 @@ impl Sakura {
             .child(art(&p.art, w - 16., 12.))
             .child(div().mt(u(8.)).truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(p.title.clone()))
             .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(p.author.clone()))
-            .on_click(act(cx, move |s, _, _| s.go(page.clone())))
+            .when(scope == "library", |d| d.on_mouse_down(MouseButton::Left, picks_up(cx, Cargo::Playlist(p.id.clone()))))
+            .on_click(act_row(cx, move |s, _, _| s.go(page.clone())))
             .on_mouse_down(MouseButton::Right, menu_for(cx, format!("playlist:{}", p.id)))
             .into_any_element()
     }
     fn folder_card(&self, f: &Folder, w: f32, cx: &Cx) -> AnyElement {
         let th = t();
         let id = f.id.clone();
+        let goal = Goal::Folder(f.id.clone());
+        let over = self.over(&goal);
         let side = w - 16.;
         let tile = (side - 12. - 4.) / 2.;
         let tiles = (0..4).map(|i| match f.playlists.get(i).and_then(|p| self.lib.playlist(p)) {
@@ -336,6 +460,7 @@ impl Sakura {
         });
         col()
             .id(SharedString::from(format!("library-{}", f.id)))
+            .debug_selector(|| format!("library-{}", f.id))
             .flex_none()
             .w(u(w))
             .p(u(8.))
@@ -351,12 +476,18 @@ impl Sakura {
                     .size(u(side))
                     .p(u(6.))
                     .rounded(u(12.))
-                    .bg(th.accent.a(0.25))
+                    .bg(th.accent.a(if over { 0.55 } else { 0.25 }))
                     .children(tiles)
                     .child(centre().absolute().bottom(u(10.)).right(u(10.)).size(u(32.)).rounded_full().bg(BLACK.a(0.7)).text_color(th.accent2()).child(phf("folder", 16.))),
             )
             .child(div().mt(u(8.)).truncate().text_size(u(13.)).line_height(u(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(f.name.clone()))
-            .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).child(format!("Folder · {}", count(f.playlists.len()))))
+            .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).when(over, |d| d.text_color(th.accent2())).child(if over {
+                "Drop to add".to_owned()
+            } else {
+                format!("Folder · {}", count(f.playlists.len()))
+            }))
+            .when(over, |d| d.bg(th.accent.a(0.15)))
+            .children(self.goal_spot(goal))
             .on_click(act(cx, move |s, _, _| s.folder_open = Some(id.clone())))
             .on_mouse_down(MouseButton::Right, menu_for(cx, format!("folder:{}", f.id)))
             .into_any_element()
@@ -372,7 +503,7 @@ impl Sakura {
             .iter()
             .filter_map(|id| match self.lib.folder(id) {
                 Some(f) => Some((f.name.clone(), self.folder_card(f, w, cx))),
-                None => self.lib.playlist(id).map(|p| (p.title.clone(), self.library_card("library", p, w, cx))),
+                None => self.lib.playlist(id).filter(|_| self.is_listed(id)).map(|p| (p.title.clone(), self.library_card("library", p, w, cx))),
             })
             .collect();
         if self.library_sorted {
@@ -430,7 +561,13 @@ impl Sakura {
         let (n, w) = columns(width - 34., 128., 4.);
         let rows = folder.playlists.len().div_ceil(n);
         let content = if rows == 0 {
-            div().px(u(8.)).py(u(24.)).text_center().text_size(u(14.)).text_color(th.z(500)).child("This folder is empty. Drag playlists into it in the sidebar.")
+            div()
+                .px(u(8.))
+                .py(u(24.))
+                .text_center()
+                .text_size(u(14.))
+                .text_color(th.z(500))
+                .child("This folder is empty. Drag playlists onto it, here in the library or in the sidebar.")
         } else {
             let cards = folder.playlists.iter().filter_map(|id| self.lib.playlist(id)).map(|p| self.library_card("folder", p, w - 1., cx));
             div().flex().flex_wrap().gap_x(u(4.)).gap_y(u(8.)).children(cards)

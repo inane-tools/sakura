@@ -124,7 +124,7 @@ pub fn digits(d: Div) -> Div {
 }
 
 /// What a page says when it has nothing to list.
-pub fn empty_note(icon: &str, title: &'static str, text: &'static str) -> Div {
+pub fn empty_note(icon: &str, title: impl Into<SharedString>, text: impl Into<SharedString>) -> Div {
     let th = t();
     col()
         .w_full()
@@ -133,8 +133,8 @@ pub fn empty_note(icon: &str, title: &'static str, text: &'static str) -> Div {
         .py(u(64.))
         .text_center()
         .child(centre().size(u(64.)).rounded_full().bg(th.white(0.05)).text_color(th.z(400)).child(phd(icon, 30.)))
-        .child(div().mt(u(16.)).text_size(u(15.)).line_height(u(22.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(title))
-        .child(div().mt(u(4.)).max_w(u(360.)).text_size(u(12.)).line_height(u(19.)).text_color(th.z(500)).child(text))
+        .child(div().mt(u(16.)).text_size(u(15.)).line_height(u(22.)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(title.into()))
+        .child(div().mt(u(4.)).max_w(u(360.)).text_size(u(12.)).line_height(u(19.)).text_color(th.z(500)).child(text.into()))
 }
 
 /// A picture across its parent, `h` high whatever its own shape. `w` only chooses which copy to load.
@@ -295,6 +295,11 @@ pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ico
 pub fn fade_in<E: IntoElement + Styled + 'static>(e: E, id: impl Into<ElementId>, ms: u64) -> AnimationElement<E> {
     e.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(sine), |e, k| e.opacity(k))
 }
+/// A page coming in from `x` units to the side. It can be read well before it stands still.
+pub fn page_in(e: Div, id: impl Into<ElementId>, x: f32) -> AnimationElement<Div> {
+    let slide = Animation::new(Duration::from_millis(240)).with_easing(cubic_out);
+    e.relative().with_animation(id, slide, move |e, k| e.left(u(x * (1. - k))).opacity((k * 1.3).min(1.)))
+}
 /// Slides up `y` units into place while fading in.
 pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationElement<Div> {
     e.relative().with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(cubic_out), move |e, k| e.top(u(y * (1. - k))).opacity(k.min(1.)))
@@ -351,5 +356,43 @@ mod tests {
                 assert!((f32::from(got.width) - width).abs() < 0.6 && (f32::from(got.height) - height).abs() < 0.6, "{id} with {w}x{h}: {got:?}");
             }
         }
+    }
+
+    /// A release build draws a question mark for an icon that is not in the table.
+    #[test]
+    fn every_icon_in_the_code_is_in_the_table() {
+        fn files(at: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for f in std::fs::read_dir(at).unwrap().flatten().map(|f| f.path()) {
+                if f.is_dir() { files(&f, out) } else { out.push(f) }
+            }
+        }
+        let (mut all, mut seen) = (vec![], 0);
+        files(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        let known = |name: &str| crate::glyphs::GLYPHS.iter().any(|g| g.0 == name);
+        let is_name = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b == b'-');
+        for file in all {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for line in text.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                for call in ["ph(", "phf(", "phd(", "phx(", "icon(", "empty_note(", "pill_button(", "Entry::new("] {
+                    for (at, _) in line.match_indices(call) {
+                        if line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                            continue;
+                        }
+                        let rest = &line[at + call.len()..];
+                        // What stands in the place of the name: a literal, or a choice between two.
+                        let names: Vec<&str> = match call {
+                            "pill_button(" => rest.split("Some(\"").nth(1).and_then(|r| r.split('"').next()).into_iter().collect(),
+                            "Entry::new(" => rest.split(" move |").next().and_then(|r| r.rsplit('"').nth(1)).filter(|_| rest.contains(" move |")).into_iter().collect(),
+                            _ => rest.split(", ").next().unwrap_or_default().split('"').skip(1).step_by(2).collect(),
+                        };
+                        for name in names.into_iter().filter(|n| is_name(n)) {
+                            seen += 1;
+                            assert!(known(name), "{name:?} in {}: run tools/make_fonts.py", file.display());
+                        }
+                    }
+                }
+            }
+        }
+        assert!(seen > 80, "only {seen} icons were found");
     }
 }

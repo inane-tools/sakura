@@ -4,6 +4,7 @@ use crate::model::*;
 use crate::parse;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
+use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ const YOUTUBE: &str = "https://www.youtube.com";
 /// Pages opened again within this time come from memory.
 const FRESH: Duration = Duration::from_secs(180);
 const KEPT_PAGES: usize = 24;
+/// The first video on YouTube, for questions that need one but aren't about it.
+const ANY_VIDEO: &str = "jNQXAC9IVRw";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Error {
@@ -246,6 +249,8 @@ pub struct Client {
     noted: Mutex<Option<Instant>>,
     /// The channel `profile` found last.
     profile: Mutex<Option<String>>,
+    /// What the mixes seen so far are asked for with, by id.
+    mixes: Mutex<HashMap<String, String>>,
     #[cfg(test)]
     server: Option<String>,
 }
@@ -269,6 +274,7 @@ impl Client {
             ignored: AtomicU32::new(0),
             noted: Mutex::new(None),
             profile: Mutex::new(None),
+            mixes: Mutex::default(),
             #[cfg(test)]
             server: None,
         }
@@ -465,6 +471,7 @@ impl Client {
             body["params"] = target.params.clone().into();
         }
         let page = Arc::new(parse::page(&self.call(App::Music, "browse", body)?));
+        self.mixes.lock().unwrap().extend(page.mixes.iter().map(|m| (m.id.clone(), m.params.clone())));
         if !page.sections.is_empty() {
             let mut pages = self.pages.lock().unwrap();
             pages.retain(|k| k.key != key && k.at.elapsed() < FRESH);
@@ -481,8 +488,21 @@ impl Client {
     }
     /// An album or playlist with its first songs.
     pub fn collection(&self, id: &str) -> Result<Collection> {
-        let found = parse::collection(&self.call(App::Music, "browse", json!({"browseId": id}))?);
-        if found.header.title.is_empty() && found.tracks.is_empty() { Err(Error::Unavailable("This page could not be opened.".into())) } else { Ok(found) }
+        let found = self.call(App::Music, "browse", json!({"browseId": id})).map(|raw| parse::collection(&raw));
+        // Many mixes have no page of their own, only what they would play.
+        if id.starts_with("VLRD") && found.as_ref().map_or(true, |f| f.tracks.is_empty()) {
+            let tracks = self.radio(None, Some(id))?.tracks;
+            if !tracks.is_empty() {
+                return Ok(Collection { header: found.map(|f| f.header).unwrap_or_default(), tracks, next: None });
+            }
+            return Err(Error::Unavailable("This mix has no songs right now.".into()));
+        }
+        let found = found?;
+        if found.header.title.is_empty() && found.tracks.is_empty() {
+            Err(Error::Unavailable("YouTube Music sent nothing for it. It may be private, or have been removed.".into()))
+        } else {
+            Ok(found)
+        }
     }
     pub fn more_tracks(&self, token: &str) -> Result<Collection> {
         Ok(parse::collection(&self.call(App::Music, "browse", json!({"continuation": token}))?))
@@ -540,7 +560,8 @@ impl Client {
             }
             self.call(App::Music, "next", body)
         };
-        let raw = ask(video, playlist.map(|p| p.strip_prefix("VL").unwrap_or(p)), "")?;
+        let params = playlist.and_then(|p| self.mixes.lock().unwrap().get(&parse::browse_id(p)).cloned()).unwrap_or_default();
+        let raw = ask(video, playlist.map(|p| p.strip_prefix("VL").unwrap_or(p)), &params)?;
         if let Some(mix) = parse::automix(&raw).filter(|_| playlist.is_none()) {
             let from = mix.text("videoId");
             return Ok(parse::radio(&ask(if from.is_empty() { video } else { Some(from) }, Some(mix.text("playlistId")), mix.text("params"))?));
@@ -560,21 +581,9 @@ impl Client {
         }
         Ok(parse::lyrics(&self.call(App::Music, "browse", json!({"browseId": id}))?))
     }
-    /// Any timed lyrics beat plain ones: LRCLIB's first, then YouTube Music's own.
+    /// Timed lyrics beat plain ones: YouTube Music's own first, then LRCLIB's.
     pub fn song_lyrics(&self, video: &str, song: &crate::lyrics::Song) -> Result<Option<Lyrics>> {
-        let mut own = None;
-        let found = crate::lyrics::lookup(&self.agent, song, || {
-            own = Some(self.lyrics(video));
-            own.clone()?.ok()?
-        });
-        if found.as_ref().is_some_and(|l| l.synced) {
-            return Ok(found);
-        }
-        match own.unwrap_or_else(|| self.lyrics(video)) {
-            Ok(Some(l)) if l.synced || found.is_none() => Ok(Some(l)),
-            Err(e) if found.is_none() => Err(e),
-            _ => Ok(found),
-        }
+        crate::lyrics::best(self.lyrics(video), |own| crate::lyrics::lookup(&self.agent, song, || own.cloned()))
     }
     /// The music video that goes with a song.
     pub fn pair(&self, song: &str) -> Result<Pair> {
@@ -583,12 +592,21 @@ impl Client {
     /// Lyrics for a song's music video, which often has an intro or a skit the song has not.
     /// Only lyrics known to fit the video keep their timing.
     pub fn video_lyrics(&self, id: &str, song: &crate::lyrics::Song, length: f32) -> Result<Option<Lyrics>> {
+        let stretches = self.pair(id).map(|p| p.stretches).unwrap_or_default();
+        let theirs = self.lyrics(id);
+        // YouTube times the song, so its lines move along with what the video adds or cuts.
+        if let Ok(Some(l)) = &theirs
+            && crate::lyrics::is_final(l)
+            && let Some(moved) = crate::lyrics::onto_video(l, &stretches, length)
+        {
+            return Ok(Some(moved));
+        }
         let own = crate::lyrics::lookup(&self.agent, &crate::lyrics::Song { seconds: length, ..*song }, || None);
         if own.as_ref().is_some_and(|l| l.synced) {
             return Ok(own);
         }
-        let stretches = self.pair(id).map(|p| p.stretches).unwrap_or_default();
-        let Some(mut lyrics) = self.song_lyrics(id, song)? else { return Ok(own) };
+        let found = crate::lyrics::best(theirs, |own| crate::lyrics::lookup(&self.agent, song, || own.cloned()))?;
+        let Some(mut lyrics) = found else { return Ok(own) };
         if let Some(moved) = crate::lyrics::onto_video(&lyrics, &stretches, length) {
             return Ok(Some(moved));
         }
@@ -613,8 +631,19 @@ impl Client {
         let body = json!({"requestType": "ACCOUNTS_LIST_REQUEST_TYPE_CHANNEL_SWITCHER", "callCircumstance": "SWITCHING_USERS_FULL"});
         Ok(parse::channels(&self.call_as(App::Web, "account/accounts_list", body, &personal)?))
     }
-    /// The account's own profile page.
+    /// The account's own profile page. Home links to it with parameters that bring what only its owner sees:
+    /// the personal mix and what is on repeat.
     pub fn profile(&self) -> Result<Arc<Page>> {
+        let home = self.page(&Target { id: "FEmusic_home".into(), ..Default::default() });
+        let linked = home.ok().and_then(|h| own_profile(&h.sections));
+        if let Some(target) = linked {
+            *self.profile.lock().unwrap() = Some(target.id.clone());
+            if let Ok(page) = self.page(&target)
+                && (page.header.is_some() || !page.sections.is_empty())
+            {
+                return Ok(page);
+            }
+        }
         let menu = self.call(App::Music, "account/account_menu", json!({}))?;
         let mut id = String::new();
         crate::json::each(&menu, |o| {
@@ -634,15 +663,28 @@ impl Client {
     pub fn profile_id(&self) -> Option<String> {
         self.profile.lock().unwrap().clone()
     }
-    /// The account's playlists, in its own order.
-    pub fn library(&self) -> Result<Vec<Card>> {
-        self.library_as(&self.account(), 100)
+    /// The account's playlists, in its own order, and those only YouTube itself lists: Music leaves out
+    /// playlists that are empty or only hold videos.
+    pub fn library(&self) -> Result<(Vec<Card>, Vec<Card>)> {
+        let account = self.account();
+        let (music, web) = std::thread::scope(|s| {
+            let web = s.spawn(|| self.pages_of(App::Web, "FEplaylist_aggregation", &account, 100));
+            (self.library_as(&account, 100), web.join().unwrap_or_else(|_| Ok(vec![])))
+        });
+        let music = music?;
+        // Without YouTube's own list, the ones Music did name are still worth showing.
+        let mut more = web.unwrap_or_default();
+        more.retain(|card| music.iter().all(|c| c.key != card.key));
+        Ok((music, more))
     }
     fn library_as(&self, account: &Account, pages: usize) -> Result<Vec<Card>> {
+        self.pages_of(App::Music, "FEmusic_liked_playlists", account, pages)
+    }
+    fn pages_of(&self, app: App, list: &str, account: &Account, pages: usize) -> Result<Vec<Card>> {
         let mut out: Vec<Card> = vec![];
-        let mut body = json!({"browseId": "FEmusic_liked_playlists"});
+        let mut body = json!({"browseId": list});
         for _ in 0..pages {
-            let (cards, next) = parse::library(&self.call_as(App::Music, "browse", body, account)?);
+            let (cards, next) = parse::library(&self.call_as(app, "browse", body, account)?);
             out.extend(cards);
             let Some(next) = next else { break };
             body = json!({"continuation": next});
@@ -664,8 +706,25 @@ impl Client {
         });
         (0..channels.len()).max_by_key(|i| (counts[*i], channels[*i].selected, std::cmp::Reverse(*i)))
     }
+    /// The playlists the account can add to. YouTube only lists them for some video, whichever it is, and each
+    /// of its two apps leaves out some.
     pub fn addable(&self) -> Result<Vec<Card>> {
-        Ok(parse::addable(&self.call(App::Music, "playlist/get_add_to_playlist", json!({"videoIds": [], "excludeWatchLater": true}))?))
+        let ask = |app| Ok(parse::addable(&self.call(app, "playlist/get_add_to_playlist", json!({"videoIds": [ANY_VIDEO], "excludeWatchLater": true}))?));
+        let (music, web): (Result<Vec<Card>>, Result<Vec<Card>>) = std::thread::scope(|s| {
+            let web = s.spawn(|| ask(App::Web));
+            (ask(App::Music), web.join().unwrap_or_else(|_| Ok(vec![])))
+        });
+        let (mut out, more) = match (music, web) {
+            (Ok(a), b) => (a, b.unwrap_or_default()),
+            (Err(_), Ok(b)) => (b, vec![]),
+            (Err(e), Err(_)) => return Err(e),
+        };
+        for card in more {
+            if out.iter().all(|c| c.key != card.key) {
+                out.push(card);
+            }
+        }
+        Ok(out)
     }
 
     fn edit(&self, endpoint: &str, body: Value) -> Result<Value> {
@@ -820,9 +879,26 @@ pub fn is_liked(playlist: &str) -> bool {
     matches!(edit_id(playlist), "LM" | "LL")
 }
 
+/// Where Home links the account's own profile. An artist's shelf has a link of its own kind.
+fn own_profile(home: &[Section]) -> Option<Target> {
+    let again = |s: &&Section| s.title.eq_ignore_ascii_case("listen again") || s.more.as_ref().is_some_and(|m| m.id == "FEmusic_history");
+    let linked = || home.iter().filter(|s| s.profile.is_some());
+    let best = linked().find(again).or_else(|| linked().find(|s| s.profile.as_ref().is_some_and(|p| !p.params.is_empty())));
+    best.and_then(|s| s.profile.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_profile_is_the_one_that_listen_again_belongs_to() {
+        let of = |title: &str, id: &str, params: &str| Section { title: title.into(), profile: Some(Target { id: id.into(), params: params.into() }), ..Default::default() };
+        let id = |s: &[Section]| own_profile(s).map(|t| t.id);
+        assert_eq!(id(&[of("Quick picks", "UC1", "p"), of("Listen again", "UC2", "p")]), Some("UC2".into()));
+        assert_eq!(id(&[of("More like it", "UC3", ""), of("Quick picks", "UC1", "p")]), Some("UC1".into()));
+        assert_eq!(id(&[of("More like it", "UC3", ""), Section::default()]), None);
+    }
 
     #[test]
     fn signs_requests_like_the_site() {

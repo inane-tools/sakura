@@ -347,8 +347,12 @@ impl Sakura {
                 _ => f32::from(u8::from(i < next)),
             };
             let zoom = Zoom { scale, around: Default::default() };
-            let read = readings.and_then(|r| r.get(i)?.as_ref()).map(|r| {
-                let text = Sung::new(r.line.clone(), WHITE.a(0.85)).edged().zoom(zoom.clone());
+            let (mut large, mut small) = (l.text.clone(), readings.and_then(|r| r.get(i)?.as_ref()).map(|r| r.line.clone()));
+            if let Some(romaji) = small.as_mut().filter(|_| self.settings.romaji_first) {
+                std::mem::swap(&mut large, romaji);
+            }
+            let read = small.map(|small| {
+                let text = Sung::new(small, WHITE.a(0.85)).edged().zoom(zoom.clone());
                 div().mt(u(size * 0.1)).text_size(u(size * 0.5)).line_height(u(size * 0.625)).font_weight(FontWeight::BOLD).child(text)
             });
             let (around, tall) = (zoom.around.clone(), self.height(&name));
@@ -364,7 +368,7 @@ impl Sakura {
                 let blur = BoxShadow { color: BLACK.a(0.42), offset: Point::default(), blur_radius: px(20. * unit * scale), spread_radius: px(0.), inset: false };
                 window.paint_drop_shadows(pill, Corners::all(h / 2.), &[blur]);
             };
-            let words = Sung::new(l.text.clone(), WHITE.a(0.78)).filled(sung, t().accent2.mix(WHITE, 0.2).solid()).edged().tracking(-0.01).zoom(zoom);
+            let words = Sung::new(large, WHITE.a(0.78)).filled(sung, t().accent2.mix(WHITE, 0.2).solid()).edged().tracking(-0.01).zoom(zoom);
             let body = div()
                 .relative()
                 .max_w(u(896f32.min(self.lay.w - 48.)))

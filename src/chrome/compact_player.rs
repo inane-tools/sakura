@@ -1,6 +1,8 @@
 //! The player bar along the bottom: transport, the title pill that is also the seek bar, extras.
 use crate::app::*;
+use crate::carry::{Cargo, picks_up};
 use crate::motion::*;
+use crate::reorder::act_row;
 use crate::shell::Drag;
 use crate::state::{Page, Repeat, Sleep, button};
 use crate::theme::{Shift, WHITE, fade, shifted, t};
@@ -213,8 +215,8 @@ impl Sakura {
                         .flex_none()
                         .cursor_pointer()
                         .child(art(&tr.art, 36., 8.))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(act(cx, |s, _, _| s.expand(true))),
+                        .on_mouse_down(MouseButton::Left, picks_up(cx, Cargo::Song(tr.id.clone())))
+                        .on_click(act_row(cx, |s, _, _| s.expand(true))),
                 )
                 .child(
                     col()

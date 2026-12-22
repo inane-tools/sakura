@@ -1,6 +1,7 @@
 //! Reordering rows by dragging. The list is reordered live, so the gap is always the real result:
 //! the held row floats under the pointer, its slot stays in the list, and the others slide aside.
 use crate::app::{Cx, Sakura, act};
+use crate::carry::Cargo;
 use crate::mock::Folder;
 use crate::shell::Drag;
 use crate::theme::t;
@@ -58,6 +59,8 @@ pub struct RowDrag {
     /// An open folder closes while it is dragged.
     reopen: Option<String>,
     ticked: Instant,
+    /// A song pulled out of the queue: the queue is as it was, and a playlist may take the song.
+    away: bool,
 }
 
 struct Spot {
@@ -212,6 +215,7 @@ impl Sakura {
             backup,
             reopen: None,
             ticked: Instant::now(),
+            away: false,
         });
     }
 
@@ -235,7 +239,30 @@ impl Sakura {
                 return;
             }
         }
-        self.place_row();
+        // Beside the queue something else may take the song. If nothing does, it is still being sorted.
+        self.goal = if self.row_aside() { self.goal_at(at) } else { None };
+        let away = self.goal.is_some();
+        if let Some(d) = self.row_drag.as_mut().filter(|d| d.away != away) {
+            d.away = away;
+            if away {
+                self.restore_row();
+                self.rows.borrow_mut().epoch += 1;
+            }
+        }
+        if !away {
+            self.place_row();
+        }
+    }
+    /// The song of the queue row being dragged.
+    pub fn held_song(&self) -> Option<String> {
+        let RowId::Queue(id) = &self.row_drag.as_ref().filter(|d| d.started)?.id else { return None };
+        self.queue.upcoming().iter().find(|r| r.0 == *id).map(|r| r.1.clone())
+    }
+    /// Clearly to the side of the queue, not just an unsteady hand.
+    fn row_aside(&self) -> bool {
+        let Some(d) = self.row_drag.as_ref().filter(|d| matches!(d.id, RowId::Queue(_))) else { return false };
+        let (view, slack) = (self.scroll(d.scroll).bounds(), self.px(24.));
+        d.pointer.x < view.left() - slack || d.pointer.x > view.right() + slack
     }
 
     /// The floating row's top edge, kept inside its list.
@@ -380,7 +407,14 @@ impl Sakura {
 
     /// Lets go of the row: it glides from the pointer into its slot.
     pub fn drop_row(&mut self) {
+        let song = self.held_song();
         let Some(d) = self.row_drag.take().filter(|d| d.started) else { return };
+        if d.away {
+            if let (Some(song), Some(goal)) = (song, self.goal.take()) {
+                self.deliver(Cargo::Song(song), goal);
+            }
+            return;
+        }
         if let Some(dest) = d.dest.as_ref().filter(|dest| self.waits(&d.id, dest)) {
             self.put_row(&d.id, dest);
         }
@@ -396,7 +430,20 @@ impl Sakura {
     }
     /// Puts everything back. `false` when nothing is being dragged.
     pub fn cancel_row(&mut self) -> bool {
-        let Some(d) = self.row_drag.as_ref().filter(|d| d.started) else { return false };
+        self.goal = None;
+        if self.carry.take_if(|c| c.started).is_some() {
+            return true;
+        }
+        if self.row_drag.as_ref().is_none_or(|d| !d.started) {
+            return false;
+        }
+        self.restore_row();
+        self.drop_row();
+        true
+    }
+    /// The order before the drag.
+    fn restore_row(&mut self) {
+        let Some(d) = &self.row_drag else { return };
         match &d.backup {
             Backup::Queue(next) => {
                 let (id, dest) = (d.id.clone(), (List::Queue, next.map(RowId::Queue)));
@@ -408,9 +455,8 @@ impl Sakura {
         }
         if let Some(d) = &mut self.row_drag {
             d.dest = None;
+            d.changed_at = f32::INFINITY;
         }
-        self.drop_row();
-        true
     }
 
     /// Runs before each frame: scrolls the list while the pointer is near its edge.
@@ -420,9 +466,10 @@ impl Sakura {
             && !self.queue.upcoming().iter().any(|r| r.0 == *id)
         {
             self.row_drag = None;
+            self.goal = None;
         }
         let edge = f32::from(self.px(48.));
-        if let Some(d) = self.row_drag.as_mut().filter(|d| d.started) {
+        if let Some(d) = self.row_drag.as_mut().filter(|d| d.started && !d.away) {
             let dt = d.ticked.elapsed().as_secs_f32().min(0.05);
             d.ticked = Instant::now();
             let (y, name) = (d.pointer.y, d.scroll);
@@ -451,6 +498,9 @@ impl Sakura {
     /// The row under the pointer.
     pub fn floating_row(&self) -> Option<AnyElement> {
         let d = self.row_drag.as_ref().filter(|d| d.started)?;
+        if d.away {
+            return self.held_card(&Cargo::Song(self.held_song()?), d.pointer);
+        }
         // Over a folder that will take it, only the cover is left, clear of the folder's name.
         let small = !self.compact_rows() && d.dest.as_ref().is_some_and(|dest| self.waits(&d.id, dest));
         let compact = self.compact_rows() || small;
@@ -485,13 +535,13 @@ impl Sakura {
     /// While something is dragged, a sheet over the window keeps the cursor and stops hover effects.
     pub fn drag_sheet(&self, cx: &Cx) -> Option<AnyElement> {
         let cursor = match &self.drag {
-            _ if self.row_drag.as_ref().is_some_and(|d| d.started) => CursorStyle::ClosedHand,
+            _ if self.row_drag.as_ref().is_some_and(|d| d.started) || self.carry.as_ref().is_some_and(|c| c.started) => CursorStyle::ClosedHand,
             Some(Drag::Sidebar { .. } | Drag::Queue { .. }) => CursorStyle::ResizeColumn,
             Some(Drag::Seek(_)) => CursorStyle::ResizeLeftRight,
             _ => return None,
         };
         let wheel = cx.listener(|this, e: &ScrollEvent, window, cx| {
-            let Some(name) = this.row_drag.as_ref().map(|d| d.scroll) else { return };
+            let Some(name) = this.row_drag.as_ref().map(|d| d.scroll).or_else(|| this.carry.is_some().then_some("main")) else { return };
             let handle = this.scroll(name);
             let y = handle.offset().y + e.delta.pixel_delta(window.line_height()).y;
             handle.set_offset(point(handle.offset().x, y.max(-handle.max_offset().y.abs()).min(px(0.))));

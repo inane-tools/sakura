@@ -40,15 +40,16 @@ fn pieces_sung(read: &Reading, words: &[(&str, f32)]) -> Option<Vec<f32>> {
     sung.next().is_none().then_some(pieces)
 }
 
-/// Romaji under each word, like furigana below the line. A word and its romaji fill with `lit` as one, up to the
+/// Romaji under each word, like furigana below the line, or with `swap` the word under its romaji. A word and its romaji fill with `lit` as one, up to the
 /// same line across both: `sung` says how far.
-fn ruby(read: &Reading, size: f32, color: Hsla, sung: Vec<f32>, lit: Hsla, fade: &Fade) -> Div {
+fn ruby(read: &Reading, size: f32, color: Hsla, sung: Vec<f32>, lit: Hsla, fade: &Fade, swap: bool) -> Div {
     let pieces =
         read.pieces.iter().zip(sung).map(move |((text, romaji, space), k)| {
+            let (large, small) = if swap && !romaji.is_empty() { (romaji, text) } else { (text, romaji) };
             // Both are as wide as the wider one, with the letters in the middle.
             let part = |s: &String| Sung::new(s.clone(), color).across(k, lit).fading(fade);
-            col().text_center().when(*space, |d| d.mr(u(size * 0.3))).child(part(text)).when(!romaji.is_empty(), |d| {
-                d.child(div().text_size(u(size * 0.45)).line_height(u(size * 0.675)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(part(romaji)))
+            col().text_center().when(*space, |d| d.mr(u(size * 0.3))).child(part(large)).when(!romaji.is_empty(), |d| {
+                d.child(div().text_size(u(size * 0.45)).line_height(u(size * 0.675)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(part(small)))
             })
         });
     div().flex().flex_wrap().justify_center().children(pieces)
@@ -156,7 +157,7 @@ impl Sakura {
         let (size, leading) = if compact { (17., 1.375) } else { (if big { 30. } else { 20. }, 1.625) };
         let edge = if compact { 24. } else { (f32::from(self.scroll(key).bounds().size.height) / f32::from(self.rem) * 16. / 2. - 32.).max(40.) };
         self.follow_lyrics(key, active, edge, window);
-        let now = self.now();
+        let (now, swap) = (self.now(), self.settings.romaji_first);
         // All text in the list has to fade, so all of it is a `Sung`.
         let fade = Fade { list: self.scroll(key), reach: self.rem * ((if compact { 72. } else { 120. }) / 16.) };
         let sung = |text: SharedString, color: Hsla| Sung::new(text, color).fading(&fade);
@@ -199,7 +200,11 @@ impl Sakura {
             });
             let alone = pieces.is_none();
             let label: AnyElement = match pieces {
-                Some((read, sung)) => ruby(read, size, if on { th.z(200) } else { color }, sung, th.accent(), &fade).into_any_element(),
+                Some((read, sung)) => ruby(read, size, if on { th.z(200) } else { color }, sung, th.accent(), &fade, swap).into_any_element(),
+                _ if let Some(r) = read.filter(|_| swap) => {
+                    let line = sung(r.line.clone().into(), if on { th.z(200) } else { color });
+                    if on { line.filled(part, th.accent()) } else { line }.into_any_element()
+                }
                 _ if words => {
                     let sung = sung(line.words.iter().map(|w| w.text.as_str()).collect::<String>().into(), if on { th.z(200) } else { color });
                     if on { sung.words(&line.words, now, th.accent()) } else { sung }.into_any_element()
@@ -208,13 +213,8 @@ impl Sakura {
                 _ => sung(text, color).into_any_element(),
             };
             let below = read.filter(|_| alone).map(|r| {
-                div()
-                    .mt(u(size * 0.15))
-                    .text_size(u(size * 0.6))
-                    .line_height(u(size * 0.81))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .opacity(0.7)
-                    .child(sung(r.line.clone().into(), color))
+                let small = if swap { line.text.clone() } else { r.line.clone() };
+                div().mt(u(size * 0.15)).text_size(u(size * 0.6)).line_height(u(size * 0.81)).font_weight(FontWeight::SEMIBOLD).opacity(0.7).child(sung(small.into(), color))
             });
             let at = line.t;
             list = list.child(

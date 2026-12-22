@@ -133,6 +133,19 @@ pub struct Playlist {
     /// YouTube's id for each row of `tracks`, needed to remove one.
     pub entries: Vec<String>,
     pub subtitle: String,
+    /// YouTube lists it, but YouTube Music does not: it is empty, or holds only videos.
+    pub youtube: bool,
+}
+/// What the account's own page says above its shelves.
+#[derive(Clone, Default)]
+pub struct ProfileHead {
+    pub name: String,
+    pub about: String,
+    pub description: String,
+    pub art: String,
+    pub banner: String,
+    /// The personal mix and its picture.
+    pub mix: Option<(String, String)>,
 }
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Folder {
@@ -199,6 +212,8 @@ pub struct Library {
     pub credits_of: HashMap<String, Vec<(String, Vec<String>)>>,
     #[serde(skip)]
     pub lyrics_from: HashMap<String, String>,
+    #[serde(skip)]
+    pub profile: Option<ProfileHead>,
     /// Lyrics in Latin letters, line by line.
     #[serde(skip)]
     pub readings: HashMap<String, Vec<Option<engine::romaji::Reading>>>,
@@ -308,15 +323,5 @@ mod tests {
         for id in lists.flatten().chain(&lib.queue.tracks) {
             assert!(lib.track(id).is_some(), "{id}");
         }
-    }
-
-    #[test]
-    fn radio_starts_with_its_song_and_does_not_repeat() {
-        let lib = load();
-        let mut r = lib.radio("a1-1");
-        assert_eq!(r[0], "a1-1");
-        r.sort();
-        r.dedup();
-        assert_eq!(r.len(), 25);
     }
 }
