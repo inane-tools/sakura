@@ -222,7 +222,7 @@ pub fn player_button(id: impl Into<ElementId>, icon: Div, color: Hsla, hover: bo
     if hover { b.glow(move |s| s.text_color(white)) } else { b }
 }
 
-pub fn spinner(size: f32) -> AnimationElement<Div> {
+pub fn spinner(size: f32, colour: Hsla) -> AnimationElement<Div> {
     // Text can't be rotated, so a comet of dots stands in for the turning icon.
     let dots = 8;
     div().relative().flex_none().size(u(size)).with_animation("spin", Animation::new(Duration::from_millis(900)).repeat(), move |d, k| {
@@ -230,7 +230,7 @@ pub fn spinner(size: f32) -> AnimationElement<Div> {
             let a = std::f32::consts::TAU * i as f32 / dots as f32;
             let age = (k - i as f32 / dots as f32).rem_euclid(1.);
             let (r, s) = (size * 0.38, size * 0.14);
-            div().absolute().left(u(size / 2. + r * a.cos() - s / 2.)).top(u(size / 2. + r * a.sin() - s / 2.)).size(u(s)).rounded_full().bg(t().white(1. - age * 0.85))
+            div().absolute().left(u(size / 2. + r * a.cos() - s / 2.)).top(u(size / 2. + r * a.sin() - s / 2.)).size(u(s)).rounded_full().bg(colour.opacity(1. - age * 0.85))
         }))
     })
 }

@@ -3,6 +3,44 @@
 use crate::app::*;
 use crate::state::*;
 use gpui::{Point, Window, point, px};
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+thread_local! {
+    /// How long the last frame took to build, before its layout and paint.
+    pub static BUILT: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+}
+
+/// Draws the window `frames` times over and prints what a frame costs the interface's thread.
+fn bench(name: String, frames: usize, window: &Window, cx: &mut Cx) {
+    cx.spawn_in(window, async move |_, cx| {
+        let (mut built, mut whole) = (vec![], vec![]);
+        let begun = Instant::now();
+        for i in 0..frames + 10 {
+            if i > 12 && begun.elapsed() > Duration::from_secs(8) {
+                break;
+            }
+            // Between frames the app goes on as usual, so pictures and measured sizes arrive.
+            cx.background_executor().timer(Duration::from_millis(1)).await;
+            let took = cx.update(|window, cx| {
+                window.refresh();
+                let start = Instant::now();
+                window.draw(cx).clear(cx);
+                start.elapsed()
+            });
+            let Ok(took) = took else { return };
+            if i >= 10 {
+                built.push(BUILT.get());
+                whole.push(took);
+            }
+        }
+        built.sort();
+        whole.sort();
+        let (n, ms) = (whole.len(), |d: Duration| d.as_secs_f32() * 1000.);
+        println!("{name}: frame {:.2} ms (99%: {:.2}), of which building {:.2}", ms(whole[n / 2]), ms(whole[n * 99 / 100]), ms(built[n / 2]));
+    })
+    .detach();
+}
 
 fn pairs() -> Vec<(String, String)> {
     let text = std::env::var("SAKURA_SHOW").unwrap_or_default();
@@ -68,8 +106,31 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     });
                 }
             }
+            // Turns the mouse wheel: `wheel=800,400,-3` is one notch down at that place.
+            "wheel" => {
+                let n: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();
+                if let [x, y, lines] = n[..] {
+                    window.defer(cx, move |window, cx| {
+                        let event = gpui::ScrollEvent { position: point(px(x), px(y)), delta: gpui::ScrollDelta::Lines(point(0., lines)), ..Default::default() };
+                        window.dispatch_event(gpui::PlatformInput::Scroll(event), cx);
+                    });
+                }
+            }
             "compact" => app.settings.compact_sidebar = on,
             "log" => app.log_playing(&v),
+            // `5s:bench=NAME` measures frames; `many=5000` first makes every playlist and the queue that long.
+            "bench" => bench(v, 300, window, cx),
+            "many" => {
+                let n = v.parse().unwrap_or(1000);
+                let mut all: Vec<_> = app.lib.playlists.iter().flat_map(|p| p.tracks.clone()).collect();
+                all.sort();
+                let long: Vec<String> = all.into_iter().cycle().take(n).collect();
+                let lists: Vec<String> = app.lib.playlists.iter().map(|p| p.id.clone()).collect();
+                for id in lists {
+                    app.lib.playlists.get_mut(&id).expect("just listed").tracks = long.clone();
+                }
+                app.play(long, 0, None);
+            }
             "page" => app.go(match v.as_str() {
                 "explore" => Page::Explore,
                 "library" => Page::Library,
@@ -196,13 +257,14 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
             "drawer" => app.drawer = on,
             "open" => app.open_sections.extend(["integrations", "credits"]),
             "toast" => app.notice(v),
-            // Applied once the page has been laid out.
+            // Applied once the page has been laid out. `scroll=queue-list/900` moves another list than the page.
             "scroll" => {
-                let y: f32 = v.parse().unwrap_or(0.);
+                let (list, y) = v.split_once('/').unwrap_or(("main", &v));
+                let (list, y) = (list.to_owned(), y.parse().unwrap_or(0f32));
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(std::time::Duration::from_millis(if live().is_some() { 5000 } else { 700 })).await;
                     this.update(cx, |this, cx| {
-                        this.scroll("main").set_offset(point(px(0.), px(-y)));
+                        this.scroll(&list).set_offset(point(px(0.), px(-y)));
                         cx.notify();
                     })
                     .ok();

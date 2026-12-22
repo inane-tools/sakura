@@ -43,10 +43,23 @@ pub enum Drag {
 pub struct Smooth {
     handle: ScrollHandle,
     horizontal: bool,
-    from: f32,
     to: f32,
-    start: Instant,
-    secs: f32,
+    way: Way,
+}
+enum Way {
+    /// There in a set time.
+    Ease { from: f32, start: Instant, secs: f32 },
+    /// After the mouse wheel. Each notch moves the goal on, and the speed carries over. `shown` is `at` in whole pixels.
+    Wheel { at: f32, speed: f32, shown: f32, last: Instant },
+}
+
+/// A spring that comes to rest without swinging past, `dt` seconds on: where it is, and how fast.
+fn spring(at: f32, speed: f32, to: f32, dt: f32) -> (f32, f32) {
+    // Nearly there after an eighth of a second, about as in Chromium.
+    const STIFF: f32 = 28.;
+    let (off, left) = (at - to, (-STIFF * dt).exp());
+    let push = speed + STIFF * off;
+    (to + (off + push * dt) * left, (speed - STIFF * push * dt) * left)
 }
 
 /// Sizes for this frame, in layout pixels (see [`u`]).
@@ -78,16 +91,64 @@ impl Sakura {
         let (from, max): (f32, f32) = if horizontal { (off.x.into(), max.x.into()) } else { (off.y.into(), max.y.into()) };
         let mut list = self.smooth.borrow_mut();
         list.retain(|s| s.horizontal != horizontal || s.handle.bounds() != handle.bounds());
-        list.push(Smooth { handle, horizontal, from, to: to.clamp(-max.abs(), 0.), start: Instant::now(), secs });
+        let way = Way::Ease { from, start: Instant::now(), secs: if still() { 0. } else { secs } };
+        list.push(Smooth { handle, horizontal, to: to.clamp(-max.abs(), 0.), way });
+    }
+    /// Scrolls with the mouse wheel. GPUI's own scrollers jump by a whole notch at once, so ours only clip, and call this.
+    pub fn wheel(&self, key: &str, e: &ScrollEvent) {
+        let handle = self.scroll(key);
+        // A notch is three lines, and 100 pixels in Chromium.
+        let delta = e.delta.pixel_delta(px(100. / 3.));
+        let delta = f32::from(if delta.y.is_zero() { delta.x } else { delta.y });
+        let (now, max) = (f32::from(handle.offset().y), f32::from(handle.max_offset().y).abs());
+        let mut list = self.smooth.borrow_mut();
+        let same = |s: &Smooth| !s.horizontal && s.handle.bounds() == handle.bounds();
+        if e.delta.precise() || still() {
+            // Touchpads move smoothly by themselves.
+            list.retain(|s| !same(s));
+            return handle.set_offset(point(handle.offset().x, px((now + delta).clamp(-max, 0.))));
+        }
+        let goal = |from: f32| (((from + delta) * self.dots).round() / self.dots).clamp(-max, 0.);
+        if let Some(Smooth { to, way: Way::Wheel { at, .. }, .. }) = list.iter_mut().find(|s| same(s)) {
+            // Turned back, it doesn't first go on to where it was heading.
+            *to = goal(if (*to - *at) * delta < 0. { *at } else { *to });
+            return;
+        }
+        list.retain(|s| !same(s));
+        list.push(Smooth { handle, horizontal: false, to: goal(now), way: Way::Wheel { at: now, speed: 0., shown: now, last: Instant::now() } });
+    }
+    /// Where a sideways scroller is, or is on its way to.
+    pub fn scroll_goal(&self, key: &str) -> f32 {
+        let handle = self.scroll(key);
+        let list = self.smooth.borrow();
+        list.iter().find(|s| s.horizontal && s.handle.bounds() == handle.bounds()).map_or(handle.offset().x.into(), |s| s.to)
     }
     fn step_smooth(&self, window: &Window) {
         let mut list = self.smooth.borrow_mut();
-        list.retain(|s| {
-            let k = (s.start.elapsed().as_secs_f32() / s.secs).min(1.);
-            let v = px(s.from + (s.to - s.from) * (1. - (1. - k).powi(3)));
+        list.retain_mut(|s| {
             let off = s.handle.offset();
-            s.handle.set_offset(if s.horizontal { point(v, off.y) } else { point(off.x, v) });
-            k < 1.
+            let (v, more) = match &mut s.way {
+                Way::Ease { from, start, secs } => {
+                    let k = (start.elapsed().as_secs_f32() / *secs).min(1.);
+                    (*from + (s.to - *from) * (1. - (1. - k).powi(3)), k < 1.)
+                }
+                Way::Wheel { at, speed, shown, last } => {
+                    // Something else moved the list, such as its scrollbar.
+                    if (f32::from(off.y) - *shown).abs() > 1. {
+                        return false;
+                    }
+                    let max = f32::from(s.handle.max_offset().y).abs();
+                    s.to = s.to.clamp(-max, 0.);
+                    (*at, *speed) = spring(*at, *speed, s.to, last.elapsed().as_secs_f32());
+                    *last = Instant::now();
+                    let more = (*at - s.to).abs() * self.dots >= 0.5;
+                    // Between the screen's pixels, letters and boxes would round apart and tremble.
+                    *shown = if more { ((*at * self.dots).round() / self.dots).clamp(-max, 0.) } else { s.to };
+                    (*shown, more)
+                }
+            };
+            s.handle.set_offset(if s.horizontal { point(px(v), off.y) } else { point(off.x, px(v)) });
+            more
         });
         if !list.is_empty() {
             window.request_animation_frame();
@@ -197,20 +258,32 @@ impl Sakura {
     pub fn scroll_area(&self, key: &str, content: impl IntoElement, cx: &Cx) -> Div {
         // The page scrolls under the title bar, so its scrollbar starts below that.
         let inset = if key == "main" { f32::from(self.rem) * BAR_H / 16. } else { 0. };
+        let name = key.to_owned();
+        let wheel = cx.listener(move |this, e: &ScrollEvent, _, cx| {
+            this.wheel(&name, e);
+            cx.notify();
+        });
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
             .child(div().id(SharedString::from(format!("over-{key}"))).absolute().inset_0().glow(|s| s))
-            .child(div().id(SharedString::from(key.to_owned())).size_full().overflow_y_scroll().track_scroll(&self.scroll(key)).child(content))
+            .child(div().id(SharedString::from(key.to_owned())).size_full().overflow_y_hidden().track_scroll(&self.scroll(key)).on_scroll(wheel).child(content))
             .children(self.scrollbar(key, inset, cx))
     }
 
+    /// How large `n` of Cherry's pixels are drawn: GPUI rounds every length to the screen's own pixels.
+    pub fn drawn(&self, n: f32) -> f32 {
+        let whole = f32::from(self.rem) * n / 16. * self.dots;
+        // Halves go down, as they do there.
+        (whole - 0.5).ceil() / self.dots
+    }
     fn measure_layout(&mut self, window: &mut Window) {
         let scale = ZOOM_BASE * self.settings.zoom;
         self.rem = px(16. * scale);
         window.set_rem_size(self.rem);
+        self.dots = window.scale_factor();
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width) / scale, f32::from(size.height) / scale);
         let s = &self.settings;
@@ -300,7 +373,7 @@ impl Sakura {
         let mut all = self.pictures.borrow_mut();
         let (last, now) = all.entry(place).or_insert_with(|| (String::new(), id.to_owned()));
         // The old one stays until the new one is here, though not for a picture that never comes.
-        if now != id && (ready(id) || once(SharedString::from(format!("{place}-wait-{id}")), 3000., sine) >= 1.) {
+        if now != id && (ready(id) || waited(SharedString::from(format!("{place}-wait-{id}")), 3000.)) {
             *last = std::mem::replace(now, id.to_owned());
         }
         if last.is_empty() {
@@ -314,6 +387,9 @@ impl Sakura {
     }
     /// The slow pulse of placeholders, from 1 to 0.45 and back in 1.8 seconds.
     pub fn breath(&self) -> f32 {
+        if still() {
+            return 1.;
+        }
         again();
         let t = self.started.elapsed().as_secs_f32() / 1.8 % 1.;
         1. - 0.55 * sine(1. - (t * 2. - 1.).abs())
@@ -322,12 +398,14 @@ impl Sakura {
 
 impl Render for Sakura {
     fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
+        let start = Instant::now();
         begin_frame();
         let root = self.with_leavers(|this| this.build(window, cx));
         forget_hovers();
         if busy() {
             window.request_animation_frame();
         }
+        crate::show::BUILT.set(start.elapsed());
         root
     }
 }
@@ -620,5 +698,66 @@ mod tests {
         frame(cx);
         std::thread::sleep(std::time::Duration::from_millis(320));
         assert_eq!(glow_of("over-main"), 0.);
+    }
+}
+
+#[cfg(test)]
+mod scrolling {
+    use super::spring;
+    use crate::app::Sakura;
+    use crate::state::Page;
+    use gpui::{Entity, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
+    use std::time::Duration;
+
+    #[test]
+    fn the_wheel_moves_evenly_and_never_swings() {
+        let (mut at, mut speed, mut last) = (0f32, 0f32, 0f32);
+        for frame in 0..60 {
+            // A second notch while the first still moves.
+            let to = if frame < 5 { -100. } else { -200. };
+            let before = speed;
+            (at, speed) = spring(at, speed, to, 1. / 60.);
+            assert!(at <= last && at >= to, "back or past at {frame}: {at}");
+            assert!((speed - before).abs() < 1000., "a jolt at {frame}");
+            last = at;
+        }
+        assert!((at + 200.).abs() < 0.5);
+        // As far on any screen, however often it draws.
+        let steps = |n: u32| (0..n).fold((0., 0.), |(at, v), _| spring(at, v, -100., 0.1 / n as f32)).0;
+        assert!((steps(6) - steps(24)).abs() < 0.01);
+    }
+
+    fn turn(app: &Entity<Sakura>, cx: &mut VisualTestContext, delta: ScrollDelta) -> f32 {
+        cx.simulate_event(ScrollEvent { position: point(px(600.), px(400.)), delta, modifiers: Modifiers::default(), ..Default::default() });
+        offset(app, cx)
+    }
+    fn offset(app: &Entity<Sakura>, cx: &mut VisualTestContext) -> f32 {
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        app.update(cx, |s, _| s.scroll("main").offset().y.into())
+    }
+
+    #[gpui::test]
+    fn pages_scroll_smoothly(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        app.update(cx, |s, _| s.go(Page::Playlist("p1".into())));
+        assert_eq!(offset(&app, cx), 0.);
+        let at = turn(&app, cx, ScrollDelta::Lines(point(0., -3.)));
+        assert!(at > -60., "it jumped to {at}");
+        std::thread::sleep(Duration::from_millis(60));
+        let at = offset(&app, cx);
+        assert!(at < 0. && at > -100., "on its way at {at}");
+        // Another notch counts from where it was going.
+        turn(&app, cx, ScrollDelta::Lines(point(0., -3.)));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(offset(&app, cx), -200.);
+        // Touchpads are followed at once.
+        assert_eq!(turn(&app, cx, ScrollDelta::Pixels(point(px(0.), px(30.)))), -170.);
+        // It stops at the top.
+        turn(&app, cx, ScrollDelta::Lines(point(0., 30.)));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(offset(&app, cx), 0.);
+        assert!(app.update(cx, |s, _| s.smooth.borrow().is_empty()), "and leaves nothing running");
     }
 }

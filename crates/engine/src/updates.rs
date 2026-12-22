@@ -121,6 +121,14 @@ fn keep(setup: &Setup, from: &mut impl Read, folder: &Path, done: &AtomicU32) ->
     Ok(whole)
 }
 
+/// Deletes what an update left behind: the installer is as large as the program itself.
+pub fn tidy(folder: &Path) {
+    for name in ["setup.exe", "setup.part"] {
+        // While it still runs it can't be deleted. The next check for updates tries again.
+        _ = std::fs::remove_file(folder.join(name));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

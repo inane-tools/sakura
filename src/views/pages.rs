@@ -167,8 +167,7 @@ impl Sakura {
                 .on_click(act(cx, move |s, _, _| s.go(Page::Playlist(id.clone()))))
                 .into_any_element()
         });
-        let buttons =
-            row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, _| s.notice("Profile link copied."))));
+        let buttons = row().gap(u(8.)).child(self.wide_button("profile-share", "Share", ph("share-network", 18.), false).on_click(act(cx, |s, _, cx| s.share_profile(cx))));
         let text = self.collection_heading("Profile", &me.name, std::slice::from_ref(&me.handle), None, "", Some(buttons));
         let keys = |kind: &str, ids: Vec<&String>| ids.into_iter().map(|i| format!("{kind}:{i}")).collect::<Vec<_>>();
         let songs: Vec<String> = self.lib.tracks.iter().step_by(6).take(16).map(|t| format!("song:{}", t.id)).collect();
@@ -209,7 +208,7 @@ impl Sakura {
             buttons = buttons.child(nav_button("page-more", 40., ph("dots-three", 18.)).tooltip(tip("Playlist actions")).on_click(open));
         } else {
             let id = id.to_owned();
-            let saved = self.lib.sidebar.contains(&id) || self.lib.folders.iter().any(|f| f.playlists.contains(&id));
+            let saved = self.is_saved(&id);
             buttons = buttons.child(
                 nav_button("page-save", 40., phx("bookmark-simple", 18., saved))
                     .when(saved, |d| d.text_color(th.accent2()))

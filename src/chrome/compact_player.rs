@@ -11,6 +11,9 @@ use gpui::*;
 impl Sakura {
     /// The accent circle with play or pause.
     pub fn play_button(&self, id: &'static str, size: f32, cx: &Cx) -> Stateful<Div> {
+        // Short waits don't show.
+        let slow = self.playing && self.frozen && waited(SharedString::from(format!("{id}-wait")), 300.);
+        let icon = if slow { spinner(20., WHITE.solid()).into_any_element() } else { phf(if self.playing { "pause" } else { "play" }, 20.).into_any_element() };
         centre()
             .id(id)
             .flex_none()
@@ -20,7 +23,7 @@ impl Sakura {
             .text_color(WHITE.solid())
             .cursor_pointer()
             .tooltip(tip(if self.playing { "Pause" } else { "Play" }))
-            .child(phf(if self.playing { "pause" } else { "play" }, 20.))
+            .child(icon)
             .on_click(act(cx, |s, _, _| s.toggle_play()))
     }
 

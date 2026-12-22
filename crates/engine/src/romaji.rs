@@ -1,9 +1,14 @@
 //! Japanese lyrics in Latin letters, word by word.
-use lindera::dictionary::load_dictionary;
 use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
+use lindera_dictionary::LinderaResult;
+use lindera_dictionary::dictionary::{
+    Dictionary, character_definition::CharacterDefinition, connection_cost_matrix::ConnectionCostMatrix, metadata::Metadata, prefix_dictionary::PrefixDictionary,
+    unknown_dictionary::UnknownDictionary,
+};
 use regex_lite::Regex;
 use std::borrow::Cow;
+use std::sync::Arc;
 use std::sync::LazyLock;
 use wana_kana::ConvertJapanese;
 
@@ -127,9 +132,26 @@ fn read(tokens: Vec<Token>) -> Option<Reading> {
     Some(Reading { pieces, line })
 }
 
+/// The dictionary `build.rs` made, read in place from the program file.
+fn dictionary() -> LinderaResult<Dictionary> {
+    macro_rules! file {
+        ($name:literal) => {
+            &include_bytes!(concat!(env!("OUT_DIR"), "/ipadic/", $name))[..]
+        };
+    }
+    let words = PrefixDictionary::load(file!("dict.trie"), file!("dict.valsidx"), file!("dict.vals"), file!("short.wordsidx"), file!("short.words"))?;
+    Ok(Dictionary {
+        prefix_dictionary: Arc::new(words),
+        connection_cost_matrix: Arc::new(ConnectionCostMatrix::load(file!("matrix.mtx"))?),
+        character_definition: Arc::new(CharacterDefinition::load(file!("char_def.bin"))?),
+        unknown_dictionary: Arc::new(UnknownDictionary::load(file!("unk.bin"))?),
+        metadata: Arc::new(Metadata::load(file!("metadata.json"))?),
+    })
+}
+
 /// Reads each line; none for a line with no Japanese. The dictionary is only open meanwhile.
 pub fn read_lines(lines: &[String]) -> Option<Vec<Option<Reading>>> {
-    let segmenter = Segmenter::new(Mode::Normal, load_dictionary("embedded://ipadic").ok()?, None);
+    let segmenter = Segmenter::new(Mode::Normal, dictionary().ok()?, None);
     let read = |line: &String| {
         if !japanese(line) {
             return None;
@@ -139,7 +161,8 @@ pub fn read_lines(lines: &[String]) -> Option<Vec<Option<Reading>>> {
             let text = t.surface.to_string();
             let d = t.details();
             let at = |i: usize| d.get(i).map_or(String::new(), |s| (*s).to_owned());
-            Token { text, kind: at(0), detail: at(1), base: at(6), reading: at(7) }
+            // As `build.rs` orders them. Words that are not in the dictionary have a `*` for the last two.
+            Token { text, kind: at(0), detail: at(1), base: at(2), reading: at(3) }
         };
         read(tokens.into_iter().map(token).collect())
     };

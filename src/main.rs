@@ -37,6 +37,8 @@ use std::borrow::Cow;
 #[derive(rust_embed::RustEmbed)]
 #[folder = "assets"]
 #[exclude = "mock/*"]
+// The made-up library's pictures, for tests and screenshots.
+#[cfg_attr(not(any(debug_assertions, feature = "made-up")), exclude = "art/*")]
 pub struct Assets;
 
 impl AssetSource for Assets {

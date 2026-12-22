@@ -216,7 +216,7 @@ impl Sakura {
         }
     }
     pub fn pick_panel(&mut self, panel: Panel) {
-        self.panel = panel;
+        (self.panel, self.picked) = (panel, panel);
         self.show.stand_in = false;
         // The choice holds for this song.
         self.show.stood_in_for = self.queue.now();

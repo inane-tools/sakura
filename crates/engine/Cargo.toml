@@ -18,9 +18,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls", "gzip", "json"] }
 cpal = "0.18"
-# Japanese words and readings for romanized lyrics. The dictionary is in the program file,
-# so only the parts in use take up memory.
-lindera = { version = "7.4", default-features = false, features = ["embed-ipadic"] }
+# Japanese words and readings for romanized lyrics. The dictionary, made by `build.rs`, is in the program
+# file, so only the parts in use take up memory.
+lindera = { version = "7.4", default-features = false }
+lindera-dictionary = { version = "7.4", default-features = false }
 md-5 = "0.11"
 regex-lite = "0.1"
 sha1 = "0.11"
@@ -39,3 +40,6 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
 ] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[build-dependencies]
+lindera-dictionary = { version = "7.4", default-features = false, features = ["build_rs"] }

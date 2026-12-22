@@ -45,6 +45,17 @@ impl Sakura {
         }
     }
 
+    /// How wide the bar is. With the window buttons in it, it runs on over the pinned queue.
+    fn bar_width(&self, controls: bool) -> f32 {
+        let l = self.lay;
+        l.w - l.left - if controls { 0. } else { l.right + l.queue }
+    }
+    /// The open page's `kind:id`, if the bar has room for its buttons. They depend on the whole bar rather than
+    /// on what is left beside them, so hiding them can't make room for them again.
+    fn bar_actions(&self, controls: bool) -> Option<String> {
+        self.page_key().filter(|_| self.bar_width(controls) >= 640.)
+    }
+
     pub fn titlebar(&self, window: &Window, cx: &Cx) -> Div {
         let (th, l) = (t(), self.lay);
         let (gated, over) = (self.gate.is_some(), self.expanded);
@@ -120,7 +131,9 @@ impl Sakura {
                 .when(can, |d| d.cursor_pointer().glow(move |s| s.bg(fill_hover)).on_click(act(cx, |s, _, _| s.back())));
             let mut pill = row().min_w_0().h(u(32.)).max_w(u(448.)).gap(u(4.)).rounded_full().bg(fill).occlude().child(back);
             // Without room for a readable title the pill is just the Back button.
-            let room = l.w - l.left - if controls { 138. } else { l.right + l.queue } - 100.;
+            let buttons = self.bar_actions(controls).map_or(0., |key| if key.starts_with("playlist:") { 116. } else { 78. });
+            let toggle = if l.queue_fits { 40. } else { 0. };
+            let room = self.bar_width(controls) - 56. - buttons - toggle - if controls { 138. } else { 4. };
             if !over && room > 300. {
                 let h = self.heading();
                 let mark = match &h.art {
@@ -156,7 +169,7 @@ impl Sakura {
         if over {
             right = right.flex_1().child(self.video_controls(cx));
         } else if !gated {
-            if let Some(key) = self.page_key().filter(|_| l.w - l.left - l.right - l.queue > 640.) {
+            if let Some(key) = self.bar_actions(controls) {
                 let (k1, k2) = (key.clone(), key.clone());
                 let mut actions = row().flex_none().gap(u(6.)).occlude();
                 actions = actions
@@ -168,19 +181,23 @@ impl Sakura {
                             .on_click(act(cx, move |s, _, _| s.play_key(&k2, true))),
                     );
                 let (kind, id) = split(&key);
-                if kind != "artist" {
-                    let pinned = self.lib.pins.contains(&key);
-                    let owned = kind == "playlist" && self.lib.playlist(id).is_some_and(|p| p.owned);
+                // Only playlists have a third button, the same one as on their page.
+                if kind == "playlist" {
+                    let owned = self.lib.playlist(id).is_some_and(|p| p.owned);
                     let (key, id) = (key.clone(), id.to_owned());
                     actions = actions.child(if owned {
-                        nav_button("bar-edit", 32., ph("pencil-simple", 16.))
-                            .tooltip(tip("Edit details"))
-                            .on_click(act(cx, move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(id.clone()), w, cx)))
+                        let open = cx.listener(move |this, e: &ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.menu = Some(crate::app::Menu { at: e.position(), key: key.clone(), playlist: None });
+                            cx.notify();
+                        });
+                        nav_button("bar-more", 32., ph("dots-three", 16.)).tooltip(tip("Playlist actions")).on_click(open)
                     } else {
-                        nav_button("bar-save", 32., phx("bookmark-simple", 16., pinned))
-                            .when(pinned, |d| d.text_color(th.accent2()))
-                            .tooltip(tip(if pinned { "Remove from library" } else { "Save to library" }))
-                            .on_click(act(cx, move |s, _, _| s.lib.toggle_pin(&key)))
+                        let saved = self.is_saved(&id);
+                        nav_button("bar-save", 32., phx("bookmark-simple", 16., saved))
+                            .when(saved, |d| d.text_color(th.accent2()))
+                            .tooltip(tip(if saved { "Remove from library" } else { "Save to library" }))
+                            .on_click(act(cx, move |s, _, _| s.toggle_saved(&id)))
                     });
                 }
                 right = right.child(actions);
@@ -295,5 +312,26 @@ impl Sakura {
                     .on_click(act(cx, |s, _, _| s.toggle_popup(Popup::Account))),
             )
             .children(self.account_menu(cx))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Sakura;
+    use crate::state::Page;
+    use gpui::{TestAppContext, px, size};
+
+    #[gpui::test]
+    fn page_buttons_go_by_the_width_of_the_bar(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        app.update(cx, |s, _| s.go(Page::Playlist("p2".into())));
+        for width in (500..1600).step_by(20) {
+            cx.simulate_resize(size(px(width as f32), px(800.)));
+            app.update(cx, |s, _| {
+                let l = s.lay;
+                assert_eq!(s.bar_actions(true).is_some(), l.w - l.left >= 640., "the queue is under the bar, at {width}");
+                assert_eq!(s.bar_actions(false).is_some(), l.w - l.left - l.right - l.queue >= 640., "the bar ends at the queue, at {width}");
+            });
+        }
     }
 }

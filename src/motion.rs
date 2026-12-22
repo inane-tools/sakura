@@ -54,6 +54,15 @@ thread_local! {
     static TWEENS: RefCell<HashMap<ElementId, Tween>> = RefCell::default();
     static FRAME: Cell<u64> = const { Cell::new(1) };
     static BUSY: Cell<bool> = const { Cell::new(false) };
+    static STILL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether the system asks for no movement: everything is then at its end at once.
+pub fn still() -> bool {
+    STILL.get()
+}
+pub fn set_still(on: bool) {
+    STILL.set(on);
 }
 
 /// Called before a frame is built.
@@ -74,6 +83,13 @@ pub fn busy() -> bool {
 
 /// The eased value of `to`. What wasn't there in the last frame starts at `start`.
 pub fn tween_from(id: impl Into<ElementId>, start: f32, to: f32, ms: f32, curve: Curve) -> f32 {
+    timed(id, start, to, if still() { 0. } else { ms }, curve)
+}
+/// Whether something has gone on for this long: it is asked for in every frame meanwhile.
+pub fn waited(id: impl Into<ElementId>, ms: f32) -> bool {
+    timed(id, 0., 1., ms, |t| t) >= 1.
+}
+fn timed(id: impl Into<ElementId>, start: f32, to: f32, ms: f32, curve: Curve) -> f32 {
     let frame = FRAME.get();
     TWEENS.with_borrow_mut(|all| {
         let t = all.entry(id.into()).or_insert_with(|| Tween { from: start, to: start, at: Instant::now(), ms: 0., curve, frame });
@@ -244,7 +260,7 @@ pub fn forget_hovers() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Keep, again, begin_frame, blend, busy, cubic_out, glide, once, sine, tween};
+    use super::{Keep, again, begin_frame, blend, busy, cubic_out, glide, once, set_still, sine, tween, waited};
     use gpui::{Hsla, Rgba};
     use std::time::Duration;
 
@@ -280,6 +296,18 @@ mod tests {
         assert!(!busy());
         again();
         assert!(busy());
+    }
+
+    #[test]
+    fn without_movement_everything_is_there_at_once() {
+        set_still(true);
+        begin_frame();
+        assert_eq!((once("still", 500., cubic_out), tween("other", 0., 500., glide)), (1., 0.));
+        begin_frame();
+        assert_eq!(tween("other", 1., 500., glide), 1.);
+        // Waiting is not movement.
+        assert!(!waited("wait", 500.));
+        set_still(false);
     }
 
     #[test]

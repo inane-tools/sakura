@@ -7,11 +7,11 @@ use gpui::{RenderImage, Window};
 use image::DynamicImage;
 use image::imageops::FilterType;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// The size that stands for a blurred copy.
@@ -21,13 +21,50 @@ const KEPT: usize = 32 << 20;
 /// Downloaded files kept on disk, in bytes.
 const KEPT_FILES: u64 = 64 << 20;
 const WORKERS: usize = 4;
+/// Pictures that may wait to be loaded. Scrolling far passes many that are never looked at.
+const QUEUED: usize = 300;
+/// Downloads after which the folder is looked over again.
+const TIDY_EVERY: u64 = 500;
 
 /// Above this many pixels a picture may follow a window being resized, so sizes are fetched one at a time.
 const LARGE: u32 = 300;
 
 type Key = (String, u32);
+/// The pictures still to load.
+#[derive(Default)]
+struct Jobs {
+    /// Each with the last frame that wanted to draw it.
+    list: Mutex<VecDeque<(Key, Arc<AtomicU64>)>>,
+    more: Condvar,
+}
+impl Jobs {
+    /// Adds one, and gives back the ones there is no more room for.
+    fn add(&self, key: Key, wanted: Arc<AtomicU64>) -> Vec<Key> {
+        let mut list = self.list.lock().unwrap();
+        list.push_back((key, wanted));
+        let mut passed = vec![];
+        while list.len() > QUEUED {
+            let oldest = (0..list.len()).min_by_key(|i| list[*i].1.load(Ordering::Relaxed)).unwrap_or(0);
+            passed.extend(list.remove(oldest).map(|j| j.0));
+        }
+        self.more.notify_one();
+        passed
+    }
+    /// What is on screen comes first, in the order it was asked for.
+    fn next(&self) -> Key {
+        let mut list = self.list.lock().unwrap();
+        loop {
+            let first = (0..list.len()).max_by_key(|i| (list[*i].1.load(Ordering::Relaxed), std::cmp::Reverse(*i)));
+            if let Some((key, _)) = first.and_then(|i| list.remove(i)) {
+                return key;
+            }
+            list = self.more.wait(list).unwrap();
+        }
+    }
+}
+
 enum Slot {
-    Waiting,
+    Waiting(Arc<AtomicU64>),
     Ready { image: Arc<RenderImage>, bytes: usize, used: Instant },
     Failed(Instant),
 }
@@ -39,7 +76,8 @@ struct Covers {
     slots: HashMap<Key, Slot>,
     colours: HashMap<String, Option<Rgb>>,
     failed: HashSet<String>,
-    jobs: Option<Sender<Key>>,
+    jobs: Option<Arc<Jobs>>,
+    frame: u64,
     bytes: usize,
     /// Device pixels per layout pixel.
     scale: f32,
@@ -47,7 +85,7 @@ struct Covers {
 }
 thread_local! {
     // Only the interface's thread draws.
-    static COVERS: RefCell<Covers> = RefCell::new(Covers { slots: HashMap::new(), colours: HashMap::new(), failed: HashSet::new(), jobs: None, bytes: 0, scale: 1., old: vec![] });
+    static COVERS: RefCell<Covers> = RefCell::new(Covers { slots: HashMap::new(), colours: HashMap::new(), failed: HashSet::new(), jobs: None, frame: 0, bytes: 0, scale: 1., old: vec![] });
 }
 
 pub fn is_web(art: &str) -> bool {
@@ -56,17 +94,16 @@ pub fn is_web(art: &str) -> bool {
 
 /// Starts the download threads. Each finished picture is sent to `done`; hand it to [`store`].
 pub fn start(client: &Arc<Client>, folder: &Path, done: &UnboundedSender<Loaded>) {
-    let (jobs, queue) = channel();
-    let queue = Arc::new(Mutex::new(queue));
+    let (jobs, fetched) = (Arc::new(Jobs::default()), Arc::new(AtomicU64::new(0)));
     let folder = folder.join("covers");
     _ = std::fs::create_dir_all(&folder);
     for i in 0..WORKERS {
-        let (queue, client, folder, done) = (queue.clone(), client.clone(), folder.clone(), done.clone());
+        let (jobs, fetched, client, folder, done) = (jobs.clone(), fetched.clone(), client.clone(), folder.clone(), done.clone());
         std::thread::spawn(move || {
             if i == 0 {
                 tidy(&folder);
             }
-            work(&queue, &client, &folder, &done);
+            work(&jobs, &fetched, &client, &folder, &done);
         });
     }
     COVERS.with_borrow_mut(|c| c.jobs = Some(jobs));
@@ -86,10 +123,19 @@ fn tidy(folder: &Path) {
     }
 }
 
-fn work(queue: &Mutex<Receiver<Key>>, client: &Client, folder: &Path, done: &UnboundedSender<Loaded>) {
+/// Notes that a file is still in use, about once a day, so that `tidy` keeps it.
+fn touch(file: &Path) {
+    let old = |m: std::fs::Metadata| m.modified().ok()?.elapsed().ok().filter(|age| age.as_secs() > 24 * 60 * 60);
+    if std::fs::metadata(file).ok().and_then(old).is_some()
+        && let Ok(file) = std::fs::File::options().append(true).open(file)
+    {
+        _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+fn work(jobs: &Jobs, fetched: &AtomicU64, client: &Client, folder: &Path, done: &UnboundedSender<Loaded>) {
     loop {
-        let job = queue.lock().unwrap().recv();
-        let Ok(key) = job else { return };
+        let key = jobs.next();
         let blur = key.1 == BLUR;
         let px = if blur { 96 } else { key.1 };
         // Downloaded in a few sizes only, so one file serves several places.
@@ -99,11 +145,17 @@ fn work(queue: &Mutex<Receiver<Key>>, client: &Client, folder: &Path, done: &Unb
             url.hash(&mut hash);
             let file = folder.join(format!("{:016x}", hash.finish()));
             let saved = std::fs::read(&file).ok();
+            if saved.is_some() {
+                touch(&file);
+            }
             let fresh = saved.is_none();
             let bytes = saved.or_else(|| client.bytes(url).ok())?;
             let picture = decode(&bytes, px, blur)?;
             if fresh {
                 _ = std::fs::write(&file, &bytes);
+                if fetched.fetch_add(1, Ordering::Relaxed) % TIDY_EVERY == TIDY_EVERY - 1 {
+                    tidy(folder);
+                }
             }
             Some(picture)
         });
@@ -209,7 +261,7 @@ pub fn get(url: &str, px: f32) -> Option<Arc<RenderImage>> {
     COVERS.with_borrow_mut(|c| {
         let want = (px * c.scale).round().max(1.) as u32;
         // While another size of a large one is on its way, this one waits its turn: its arrival redraws.
-        let busy = want > LARGE && c.slots.iter().any(|(k, s)| k.0 == url && k.1 > LARGE && k.1 != want && matches!(s, Slot::Waiting));
+        let busy = want > LARGE && c.slots.iter().any(|(k, s)| k.0 == url && k.1 > LARGE && k.1 != want && matches!(s, Slot::Waiting(_)));
         if let Some(found) = c.want((url.to_owned(), want), !busy) {
             return Some(found);
         }
@@ -235,12 +287,15 @@ impl Covers {
                 *used = Instant::now();
                 return Some(image.clone());
             }
-            Some(Slot::Waiting) => {}
+            Some(Slot::Waiting(wanted)) => wanted.store(self.frame, Ordering::Relaxed),
             Some(Slot::Failed(at)) if at.elapsed() < Duration::from_secs(60) => {}
             _ => {
                 if let Some(jobs) = self.jobs.as_ref().filter(|_| ask) {
-                    _ = jobs.send(key.clone());
-                    self.slots.insert(key, Slot::Waiting);
+                    let wanted = Arc::new(AtomicU64::new(self.frame));
+                    self.slots.insert(key.clone(), Slot::Waiting(wanted.clone()));
+                    for passed in jobs.add(key, wanted) {
+                        self.slots.remove(&passed);
+                    }
                 }
             }
         }
@@ -311,6 +366,7 @@ pub fn begin_frame(window: &mut Window) {
     let scale = window.scale_factor() * f32::from(window.rem_size()) / 16.;
     let old = COVERS.with_borrow_mut(|c| {
         c.scale = scale;
+        c.frame += 1;
         std::mem::take(&mut c.old)
     });
     for image in old {
@@ -348,6 +404,20 @@ mod tests {
         let small = shrink(half.into(), 16, 16).into_rgba8();
         let rim: Vec<_> = small.pixels().filter(|p| p.0[3] > 8 && p.0[3] < 250).collect();
         assert!(!rim.is_empty() && rim.iter().all(|p| p.0[0].abs_diff(250) < 4 && p.0[1].abs_diff(100) < 4), "{rim:?}");
+    }
+
+    /// After a long scroll, what is in view must not wait for everything that was passed.
+    #[test]
+    fn pictures_in_view_come_first() {
+        let jobs = Jobs::default();
+        let key = |i: u64| (format!("https://x/{i}"), 40);
+        let wanted: Vec<_> = (0..QUEUED as u64 + 2).map(|i| Arc::new(AtomicU64::new(i / 10))).collect();
+        let passed: Vec<_> = wanted.iter().enumerate().flat_map(|(i, w)| jobs.add(key(i as u64), w.clone())).collect();
+        assert_eq!(passed, [key(0), key(1)], "the ones seen longest ago make room");
+        // One from early on is still on screen.
+        wanted[5].store(1000, Ordering::Relaxed);
+        assert_eq!([jobs.next(), jobs.next(), jobs.next()], [key(5), key(300), key(301)]);
+        assert_eq!(jobs.next(), key(290));
     }
 
     #[test]

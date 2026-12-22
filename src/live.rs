@@ -21,7 +21,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const STATE: &str = "state.json";
@@ -110,6 +110,9 @@ pub struct Live {
     pub channels: Vec<Channel>,
     /// When to write the state to disk next.
     save_at: Option<Instant>,
+    /// Counts the saves, and which one was written last: a slow older one must not undo a newer one.
+    saves: u64,
+    written: Arc<Mutex<u64>>,
     pub cache: PathBuf,
     /// Covers the user just set, with what was there before. YouTube shows the old one for a while.
     new_covers: HashMap<String, (String, String)>,
@@ -130,6 +133,9 @@ struct Saved {
     muted: bool,
     shuffle: bool,
     repeat: Option<Repeat>,
+    queue_tab: Option<Tab>,
+    panel: Option<Panel>,
+    library_sorted: bool,
     queue: Vec<String>,
     current: usize,
     position: f32,
@@ -406,6 +412,8 @@ impl Sakura {
             sign_in: None,
             channels: vec![],
             save_at: None,
+            saves: 0,
+            written: Arc::default(),
             stored: 0,
             cache,
             clear_armed: None,
@@ -414,6 +422,7 @@ impl Sakura {
             new_covers: HashMap::new(),
         };
         live.count_stored();
+        self.queue_tab = Tab::Queue;
         if let Some(s) = store::load::<Saved>(&live.folder.join(STATE)) {
             live.channels.clone_from(&s.channel_ids);
             self.restore(s);
@@ -421,9 +430,13 @@ impl Sakura {
         self.live = Some(live);
         self.gate = (!signed_in).then_some(if self.gate_accepted { Gate::SignIn } else { Gate::Disclaimer });
         self.greeting = self.make_greeting();
-        self.queue_tab = Tab::Queue;
         cx.on_app_quit(|this, _| {
-            this.save_state();
+            // There is no later: the app ends when this returns.
+            if let Some(save) = this.state_to_save()
+                && let Err(e) = save()
+            {
+                eprintln!("{e}");
+            }
             async {}
         })
         .detach();
@@ -450,14 +463,37 @@ impl Sakura {
         self.gate_accepted = s.accepted;
         (self.volume, self.muted, self.shuffle) = (s.volume.clamp(0., 1.), s.muted, s.shuffle);
         self.repeat = s.repeat.unwrap_or(Repeat::Off);
+        self.queue_tab = s.queue_tab.unwrap_or(self.queue_tab);
+        self.picked = s.panel.unwrap_or(Panel::Art);
+        (self.panel, self.library_sorted) = (self.picked, s.library_sorted);
         let known: Vec<String> = s.queue.into_iter().filter(|t| self.lib.track(t).is_some()).collect();
         self.queue = Queue::new(known, s.current, s.source);
         self.position = s.position.clamp(0., self.duration());
     }
 
-    pub fn save_state(&mut self) {
-        let Some(live) = &mut self.live else { return };
+    /// Writes everything down, without holding up the interface.
+    pub fn save_state(&mut self, cx: &mut Cx) {
+        let Some(save) = self.state_to_save() else { return };
+        let (send, answer) = oneshot::channel();
+        std::thread::spawn(move || _ = send.send(save()));
+        cx.spawn(async move |this, cx| {
+            if let Ok(Err(e)) = answer.await {
+                this.update(cx, |this, cx| {
+                    this.record("storage", e);
+                    cx.notify();
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+    /// A copy of what is worth keeping, and the job of writing it.
+    fn state_to_save(&mut self) -> Option<impl FnOnce() -> std::result::Result<(), String> + Send + use<>> {
+        let live = self.live.as_mut()?;
         live.save_at = None;
+        live.saves += 1;
+        let (number, written) = (live.saves, live.written.clone());
+        let live = &*live;
         let lib = &self.lib;
         let queue: Vec<String> = self.queue.items.iter().map(|i| i.1.clone()).collect();
         // Only what the queue, pins and sidebar mention is kept, not all that was ever seen.
@@ -488,6 +524,9 @@ impl Sakura {
             muted: self.muted,
             shuffle: self.shuffle,
             repeat: Some(self.repeat),
+            queue_tab: Some(self.queue_tab),
+            panel: Some(self.picked),
+            library_sorted: self.library_sorted,
             queue,
             current: self.queue.current,
             position: self.position,
@@ -506,9 +545,14 @@ impl Sakura {
             albums,
         };
         let path = live.folder.join(STATE);
-        if let Err(e) = store::save(&path, &saved) {
-            self.record("storage", format!("Could not save {}: {e}", path.display()));
-        }
+        Some(move || {
+            let mut written = written.lock().unwrap();
+            if *written > number {
+                return Ok(());
+            }
+            *written = number;
+            store::save(&path, &saved).map_err(|e| format!("Could not save {}: {e}", path.display()))
+        })
     }
 
     // ---- Asking ----
@@ -604,6 +648,10 @@ impl Sakura {
 
     /// Four times a second.
     pub fn live_tick(&mut self, cx: &mut Cx) {
+        // Followed as it changes, like the light or dark theme.
+        let still = crate::os::wants_still();
+        crate::motion::set_still(still);
+        cx.set_reduce_motion(still);
         self.poll_player(cx);
         self.settle(cx);
         self.tick_search(cx);
@@ -611,7 +659,7 @@ impl Sakura {
         self.sync_os(cx);
         let Some(live) = &self.live else { return };
         if live.save_at.is_some_and(|at| at <= Instant::now()) {
-            self.save_state();
+            self.save_state(cx);
             // While playing, the position is worth saving now and then too.
             if self.playing
                 && let Some(live) = &mut self.live
@@ -969,7 +1017,7 @@ impl Sakura {
         let (now, track) = (self.queue.now(), self.queue.track().map(str::to_owned));
         let media = track.as_deref().map(|t| self.media_of(t));
         let (wants_video, position) = (self.wants_video(), self.now());
-        let volume = if self.muted { 0. } else { self.volume };
+        let volume = self.loudness();
         let Some(live) = &mut self.live else { return };
         if (live.sent_volume - volume).abs() > f32::EPSILON {
             live.sent_volume = volume;
@@ -1506,7 +1554,7 @@ impl Sakura {
         self.greeting = self.make_greeting();
         self.load_library(cx);
     }
-    pub fn sign_out(&mut self) {
+    pub fn sign_out(&mut self, cx: &mut Cx) {
         self.playing = false;
         self.queue = Queue::new(vec![], 0, None);
         self.sync_player();
@@ -1518,7 +1566,7 @@ impl Sakura {
         self.lib = Library { account: guest(), channels: vec![guest()], ..Default::default() };
         (self.channel, self.page) = (0, Page::Home);
         self.gate = Some(Gate::SignIn);
-        self.save_state();
+        self.save_state(cx);
     }
 }
 
@@ -1596,7 +1644,7 @@ impl Sakura {
         }
         self.notice("Cache cleared.");
     }
-    pub fn clear_everything(&mut self) {
+    pub fn clear_everything(&mut self, cx: &mut Cx) {
         let Some(live) = &mut self.live else { return self.notice("Nothing is stored yet, so there is nothing to clear.") };
         if live.clear_armed.take().is_none_or(|at| at.elapsed() > Duration::from_secs(6)) {
             live.clear_armed = Some(Instant::now());
@@ -1606,7 +1654,7 @@ impl Sakura {
         self.clear_lastfm();
         self.settings = Settings::default();
         self.gate_accepted = false;
-        self.sign_out();
+        self.sign_out(cx);
         self.gate = Some(Gate::Disclaimer);
     }
 }

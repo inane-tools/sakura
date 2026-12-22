@@ -17,6 +17,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+/// Whether "Animation effects" is off in Windows' settings.
+#[cfg(windows)]
+pub fn wants_still() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW};
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: this query writes one BOOL, which `on` is.
+    let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    asked.is_ok() && !on.as_bool()
+}
+#[cfg(not(windows))]
+pub fn wants_still() -> bool {
+    false
+}
+
 /// A song paused this long is no longer shown as being listened to.
 const FORGOTTEN: Duration = Duration::from_secs(60);
 /// Windows does not move the media panel's clock itself.
@@ -510,7 +524,11 @@ impl Sakura {
         self.update = Update::Checking;
         self.aside(
             cx,
-            || engine::updates::check(VERSION),
+            || {
+                // Nothing is being fetched or waiting here, so an installer that is there has done its work.
+                engine::updates::tidy(&store::folder(true).join("update"));
+                engine::updates::check(VERSION)
+            },
             |this, answer, _| {
                 this.update = match answer {
                     Ok(Some(r)) => Update::Found(r),

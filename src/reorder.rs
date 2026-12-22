@@ -121,7 +121,7 @@ impl Element for Slide {
                     let from = if s.epoch == epoch { s.off } else { s.drawn - y - carried };
                     // A slow frame must not skip the movement.
                     let dt = now.duration_since(s.at).as_secs_f32().min(0.034);
-                    from * (-dt * 18.).exp()
+                    if crate::motion::still() { 0. } else { from * (-dt * 18.).exp() }
                 }
                 _ => 0.,
             };
@@ -180,7 +180,7 @@ impl Sakura {
         self.row_drag.as_ref().is_some_and(|d| d.started && matches!(&d.dest, Some((List::In(f), _)) if f == folder))
     }
 
-    fn px(&self, n: f32) -> Pixels {
+    pub fn px(&self, n: f32) -> Pixels {
         self.rem * (n / 16.)
     }
     fn compact_rows(&self) -> bool {
@@ -302,7 +302,14 @@ impl Sakura {
     }
 
     fn queue_dest(&self, held: &RowId, top: f32) -> Dest {
-        (List::Queue, self.first_below(self.queue.upcoming().iter().map(|r| RowId::Queue(r.0)), held, top))
+        let next = self.queue.upcoming();
+        let before = self.first_below(next.iter().map(|r| RowId::Queue(r.0)), held, top);
+        // Below every row that is built, but not below them all: it stays until the next frame has them.
+        let end = || next.iter().rev().map(|r| RowId::Queue(r.0)).find(|id| id != held).is_none_or(|last| self.rows.borrow().fresh(&last).is_some());
+        match &self.row_drag {
+            Some(RowDrag { dest: Some(dest), .. }) if before.is_none() && !end() => dest.clone(),
+            _ => (List::Queue, before),
+        }
     }
     fn sidebar_dest(&self, held: &RowId, top: f32, pointer: f32) -> Dest {
         if matches!(held, RowId::Pin(_)) {
@@ -432,7 +439,13 @@ impl Sakura {
                 window.request_animation_frame();
             }
         }
-        self.rows.borrow_mut().frame += 1;
+        let mut rows = self.rows.borrow_mut();
+        rows.frame += 1;
+        // Rows of lists long gone.
+        if rows.spots.len() > 500 {
+            let frame = rows.frame;
+            rows.spots.retain(|_, s| s.frame + 2 >= frame);
+        }
     }
 
     /// The row under the pointer.
@@ -567,6 +580,40 @@ pub mod tests {
         release(cx, away);
         assert_eq!(queue(&app, cx)[..4], [ids[3], ids[0], ids[1], ids[2]]);
         app.read_with(cx, |s, _| assert_eq!((s.queue.items[s.queue.current].0, s.page.clone()), (0, crate::state::Page::Home), "a drop is not a click"));
+    }
+
+    /// Only the rows near the screen are built; where they are must not depend on which ones those are.
+    #[gpui::test]
+    fn long_queues_keep_their_rows_in_place(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        // Wide enough for the pinned queue at every zoom.
+        cx.simulate_resize(size(px(2400.), px(1000.)));
+        for zoom in [1., 1.1, 1.25, 0.9] {
+            app.update(cx, |s, cx| {
+                s.settings.zoom = zoom;
+                let songs = s.queue.items.iter().map(|i| i.1.clone()).cycle().take(3000).collect();
+                s.queue.items.truncate(1);
+                s.queue.current = 0;
+                s.queue.add(songs, false);
+                s.scroll("queue-list").set_offset(point(px(0.), px(0.)));
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let ids = queue(&app, cx);
+            let y = |id: u64, cx: &VisualTestContext| app.read_with(cx, |s, _| s.rows.borrow().fresh(&RowId::Queue(id)).map(|r| r.y));
+            let (first, second) = (y(ids[0], cx).unwrap(), y(ids[10], cx).unwrap());
+            let pitch = (second - first) / 10.;
+            for row in [200, 1234, 2900] {
+                app.update(cx, |s, cx| {
+                    s.scroll("queue-list").set_offset(point(px(0.), px(-(row as f32) * pitch)));
+                    cx.notify();
+                });
+                cx.run_until_parked();
+                let found = y(ids[row], cx).expect("the row on screen is built");
+                assert!((found - first - row as f32 * pitch).abs() < 1., "zoom {zoom}: row {row} is {} off", found - first - row as f32 * pitch);
+                assert!(y(ids[0], cx).is_none(), "rows far away are not built");
+            }
+        }
     }
 
     #[gpui::test]

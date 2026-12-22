@@ -244,6 +244,8 @@ pub struct Client {
     ignored: AtomicU32,
     /// When it was last noted that the sign-in works.
     noted: Mutex<Option<Instant>>,
+    /// The channel `profile` found last.
+    profile: Mutex<Option<String>>,
     #[cfg(test)]
     server: Option<String>,
 }
@@ -266,6 +268,7 @@ impl Client {
             vouched: Mutex::new(None),
             ignored: AtomicU32::new(0),
             noted: Mutex::new(None),
+            profile: Mutex::new(None),
             #[cfg(test)]
             server: None,
         }
@@ -312,6 +315,7 @@ impl Client {
             account.since = held.since;
         }
         *held = account.clone();
+        *self.profile.lock().unwrap() = None;
         drop(held);
         if other {
             self.log(&if account.signed_in() { format!("signed in, with {}", account.names()) } else { "signed out".into() });
@@ -623,7 +627,12 @@ impl Client {
         if id.is_empty() {
             return Err(Error::Unavailable("This account has no profile page.".into()));
         }
+        *self.profile.lock().unwrap() = Some(id.clone());
         self.page(&Target { id, ..Default::default() })
+    }
+    /// The account's own channel, once its page was opened.
+    pub fn profile_id(&self) -> Option<String> {
+        self.profile.lock().unwrap().clone()
     }
     /// The account's playlists, in its own order.
     pub fn library(&self) -> Result<Vec<Card>> {
