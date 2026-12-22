@@ -105,7 +105,8 @@ Dragging is different on purpose: queue and sidebar rows move aside live instead
 Escape cancels, lists scroll at their edges, and widening the sidebar narrows a pinned queue
 instead of unpinning it.
 
-The expanded player is different on purpose too: a solid sheet that slides over the window with its own title bar, where
+The expanded player is different on purpose too: a solid sheet that slides over the window with its own title bar, under the
+one set of window buttons, where
 Cherry fades it in. So is the library: playlists with only videos are left out unless "Show YouTube video playlists" is on.
 Empty ones stay: YouTube's own page says "No videos" on them, which is written from memory and untested with an account.
 

@@ -23,7 +23,7 @@ impl Sakura {
             .occlude()
             .when(up < 1., |d| d.shadow(drop_shadow(0., 40., 0.5)))
             .child(shifted(Shift::Player, || self.big_player_inner(up, window, cx)))
-            .child(self.titlebar(true, window, cx))
+            .child(self.titlebar(true, cx))
             .into_any_element()
     }
 

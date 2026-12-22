@@ -445,7 +445,7 @@ impl Sakura {
             .child(Self::drag_tracker(cx));
 
         if self.gate.is_some() {
-            return root.child(self.gate_view(cx)).child(self.titlebar(false, window, cx)).children(self.toast_view());
+            return root.child(self.gate_view(cx)).child(self.titlebar(false, cx)).children(self.captions(0., window, cx)).children(self.toast_view());
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()));
         // The expanded player slides over everything else, which stays where it is.
@@ -462,7 +462,6 @@ impl Sakura {
                 .when(l.side > 0., |d| d.child(self.sidebar(false, cx)))
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
                 .when(drawer > 0., |d| d.child(self.drawer_view(drawer, cx)))
-                .children(self.side_tip_view(window))
                 .child(self.compact_player(0.35 * (1. - once("launch-player", 520., cubic_out)), cx))
                 .children(self.up_next(cx))
                 .children(self.drop_zone());
@@ -475,12 +474,14 @@ impl Sakura {
                 .child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()).opacity(hidden));
         }
         if up < 1. {
-            root = root.child(self.titlebar(false, window, cx));
+            // The names beside a compact sidebar reach over the title bar.
+            root = root.child(self.titlebar(false, cx)).children(self.side_tip_view(window));
         }
         if up > 0. || self.expanded {
             root = root.when(up < 1., |d| d.child(div().absolute().inset_0().bg(BLACK.a(0.45 * up)))).child(self.big_player(up, window, cx));
         }
-        root.children(self.search_view(cx))
+        root.children(self.captions(up, window, cx))
+            .children(self.search_view(cx))
             .children(self.dialog_view(cx))
             .children(self.menu_view(cx))
             .children(self.toast_view())
