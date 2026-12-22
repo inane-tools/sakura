@@ -3,12 +3,14 @@
 /// (name, regular and fill, duotone background, duotone foreground)
 pub const GLYPHS: &[(&str, char, char, char)] = &[
     ("app-window", '\u{e5da}', '\u{e5da}', '\u{e5db}'),
-    ("arrow-circle-up", '\u{e030}', '\u{e030}', '\u{e031}'),
     ("arrow-clockwise", '\u{e036}', '\u{e036}', '\u{e037}'),
     ("arrow-counter-clockwise", '\u{e038}', '\u{e038}', '\u{e039}'),
+    ("arrow-down", '\u{e03e}', '\u{e03e}', '\u{e03f}'),
+    ("arrow-fat-up", '\u{e52e}', '\u{e52e}', '\u{e52f}'),
     ("arrow-left", '\u{e058}', '\u{e058}', '\u{e059}'),
     ("arrow-right", '\u{e06c}', '\u{e06c}', '\u{e06d}'),
     ("arrow-square-out", '\u{e5de}', '\u{e5de}', '\u{e5df}'),
+    ("arrow-up", '\u{e08e}', '\u{e08e}', '\u{e08f}'),
     ("backspace", '\u{e0ae}', '\u{e0ae}', '\u{e0af}'),
     ("bookmark-simple", '\u{e0ea}', '\u{e0ea}', '\u{e0eb}'),
     ("cards", '\u{e0f8}', '\u{e0f8}', '\u{e0f9}'),
@@ -39,6 +41,7 @@ pub const GLYPHS: &[(&str, char, char, char)] = &[
     ("image", '\u{e2ca}', '\u{e2ca}', '\u{e2cb}'),
     ("info", '\u{e2ce}', '\u{e2ce}', '\u{e2cf}'),
     ("keyboard", '\u{e2d8}', '\u{e2d8}', '\u{e2d9}'),
+    ("link-break", '\u{e2e4}', '\u{e2e4}', '\u{e2e5}'),
     ("list", '\u{e2f0}', '\u{e2f0}', '\u{e2f1}'),
     ("lock-simple", '\u{e308}', '\u{e308}', '\u{e309}'),
     ("log", '\u{ed82}', '\u{ed82}', '\u{ed83}'),
@@ -82,6 +85,7 @@ pub const GLYPHS: &[(&str, char, char, char)] = &[
     ("video", '\u{e740}', '\u{e740}', '\u{e741}'),
     ("vinyl-record", '\u{ecac}', '\u{ecac}', '\u{ecad}'),
     ("warning", '\u{e4e0}', '\u{e4e0}', '\u{e4e1}'),
+    ("wifi-slash", '\u{e4f2}', '\u{e4f2}', '\u{e4f3}'),
     ("x", '\u{e4f6}', '\u{e4f6}', '\u{e4f7}'),
     ("youtube-logo", '\u{e4fc}', '\u{e4fc}', '\u{e4fd}'),
 ];

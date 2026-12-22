@@ -15,10 +15,11 @@ STATES = {
     "big-lyrics": "expanded=lyrics;words=1;play=1;pos=20",
     "big-art": "expanded=art;play=1",
     "settings": "page=settings",
+    "pages": "page=home;many=2000",  # the first frame after going somewhere, and after going back
 }
 exe = os.path.abspath(os.environ.get("SAKURA_EXE", "target/release/sakura.exe"))
 for name in sys.argv[1:] or STATES:
-    show = f"size=1600x1000;theme=dark;{STATES[name]};2s:bench={name}"
+    show = f"size=1600x1000;theme=dark;{STATES[name]};2s:{'hop' if name == 'pages' else 'bench'}={name}"
     p = subprocess.Popen([exe], env={**os.environ, "SAKURA_SHOW": show}, stdout=subprocess.PIPE, text=True)
     late = threading.Timer(25, p.kill)
     late.start()

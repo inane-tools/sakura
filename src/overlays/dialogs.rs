@@ -156,7 +156,7 @@ impl Sakura {
                     .items_start()
                     .gap(u(16.))
                     .child(
-                        div().id("cover").relative().flex_none().group("cover").cursor_pointer().on_click(act(cx, |s, _, cx| s.choose_cover(cx))).child(picture).child(
+                        div().id("choose-cover").relative().flex_none().group("cover").cursor_pointer().on_click(act(cx, |s, _, cx| s.choose_cover(cx))).child(picture).child(
                             centre()
                                 .flex_col()
                                 .absolute()
@@ -283,7 +283,7 @@ impl Sakura {
     }
 
     /// Adds songs to one of the user's playlists.
-    fn add_to(&mut self, id: &str, tracks: &[String]) {
+    pub fn add_to(&mut self, id: &str, tracks: &[String]) {
         if !self.edit(Edit::Add { id: id.to_owned(), tracks: tracks.to_vec() }) {
             return;
         }

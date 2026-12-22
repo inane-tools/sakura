@@ -90,6 +90,8 @@ pub struct Section {
     pub layout: Layout,
     pub rows: usize,
     pub more: Option<Target>,
+    /// The channel its heading belongs to. Home's are the account's own profile.
+    pub profile: Option<Target>,
     pub entries: Vec<Entry>,
     pub buttons: Vec<(String, Target)>,
 }
@@ -105,6 +107,8 @@ pub struct Header {
     pub art: String,
     pub banner: String,
     pub can_edit: bool,
+    /// The mix a profile's header starts, as `playlist:id`.
+    pub mix: Option<String>,
 }
 
 /// One answer of a browse page.
@@ -113,6 +117,8 @@ pub struct Page {
     pub header: Option<Header>,
     pub sections: Vec<Section>,
     pub filters: Vec<(String, Target)>,
+    /// What the mixes on it are asked for with, besides their id.
+    pub mixes: Vec<Target>,
     pub next: Option<String>,
 }
 

@@ -8,7 +8,7 @@ Home (filters, endless scroll), explore, moods, artists, albums, playlists of an
 playback with seeking, song radio, credits, cover colours, and settings and queue surviving a restart.
 Adding an album or playlist to the queue without opening it first.
 
-Lyrics from LRCLIB, then YouTube, with romaji for Japanese (read on the device). Japanese lyrics win over ones
+Timed lyrics from YouTube, then from LRCLIB, then plain ones, with romaji for Japanese (read on the device) below it or in its place. Japanese lyrics win over ones
 somebody typed in as romaji. Songs YouTube has greyed out are left out of lists, as in Cherry.
 
 On Windows: media keys and the system's media panel, the taskbar preview buttons, the tray icon, the
@@ -67,6 +67,13 @@ Choosing and switching channels, the profile page, and creating, editing, deleti
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and
 Sakura does not imitate one. Measured 2026-12-20: signed in, 28 of 28 songs were served whole. Signed out, or with a
 sign-in Google no longer takes (YouTube does not say so), one file per song was: itag 18 from the Music app.
+
+## Timed lyrics from YouTube
+
+Measured 2026-12-22, signed out: the phone app's answer (`MusicAndroid`) has a time for each line of some songs for
+everybody, but of most songs only for some visitors. The visitor id decides, and always the same way: of 12 ids from the
+front page none got them, of 40 made with a request without an id one did, and that one got them for all 7 songs tried.
+Sakura sends the id it has and does not look for a luckier one; LRCLIB fills in.
 
 ## Memory
 

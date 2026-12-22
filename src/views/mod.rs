@@ -273,6 +273,9 @@ impl Sakura {
     fn entity_header(&self, picture: &str, banner: Option<&str>, round: bool, key: String, text: Div, aside: Option<AnyElement>, cx: &Cx) -> Div {
         let th = t();
         let radius = if round { 72. } else { 12. };
+        // Beside the heading it would leave no room for the name on a narrow page.
+        let (aside, under) = if self.page_w(1280.) < 760. { (None, aside) } else { (aside, None) };
+        let under = under.map(|a| div().mt(u(16.)).when(banner.is_some(), |d| d.px(u(20.))).child(div().w(u(280.)).max_w_full().child(a)));
         let mut cover = div().flex_none().child(art(picture, 144., radius));
         if banner.is_some() {
             // The ring is the surface showing around the cover, drawn as a slightly larger disc.
@@ -294,6 +297,7 @@ impl Sakura {
                     .child(div().flex().flex_1().min_w_0().when(banner.is_some(), |d| d.pt(u(64.))).child(text))
                     .children(aside.map(|a| div().flex_none().w(u(240.)).self_end().child(a))),
             )
+            .children(under)
     }
 
     /// Chips, title and description beside the cover, with the buttons along its bottom edge.
@@ -407,6 +411,12 @@ impl Sakura {
 
     /// Plays `list` from the clicked row. `source` is what the queue says it came from.
     pub fn track_list(&self, scope: &str, list: &[String], source: &str, popular: bool, owner: Option<&str>, cx: &Cx) -> Div {
+        self.part_of_list(scope, list, None, source, popular, owner, cx)
+    }
+    /// The songs at some places of a list only. They play as part of the whole list, and keep their numbers.
+    #[allow(clippy::too_many_arguments)]
+    pub fn part_of_list(&self, scope: &str, list: &[String], places: Option<&[usize]>, source: &str, popular: bool, owner: Option<&str>, cx: &Cx) -> Div {
+        let length = places.map_or(list.len(), <[usize]>::len);
         let th = t();
         let plays = list.iter().filter_map(|id| self.lib.track(id)).map(|t| t.plays);
         let (min, max) = (plays.clone().min().unwrap_or(0), plays.max().unwrap_or(0));
@@ -415,10 +425,12 @@ impl Sakura {
         let cell = self.seen_cell(&format!("tracks:{scope}"));
         // The cover with the space around it, and the gap below.
         let pitch = self.drawn(40.) + self.drawn(6.) * 2. + self.drawn(2.);
-        let range = rows_near(cell.get(), self.scroll("main").bounds(), pitch, list.len());
+        let range = rows_near(cell.get(), self.scroll("main").bounds(), pitch, length);
         let gap = |n: usize| (n > 0).then(|| div().flex_none().h(px(n as f32 * pitch - self.drawn(2.))));
-        let (before, after) = (gap(range.start), gap(list.len() - range.end));
-        let rows = list.iter().enumerate().take(range.end).skip(range.start).filter_map(|(i, id)| {
+        let (before, after) = (gap(range.start), gap(length - range.end));
+        let rows = range.clone().filter_map(|n| {
+            let i = places.map_or(Some(n), |p| p.get(n).copied())?;
+            let id = list.get(i)?;
             let track = self.lib.track(id)?;
             let current = playing_id == Some(id.as_str());
             let playing = current && self.playing;
@@ -537,21 +549,25 @@ impl Sakura {
     /// What to show in place of a page's content while it has none: placeholders, or what went wrong.
     fn waiting(&self, empty: bool, skeleton: impl FnOnce() -> Div, cx: &Cx) -> Option<Div> {
         let key = self.load_key().filter(|_| self.live.is_some())?;
-        let th = t();
         match self.load_state(&key) {
-            Some(crate::live::Load::Failed(why)) => Some(
-                col()
-                    .py(u(24.))
-                    .items_start()
-                    .gap(u(12.))
-                    .text_size(u(12.))
-                    .child(div().text_color(th.rose()).child(why.clone()))
-                    .child(div().id("retry").text_color(th.accent2()).underline().cursor_pointer().child("Retry").on_click(act(cx, |s, _, _| s.reload_page()))),
-            ),
+            // What is there already stays; a page with nothing says why.
+            Some(crate::live::Load::Failed(_)) if !empty => None,
+            Some(crate::live::Load::Failed(why)) => {
+                let (icon, title) =
+                    if why.starts_with("Could not reach") { ("wifi-slash", "No connection to YouTube Music") } else { ("link-break", "This page could not be opened") };
+                let retry = pill_button("retry", "Try again", Some("arrow-clockwise"), Tone::Plain).mt(u(20.)).on_click(act(cx, |s, _, _| s.reload_page()));
+                Some(empty_note(icon, title, why.clone()).child(retry))
+            }
             Some(crate::live::Load::Done) => None,
             // Placeholders breathe while they wait.
             _ => empty.then(|| skeleton().opacity(self.breath())),
         }
+    }
+    /// Fades a page's content in when it takes the place of its placeholders, or of what was there before.
+    fn arriving(&self, content: Div) -> AnyElement {
+        let key = self.load_key().unwrap_or_default();
+        let name = SharedString::from(format!("arrival-{key}-{}", self.arrival(&key)));
+        fade_in(content, name, 200).into_any_element()
     }
     fn shelf_skeleton(hero: bool, grid: bool) -> Div {
         let th = t();

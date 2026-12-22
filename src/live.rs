@@ -9,6 +9,7 @@ use crate::covers;
 use crate::link;
 use crate::mock::{self, Library, LyricLine, Person, split};
 use crate::state::*;
+use crate::theme::Rgb;
 use crate::video::Media;
 use engine::audio::{Phase, Player};
 use engine::client::{Account, Client, Filter, Result};
@@ -72,9 +73,11 @@ pub struct Live {
     /// Counts sign-ins and channel switches: answers to questions from before one are dropped.
     epoch: u64,
     pub loads: HashMap<String, Load>,
-    home_next: Option<String>,
+    /// Where each of Home's feeds goes on.
+    home_next: HashMap<String, String>,
     filters: Vec<Target>,
-    home_shown: Option<usize>,
+    /// How often each page's shelves arrived, so that new ones fade in.
+    arrived: HashMap<String, u64>,
 
     /// The queue entry the player was given.
     pub loaded: Option<(u64, u64)>,
@@ -87,6 +90,8 @@ pub struct Live {
     pub screen: Option<Screen>,
     pub poke_screen: mpsc::UnboundedSender<()>,
     prepared: Option<(u64, u64)>,
+    /// The song left over from the last run is still to be loaded, so that it plays at the first press.
+    warm_up: bool,
     sent_playing: bool,
     sent_volume: f32,
     pub seek: Option<f32>,
@@ -140,6 +145,8 @@ struct Saved {
     current: usize,
     position: f32,
     source: Option<(String, Page)>,
+    /// The main colour of the current song's cover, or nothing if it has none, so that the window opens in it.
+    colour: Option<String>,
     pins: Vec<String>,
     recent: Vec<String>,
     sidebar: Vec<String>,
@@ -152,6 +159,11 @@ struct Saved {
     artists: Vec<mock::Artist>,
     albums: Vec<mock::Album>,
     playlists: Vec<mock::Playlist>,
+}
+
+/// What one of Home's feeds is called: that of a chip, or of none.
+pub fn home_key(filter: Option<usize>) -> String {
+    filter.map_or_else(|| "home".into(), |i| format!("home:{i}"))
 }
 
 fn guest() -> Person {
@@ -272,6 +284,20 @@ impl Library {
             round: s.round,
         }
     }
+    /// The top of the profile. Its mix is shown there, so it is no shelf of its own.
+    fn profile_head(&mut self, h: engine::model::Header, sections: &mut Vec<mock::Section>) -> mock::ProfileHead {
+        let is_mix = |s: &mock::Section| {
+            let title = s.title.to_lowercase();
+            title.strip_suffix("(private)").or_else(|| title.strip_suffix("private")).unwrap_or(&title).trim_end_matches([' ', '·', '•', '–', '-']) == "personal mix"
+        };
+        let shelf = sections.iter().position(is_mix).map(|i| sections.remove(i));
+        let mut mix = shelf.and_then(|s| self.item(s.items.first()?)).map(|i| (i.key, i.art));
+        if let (None, Some(key)) = (&mix, h.mix) {
+            self.put_card(Card { key: key.clone(), title: "Personal mix".into(), ..Default::default() });
+            mix = Some((key, String::new()));
+        }
+        mock::ProfileHead { name: h.title, about: h.subtitle, description: h.description, art: h.art, banner: h.banner, mix }
+    }
     fn put_collection(&mut self, kind: &str, id: &str, c: Collection, first: bool) -> Vec<String> {
         let h = c.header;
         let entries: Vec<String> = c.tracks.iter().map(|t| t.entry.clone().unwrap_or_default()).collect();
@@ -386,9 +412,9 @@ impl Sakura {
             folder,
             epoch: 0,
             loads: HashMap::new(),
-            home_next: None,
+            home_next: HashMap::new(),
             filters: vec![],
-            home_shown: None,
+            arrived: HashMap::new(),
             loaded: None,
             media: None,
             pairs: HashMap::new(),
@@ -396,6 +422,7 @@ impl Sakura {
             screen: None,
             poke_screen,
             prepared: None,
+            warm_up: true,
             sent_playing: false,
             sent_volume: -1.,
             seek: None,
@@ -469,6 +496,9 @@ impl Sakura {
         let known: Vec<String> = s.queue.into_iter().filter(|t| self.lib.track(t).is_some()).collect();
         self.queue = Queue::new(known, s.current, s.source);
         self.position = s.position.clamp(0., self.duration());
+        if let (Some(art), Some(colour)) = (self.art_now(), s.colour) {
+            covers::remember(&art, Rgb::parse(&colour));
+        }
     }
 
     /// Writes everything down, without holding up the interface.
@@ -489,6 +519,7 @@ impl Sakura {
     }
     /// A copy of what is worth keeping, and the job of writing it.
     fn state_to_save(&mut self) -> Option<impl FnOnce() -> std::result::Result<(), String> + Send + use<>> {
+        let colour = self.art_now().and_then(|a| covers::colour(&a)).map(|c| c.map(Rgb::to_hex).unwrap_or_default());
         let live = self.live.as_mut()?;
         live.save_at = None;
         live.saves += 1;
@@ -531,6 +562,7 @@ impl Sakura {
             current: self.queue.current,
             position: self.position,
             source: self.queue.source.clone(),
+            colour,
             pins: lib.pins.clone(),
             recent: self.recent.clone(),
             sidebar: lib.sidebar.clone(),
@@ -600,7 +632,7 @@ impl Sakura {
     /// The name a page's loading goes by; pages that need none have no name.
     pub fn load_key(&self) -> Option<String> {
         Some(match &self.page {
-            Page::Home => "home".into(),
+            Page::Home => home_key(self.home_filter),
             Page::Explore => "explore".into(),
             Page::Browse(k) if k.starts_with('@') => k.clone(),
             Page::Profile => "profile".into(),
@@ -682,13 +714,6 @@ impl Sakura {
 
     fn settle_page(&mut self, cx: &mut Cx) {
         let Some(key) = self.load_key() else { return };
-        if self.page == Page::Home
-            && let Some(live) = &mut self.live
-            && live.home_shown != self.home_filter
-        {
-            live.home_shown = self.home_filter;
-            live.loads.remove("home");
-        }
         match self.page.clone() {
             Page::Album(id) => self.load_collection("album", &id, cx),
             Page::Playlist(id) => self.load_collection("playlist", &id, cx),
@@ -711,29 +736,30 @@ impl Sakura {
         if !self.begin(&key) {
             return;
         }
-        let filter = self.home_filter;
         let ask = target.clone();
         self.ask(
             cx,
             move |c| if ask.id.is_empty() { c.profile() } else { c.page(&ask) },
             move |this, answer, _| {
-                if key == "home" && filter != this.home_filter {
-                    return;
-                }
                 let page = match answer {
                     Ok(p) => Arc::unwrap_or_clone(p),
                     Err(e) => return this.finish(&key, Some(e.to_string())),
                 };
-                let sections: Vec<_> = page.sections.into_iter().map(|s| this.lib.put_section(s)).collect();
+                let mut sections: Vec<_> = page.sections.into_iter().map(|s| this.lib.put_section(s)).collect();
+                if key == "profile" {
+                    this.lib.profile = Some(this.lib.profile_head(page.header.clone().unwrap_or_default(), &mut sections));
+                }
+                if let Some(live) = &mut this.live {
+                    *live.arrived.entry(key.clone()).or_default() += 1;
+                    if key.starts_with("home") {
+                        live.home_next.remove(&key);
+                        live.home_next.extend(page.next.map(|n| (key.clone(), n)));
+                    }
+                }
                 match key.as_str() {
                     "home" => {
                         this.lib.home = sections;
-                        if let Some(live) = &mut this.live {
-                            live.home_next = page.next;
-                            if filter.is_none() {
-                                (this.lib.filters, live.filters) = page.filters.into_iter().unzip();
-                            }
-                        }
+                        this.take_filters(page.filters);
                     }
                     "explore" => this.lib.explore = sections,
                     _ => {
@@ -763,6 +789,26 @@ impl Sakura {
         );
     }
 
+    /// Home's chips, as its first feed lists them. Usually the same ones again.
+    fn take_filters(&mut self, list: Vec<(String, Target)>) {
+        let Some(live) = &mut self.live else { return };
+        let (names, targets): (Vec<_>, Vec<_>) = list.into_iter().unzip();
+        if names == self.lib.filters {
+            live.filters = targets;
+            return;
+        }
+        // The feeds go by their chip's place, which now means another one.
+        live.loads.retain(|k, _| !k.starts_with("home:"));
+        self.lib.pages.retain(|k, _| !k.starts_with("home:"));
+        let chosen = self.home_filter.and_then(|i| self.lib.filters.get(i));
+        self.home_filter = chosen.and_then(|c| names.iter().position(|n| n == c));
+        (self.lib.filters, live.filters) = (names, targets);
+    }
+    /// Which arrival of a page's shelves is on screen.
+    pub fn arrival(&self, key: &str) -> u64 {
+        self.live.as_ref().and_then(|l| l.arrived.get(key)).copied().unwrap_or(0)
+    }
+
     /// Loads an album or playlist page by page; each page shows as it arrives.
     fn load_collection(&mut self, kind: &'static str, id: &str, cx: &mut Cx) {
         let key = format!("{kind}:{id}");
@@ -784,6 +830,12 @@ impl Sakura {
             Err(e) => return self.collected(&key, Some(e.to_string())),
         };
         let next = c.next.clone();
+        if first
+            && self.lib.tracks_of(&key).is_empty()
+            && let Some(live) = &mut self.live
+        {
+            *live.arrived.entry(key.clone()).or_default() += 1;
+        }
         let new = self.lib.put_collection(kind, &id, c, first);
         self.keep_cover(&id);
         if first {
@@ -855,30 +907,33 @@ impl Sakura {
         if left > f32::from(handle.bounds().size.height) * 1.5 {
             return;
         }
+        let key = home_key(self.home_filter);
         let Some(live) = &mut self.live else { return };
-        if !matches!(live.loads.get("home"), Some(Load::Done)) {
+        if !matches!(live.loads.get(&key), Some(Load::Done)) {
             return;
         }
-        let Some(token) = live.home_next.take() else { return };
-        let filter = self.home_filter;
+        let Some(token) = live.home_next.remove(&key) else { return };
+        let arrival = self.arrival(&key);
         self.ask(
             cx,
             move |c| c.more(&token),
             move |this, answer, _| {
                 // Home is complete enough without the rest.
                 let Ok(page) = answer else { return };
-                if filter != this.home_filter {
+                // Refreshed in the meantime: this belongs to the old feed.
+                if this.arrival(&key) != arrival {
                     return;
                 }
                 let more: Vec<_> = page.sections.into_iter().map(|s| this.lib.put_section(s)).collect();
                 // Shelves are told apart by title, so a repeated one is left out.
+                let feed = if key == "home" { &mut this.lib.home } else { this.lib.pages.entry(key.clone()).or_default() };
                 for s in more {
-                    if this.lib.home.iter().all(|h| h.title != s.title) {
-                        this.lib.home.push(s);
+                    if feed.iter().all(|h| h.title != s.title) {
+                        feed.push(s);
                     }
                 }
-                if let Some(live) = &mut this.live {
-                    live.home_next = page.next;
+                if let (Some(live), Some(next)) = (&mut this.live, page.next) {
+                    live.home_next.insert(key, next);
                 }
             },
         );
@@ -1042,7 +1097,8 @@ impl Sakura {
                     self.frozen = self.playing;
                 }
                 // Paused, a video is still loaded for its picture.
-                Some(Some(m)) if self.playing || (wants_video && m.video) => {
+                Some(Some(m)) if self.playing || live.warm_up || (wants_video && m.video) => {
+                    live.warm_up = false;
                     let position = seek.unwrap_or(position);
                     live.player.load(&m.id, position, self.playing);
                     (live.loaded, live.sent_playing) = (now, self.playing);
@@ -1145,7 +1201,12 @@ impl Sakura {
                 self.record("media", format!("The music video’s sound: {why}"));
                 self.settle(cx);
             }
-            Phase::Failed(why) if self.playing => {
+            // Loaded ahead of time without luck, for example with no connection yet: tried again when it is to play.
+            Phase::Failed(why) if !self.playing => {
+                live.loaded = None;
+                self.record("player", why);
+            }
+            Phase::Failed(why) => {
                 live.failures += 1;
                 live.loaded = None;
                 // One bad song shouldn't end the music, but several in a row mean something else is wrong.
@@ -1398,20 +1459,37 @@ impl Sakura {
     pub fn load_library(&mut self, cx: &mut Cx) {
         self.ask(
             cx,
-            |c| Ok((c.library()?, c.addable().unwrap_or_default())),
+            |c| {
+                std::thread::scope(|s| {
+                    let own = s.spawn(|| c.addable().ok());
+                    Ok((c.library()?, own.join().unwrap_or(None)))
+                })
+            },
             |this, answer, _| {
-                let (cards, own) = match answer {
+                let ((cards, extra), own) = match answer {
                     Ok(a) => a,
                     Err(e) => return this.fail("load", e.to_string()),
                 };
-                let own: HashSet<String> = own.into_iter().map(|c| c.key).collect();
+                let me = this.lib.account.name.clone();
+                let mut youtube: HashSet<String> = extra.iter().map(|c| c.key.clone()).collect();
+                let mut cards: Vec<_> = cards.into_iter().chain(extra).collect();
+                // Those songs can be added to are all the user's, whichever list they are missing from.
+                for c in own.iter().flatten() {
+                    if cards.iter().all(|x| x.key != c.key) {
+                        youtube.insert(c.key.clone());
+                        cards.push(c.clone());
+                    }
+                }
+                let own: Option<HashSet<String>> = own.map(|list| list.into_iter().map(|c| c.key).collect());
                 let mut ids = vec![];
                 for c in cards {
                     let key = this.lib.put_card(c);
                     let id = split(&key).1.to_owned();
                     this.keep_cover(&id);
                     if let Some(p) = this.lib.playlists.get_mut(&id) {
-                        p.owned = own.contains(&key);
+                        // Without an answer, what was known stays.
+                        p.owned = own.as_ref().map_or(p.owned || (!me.is_empty() && p.author == me), |own| own.contains(&key));
+                        p.youtube = youtube.contains(&key);
                     }
                     ids.push(id);
                 }
@@ -1525,7 +1603,8 @@ impl Sakura {
         live.sign_in = None;
         live.epoch += 1;
         live.loads.clear();
-        (live.home_next, live.home_shown, live.filters) = (None, None, vec![]);
+        live.home_next.clear();
+        live.filters.clear();
         live.queueing.clear();
         (live.pending, live.growing, live.radio_wanted, live.radio_next, live.results) = (None, None, None, None, None);
         live.search_asked = Default::default();
@@ -1536,6 +1615,7 @@ impl Sakura {
         self.lib.explore.clear();
         self.lib.filters.clear();
         self.lib.pages.clear();
+        self.lib.profile = None;
     }
     /// Acts as another of the account's channels, each with its own library.
     pub fn choose_channel(&mut self, at: usize, cx: &mut Cx) {

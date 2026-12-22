@@ -276,7 +276,9 @@ fn section(shelf: &Value) -> Section {
         Layout::Cards
     };
     let rows = shelf.text("numItemsPerColumn").parse().unwrap_or(4).clamp(1, 6);
-    Section { title: header.label("title"), subtitle: header.label("strapline"), art: picture(header.at("thumbnail")), round, layout, rows, more, entries, buttons }
+    let is_profile = |b: &Value| page_type(b) == "USER_CHANNEL" || (page_type(b).is_empty() && b.text("browseId").starts_with("UC"));
+    let profile = find(header, |v| is_profile(v.at("browseEndpoint"))).and_then(|v| target(v.at("browseEndpoint")));
+    Section { title: header.label("title"), subtitle: header.label("strapline"), art: picture(header.at("thumbnail")), round, layout, rows, more, profile, entries, buttons }
 }
 
 /// The shelves of a page, in order.
@@ -321,7 +323,18 @@ fn next_page(raw: &Value, owners: &[&str]) -> Option<String> {
 pub fn page(raw: &Value) -> Page {
     let chips = find_key(raw, "chipCloudRenderer").map_or(&[][..], |c| c.list("chips"));
     let filters = chips.iter().map(|c| c.at("chipCloudChipRenderer")).filter_map(|c| Some((c.label("text"), target(c.at("navigationEndpoint.browseEndpoint"))?)));
+    let mut mixes: Vec<Target> = vec![];
+    each(raw, |o| {
+        if let Some(mix) = o.get("watchPlaylistEndpoint").filter(|m| m.text("playlistId").starts_with("RD") && !m.text("params").is_empty()) {
+            let id = browse_id(mix.text("playlistId"));
+            if mixes.iter().all(|m| m.id != id) {
+                mixes.push(Target { id, params: mix.text("params").to_owned() });
+            }
+        }
+        true
+    });
     Page {
+        mixes,
         header: header(raw),
         sections: sections(raw),
         filters: filters.filter(|f| !f.0.is_empty() && f.1.id == "FEmusic_home").collect(),
@@ -369,7 +382,17 @@ pub fn header(raw: &Value) -> Option<Header> {
         art: picture(if front.is_null() { h.at("thumbnail") } else { front }),
         banner: if immersive || !front.is_null() { picture(h.at("thumbnail")) } else { String::new() },
         can_edit: node.get("musicEditablePlaylistDetailHeaderRenderer").is_some(),
+        mix: personal_mix(h),
     })
+}
+/// The button of a profile's header that plays the owner's own mix.
+fn personal_mix(header: &Value) -> Option<String> {
+    let button = find(header, |v| {
+        let names = ["text", "accessibilityPlayData.accessibilityData.label", "accessibilityData.accessibilityData.label", "accessibility.label"];
+        names.iter().any(|n| v.label(n).to_lowercase().contains("personal mix"))
+    })?;
+    let list = find(button, |v| !v.text("watchPlaylistEndpoint.playlistId").is_empty()).map(|v| v.text("watchPlaylistEndpoint.playlistId"));
+    list.map(|l| format!("playlist:{}", browse_id(l))).or_else(|| browse_key(find_key(button, "browseEndpoint")?))
 }
 
 /// The songs of an album or playlist. Suggestions below a playlist are not part of it.
@@ -443,7 +466,9 @@ pub fn library(raw: &Value) -> (Vec<Card>, Option<String>) {
         }
         false
     });
-    (out, next_page(raw, &["gridRenderer", "gridContinuation", "musicShelfRenderer", "musicShelfContinuation", "richGridRenderer"]))
+    const LISTS: [&str; 7] =
+        ["gridRenderer", "gridContinuation", "musicShelfRenderer", "musicShelfContinuation", "musicPlaylistShelfRenderer", "richGridRenderer", "reloadContinuationItemsCommand"];
+    (out, next_page(raw, &LISTS))
 }
 fn library_row(r: &Value) -> Option<Card> {
     let kind = r.text("contentType");
@@ -455,7 +480,7 @@ fn library_row(r: &Value) -> Option<Card> {
     if browse.is_some_and(|b| !matches!(page_type(b), "" | "PLAYLIST")) {
         return None;
     }
-    let id = [browse.map_or("", |b| b.text("browseId")), r.text("contentId"), r.text("playlistId")].into_iter().find(|i| listed(i))?;
+    let id = [r.text("contentId"), browse.map_or("", |b| b.text("browseId")), r.text("playlistId")].into_iter().find(|i| listed(i))?;
     let column = |i: usize| r.label(&format!("flexColumns.{i}.musicResponsiveListItemFlexColumnRenderer.text"));
     let title = [r.label("title"), r.label("metadata.lockupMetadataViewModel.title"), column(0)].into_iter().find(|t| !t.is_empty())?;
     let by = [r.label("subtitle"), column(1)].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
@@ -467,9 +492,14 @@ pub fn addable(raw: &Value) -> Vec<Card> {
     let mut out: Vec<Card> = vec![];
     each(raw, |o| {
         for (_, v) in o.iter().filter(|(k, v)| k.ends_with("Renderer") && v.is_object()) {
-            let ids = [v.text("playlistId"), v.text("playlistEditEndpoint.playlistId"), v.text("serviceEndpoint.playlistEditEndpoint.playlistId")];
-            let Some(id) = ids.into_iter().find(|i| !i.is_empty()) else { continue };
-            let (key, title) = (format!("playlist:{}", browse_id(id)), v.label("title"));
+            let ids = ["playlistId", "playlistEditEndpoint.playlistId", "serviceEndpoint.playlistEditEndpoint.playlistId", "addToPlaylistServiceEndpoint.playlistId"];
+            let pages = ["browseEndpoint.browseId", "navigationEndpoint.browseEndpoint.browseId"]
+                .map(|p| v.text(p))
+                .into_iter()
+                .filter(|i| ["VL", "PL", "RD"].iter().any(|k| i.starts_with(k)));
+            let Some(id) = ids.map(|p| v.text(p)).into_iter().filter(|i| !i.is_empty()).chain(pages).next() else { continue };
+            let title = [v.label("title"), v.label("headline")].into_iter().find(|t| !t.is_empty()).unwrap_or_default();
+            let key = format!("playlist:{}", browse_id(id));
             if !title.is_empty() && out.iter().all(|c| c.key != key) {
                 out.push(Card { key, title, art: picture(v), ..Default::default() });
             }
@@ -725,5 +755,44 @@ mod tests {
         let two = pair(&page, "song2");
         assert_eq!((two.video.unwrap().id.as_str(), two.stretches), ("video2", vec![Stretch { song: 15., video: 0. }]));
         assert_eq!((pair(&page, "song3"), pair(&page, "unknown")), (Pair::default(), Pair::default()));
+    }
+
+    #[test]
+    fn a_profile_its_link_its_banner_and_its_mix() {
+        let shelf = |title: Value, items: Value| json!({"musicCarouselShelfRenderer": {"header": {"musicCarouselShelfBasicHeaderRenderer": {"title": {"runs": [title]}}}, "contents": items}});
+        let to = |id: &str, params: &str, kind: &str| {
+            let of = json!({"browseEndpointContextMusicConfig": {"pageType": format!("MUSIC_PAGE_TYPE_{kind}")}});
+            json!({"text": "Listen again", "navigationEndpoint": {"browseEndpoint": {"browseId": id, "params": params, "browseEndpointContextSupportedConfigs": of}}})
+        };
+        let mix = json!({"musicTwoRowItemRenderer": {"title": {"runs": [{"text": "Personal mix"}]}, "navigationEndpoint": {"watchPlaylistEndpoint": {"playlistId": "RDme", "params": "own"}}}});
+        let home = json!({"contents": [shelf(to("UCme", "ggM", "USER_CHANNEL"), json!([song_row()])), shelf(to("UCartist", "", "ARTIST"), json!([mix]))]});
+        let p = page(&home);
+        assert_eq!(p.sections[0].profile, Some(Target { id: "UCme".into(), params: "ggM".into() }));
+        assert_eq!(p.sections[1].profile, None, "an artist is not the listener");
+        assert_eq!(p.sections[1].entries[0].key(), "playlist:VLRDme");
+        assert_eq!(p.mixes, [Target { id: "VLRDme".into(), params: "own".into() }]);
+
+        let thumb = |url: &str| json!({"musicThumbnailRenderer": {"thumbnail": {"thumbnails": [{"url": url, "width": 100}]}}});
+        let play = json!({"musicPlayButtonRenderer": {"accessibilityPlayData": {"accessibilityData": {"label": "Play personal mix"}}, "playNavigationEndpoint": {"watchPlaylistEndpoint": {"playlistId": "RDme"}}}});
+        let raw = json!({"header": {"musicVisualHeaderRenderer": {"title": {"runs": [{"text": "Me"}]}, "thumbnail": thumb("https://wide"), "foregroundThumbnail": thumb("https://face"), "buttons": [play]}}});
+        let h = header(&raw).unwrap();
+        assert_eq!((h.title.as_str(), h.banner.as_str(), h.art.as_str(), h.mix.as_deref()), ("Me", "https://wide", "https://face", Some("playlist:VLRDme")));
+    }
+
+    #[test]
+    fn playlists_that_can_be_added_to_in_every_form() {
+        let title = |t: &str| json!({"runs": [{"text": t}]});
+        let raw = json!({"contents": [
+            {"playlistAddToOptionRenderer": {"playlistId": "PL1", "title": title("One")}},
+            {"menuItemRenderer": {"title": title("Two"), "serviceEndpoint": {"playlistEditEndpoint": {"playlistId": "PL2"}}}},
+            {"menuItemRenderer": {"title": title("Three"), "addToPlaylistServiceEndpoint": {"playlistId": "PL3"}}},
+            {"gridPlaylistRenderer": {"headline": title("Four"), "navigationEndpoint": {"browseEndpoint": {"browseId": "VLPL4"}}}},
+            {"playlistAddToOptionRenderer": {"playlistId": "PL1", "title": title("One again")}},
+            {"buttonRenderer": {"title": title("Channel"), "navigationEndpoint": {"browseEndpoint": {"browseId": "UC1"}}}}
+        ]});
+        assert_eq!(
+            addable(&raw).iter().map(|c| (c.key.as_str(), c.title.as_str())).collect::<Vec<_>>(),
+            [("playlist:VLPL1", "One"), ("playlist:VLPL2", "Two"), ("playlist:VLPL3", "Three"), ("playlist:VLPL4", "Four")]
+        );
     }
 }

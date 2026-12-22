@@ -92,7 +92,7 @@ impl Sakura {
         let panel = col().w(u(width)).gap(u(8.)).occlude().child(pill).children(results);
         Some(
             div()
-                .id("search")
+                .id("search-scrim")
                 .absolute()
                 .inset_0()
                 .flex()

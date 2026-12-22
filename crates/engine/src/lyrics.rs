@@ -1,4 +1,4 @@
-//! Timed lyrics from LRCLIB: community lyrics, often with more timing than YouTube Music's own.
+//! Lyrics from LRCLIB, for songs YouTube Music has no timed ones of, and the choice between the two.
 //! It is only told the title, artist, album and length, never who is asking.
 use crate::model::{Line, Lyrics, Stretch, Word};
 use crate::romaji::{is_japanese, is_romaji};
@@ -189,6 +189,30 @@ pub fn lookup(agent: &Agent, song: &Song, reference: impl FnOnce() -> Option<Lyr
     choose(song, get, reference)
 }
 
+/// Whether YouTube Music's own lyrics need no comparing: they are timed, and not Japanese spelt in Latin letters.
+pub fn is_final(own: &Lyrics) -> bool {
+    own.synced && !is_romaji(&lines_of(own))
+}
+/// Timed lyrics from YouTube Music, then timed ones from LRCLIB, then plain ones in the same order.
+/// `more` asks LRCLIB, and is given YouTube Music's own to compare with.
+pub fn best<E>(own: Result<Option<Lyrics>, E>, more: impl FnOnce(Option<&Lyrics>) -> Option<Lyrics>) -> Result<Option<Lyrics>, E> {
+    if let Ok(Some(l)) = &own
+        && is_final(l)
+    {
+        return own;
+    }
+    let found = more(own.as_ref().ok().and_then(Option::as_ref));
+    match own {
+        Ok(Some(l)) => {
+            // Timed romaji only gives way to the Japanese itself.
+            let better = found.filter(|f| f.synced && (!l.synced || is_japanese(&lines_of(f))));
+            Ok(better.or(Some(l)))
+        }
+        Err(e) if found.is_none() => Err(e),
+        _ => Ok(found),
+    }
+}
+
 /// Moves a song's timed lyrics onto its music video. Each line moves as a whole, with the stretch it
 /// starts in; those after the video's end are dropped. `None` if nothing is left to show.
 pub fn onto_video(lyrics: &Lyrics, stretches: &[Stretch], length: f32) -> Option<Lyrics> {
@@ -221,6 +245,24 @@ mod tests {
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() < 0.001
+    }
+
+    #[test]
+    fn youtubes_timed_lyrics_come_first() {
+        let l = |source: &str, synced: bool, text: &str| Lyrics { lines: vec![Line { text: text.into(), at: synced.then_some(1.), words: vec![] }], synced, source: source.into() };
+        let pick = |own: Result<Option<Lyrics>, ()>, other: Option<Lyrics>| best(own, |_| other).map(|l| l.map(|l| l.source));
+        let (yt, lrc) = (|synced| l("YouTube", synced, "Hello there"), |synced| l("LRCLIB", synced, "Hello there"));
+        assert_eq!(best::<()>(Ok(Some(yt(true))), |_| panic!("LRCLIB is not asked")).unwrap().unwrap().source, "YouTube");
+        assert_eq!(pick(Ok(Some(yt(false))), Some(lrc(true))), Ok(Some("LRCLIB".into())));
+        assert_eq!(pick(Ok(Some(yt(false))), Some(lrc(false))), Ok(Some("YouTube".into())));
+        assert_eq!(pick(Ok(None), Some(lrc(false))), Ok(Some("LRCLIB".into())));
+        assert_eq!((pick(Ok(None), None), pick(Err(()), None)), (Ok(None), Err(())));
+        assert_eq!(pick(Err(()), Some(lrc(true))), Ok(Some("LRCLIB".into())));
+        // Japanese typed as romaji looks further, but only for the Japanese.
+        let romaji = || l("YouTube", true, "sakura no hana ga saite iru kimi to futari de aruite yuku");
+        assert_eq!(pick(Ok(Some(romaji())), Some(l("LRCLIB", true, "桜の花が咲いている"))), Ok(Some("LRCLIB".into())));
+        assert_eq!(pick(Ok(Some(romaji())), Some(l("LRCLIB", false, "桜の花が咲いている"))), Ok(Some("YouTube".into())));
+        assert_eq!(pick(Ok(Some(romaji())), Some(lrc(true))), Ok(Some("YouTube".into())));
     }
 
     #[test]

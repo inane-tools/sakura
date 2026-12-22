@@ -418,7 +418,9 @@ impl Sakura {
         self.update_title(window);
         self.watch_pointer(window);
         self.step_smooth(window);
+        self.clear_sift(window, cx);
         self.step_rows(window);
+        self.step_carry(window);
         let (th, l) = (t(), self.lay);
 
         let mut root = app_font(div())
@@ -445,11 +447,11 @@ impl Sakura {
         if self.gate.is_some() {
             return root.child(self.gate_view(cx)).child(self.titlebar(window, cx)).children(self.toast_view());
         }
-        root = root.child(div().absolute().top_0().left_0().right_0().h(u(220.)).bg(th.shell_wash()));
+        root = root.child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()));
         // Both players are there while one gives way to the other.
         let up = tween("expanded", f32::from(u8::from(self.expanded)), if self.expanded { 280. } else { 200. }, cubic_out);
         if up < 1. {
-            let page = fade_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), 180);
+            let page = page_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), self.came * 18.);
             let padded = div().px(u(24.)).pt(u(BAR_H)).pb(u(l.player_h + 40.)).child(page);
             let drawer = tween("drawer", f32::from(u8::from(self.drawer && l.narrow)), 220., cubic_out);
             root = root
@@ -458,11 +460,19 @@ impl Sakura {
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
                 .when(drawer > 0., |d| d.child(self.drawer_view(drawer, cx)))
                 .children(self.side_tip_view(window))
-                .child(self.compact_player(up, cx))
-                .children(self.up_next(cx));
+                .child(self.compact_player(up.max(0.35 * (1. - once("launch-player", 520., cubic_out))), cx))
+                .children(self.up_next(cx))
+                .children(self.drop_zone());
         }
         if up > 0. || self.expanded {
             root = root.child(self.big_player(up, window, cx));
+        }
+        // The window opens empty in the song's colour, and everything comes up out of it.
+        let hidden = 1. - once("launch", 420., sine);
+        if hidden > 0. {
+            root = root
+                .child(div().absolute().inset_0().bg(th.surface.a(hidden)))
+                .child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()).opacity(hidden));
         }
         root = root.child(self.titlebar(window, cx));
         root.children(self.search_view(cx))
@@ -471,6 +481,7 @@ impl Sakura {
             .children(self.toast_view())
             .children(self.drag_sheet(cx))
             .children(self.floating_row())
+            .children(self.carried_card())
     }
 }
 
@@ -488,10 +499,12 @@ impl Sakura {
                 this.update(cx, |this, cx| {
                     // No button held means the release happened outside the window.
                     if e.pressed_button.is_none() {
+                        this.goal = None;
                         this.end_drag();
                     } else {
                         this.drag_to(e.position, window);
                         this.move_row(e.position);
+                        this.move_carry(e.position);
                     }
                     this.touched(cx);
                     cx.notify();
@@ -517,11 +530,12 @@ impl Sakura {
         canvas(|_, _, _| {}, paint).absolute().size_0()
     }
     pub fn dragging(&self) -> bool {
-        self.drag.is_some() || self.row_drag.is_some()
+        self.drag.is_some() || self.row_drag.is_some() || self.carry.is_some()
     }
     fn end_drag(&mut self) {
         self.drag = None;
         self.drop_row();
+        self.drop_carry();
         if let Some(z) = self.zoom_draft.take() {
             self.settings.zoom = z;
         }

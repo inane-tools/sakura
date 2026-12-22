@@ -6,6 +6,10 @@ license.workspace = true
 publish = false
 description = "YouTube Music, audio and storage for Sakura, without any interface"
 
+# There are no examples in its comments to try.
+[lib]
+doctest = false
+
 [dependencies]
 boa_engine = { version = "0.22", default-features = false }
 oxc_allocator = "0.163"

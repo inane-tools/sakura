@@ -1,5 +1,6 @@
 //! The library sidebar: pins, folders and playlists, reordered by dragging.
 use crate::app::*;
+use crate::carry::Goal;
 use crate::mock::{Folder, Item, split};
 use crate::motion::*;
 use crate::reorder::{RowId, act_row};
@@ -46,12 +47,15 @@ impl Sakura {
         let th = t();
         let id = if pinned { RowId::Pin(item.key.clone()) } else { RowId::Playlist(split(&item.key).1.to_owned()) };
         let key = item.key.clone();
+        let goal = (split(&key).0 == "playlist").then(|| Goal::Playlist(split(&key).1.to_owned()));
         let body = self
             .side_face(item, pinned, nested, compact)
             .id(SharedString::from(format!("{}-{}", if pinned { "pin" } else { "row" }, item.key)))
             .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
             .cursor_pointer()
             .on_click(act_row(cx, move |s, _, _| s.open_key(&key)))
+            .when(goal.as_ref().is_some_and(|g| self.over(g)), |d| d.rounded(u(8.)).bg(th.accent.a(0.25)).text_color(th.white(1.)))
+            .children(goal.and_then(|g| self.goal_spot(g)))
             .on_mouse_down(MouseButton::Right, menu_for(cx, item.key.clone()));
         let body = if compact { Self::side_tipped(body, &item.title, &item.subtitle, cx) } else { body };
         let row = self.movable(id, "sidebar", body, cx);
@@ -146,13 +150,15 @@ impl Sakura {
     fn side_folder(&self, folder: &Folder, compact: bool, cx: &Cx) -> AnyElement {
         let th = t();
         let closed = self.collapsed.contains(&folder.id);
-        let target = self.dropping_into(&folder.id);
+        let goal = Goal::Folder(folder.id.clone());
+        let target = self.dropping_into(&folder.id) || self.over(&goal);
         let id = folder.id.clone();
         let head = self
             .folder_face(folder, compact)
             .id(SharedString::from(format!("folder-{}", folder.id)))
             .cursor_pointer()
             .when(target, |d| d.rounded(u(8.)).bg(th.accent.a(0.25)))
+            .children(self.goal_spot(goal))
             .when(!compact, |d| d.text_color(th.z(400)).glow(|s| s.bg(th.white(0.05)).text_color(th.white(1.))))
             .on_click(act_row(cx, move |s, _, _| {
                 if !s.collapsed.remove(&id) {
@@ -231,7 +237,7 @@ impl Sakura {
         let pinned = |id: &str| self.lib.pins.iter().any(|p| split(p) == ("playlist", id));
         let rows = self.lib.sidebar.iter().filter_map(|id| match self.lib.folder(id) {
             Some(f) => Some(self.side_folder(f, compact, cx)),
-            None if pinned(id) => None,
+            None if pinned(id) || !self.is_listed(id) => None,
             None => Some(self.side_row(&self.playlist_item(id)?, false, false, compact, cx)),
         });
         let rows: Vec<_> = pins.chain(rows).collect();
