@@ -139,7 +139,8 @@ pub struct Settings {
     /// Percent of a song before it is scrobbled.
     pub scrobble: f32,
     pub lastfm_min: usize,
-    pub yt_playlists: bool,
+    /// Lists of videos among the music playlists. (Until rc5 this was `yt_playlists`, and on.)
+    pub video_playlists: bool,
     /// The playlist that songs are added to without asking.
     pub save_in: String,
     pub error_log: bool,
@@ -175,7 +176,7 @@ impl Default for Settings {
             now_playing: true,
             scrobble: 50.,
             lastfm_min: 1,
-            yt_playlists: true,
+            video_playlists: false,
             save_in: String::new(),
             error_log: true,
         }

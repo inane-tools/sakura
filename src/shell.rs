@@ -1,7 +1,7 @@
 //! Window layout: where the bars, the page and the overlays go, plus scrolling and drags.
 use crate::app::{Cx, Popup, Sakura, Stages};
 use crate::motion::*;
-use crate::theme::t;
+use crate::theme::{BLACK, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
@@ -445,13 +445,16 @@ impl Sakura {
             .child(Self::drag_tracker(cx));
 
         if self.gate.is_some() {
-            return root.child(self.gate_view(cx)).child(self.titlebar(window, cx)).children(self.toast_view());
+            return root.child(self.gate_view(cx)).child(self.titlebar(false, window, cx)).children(self.toast_view());
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()));
-        // Both players are there while one gives way to the other.
-        let up = tween("expanded", f32::from(u8::from(self.expanded)), if self.expanded { 280. } else { 200. }, cubic_out);
+        // The expanded player slides over everything else, which stays where it is.
+        let up = tween("expanded", f32::from(u8::from(self.expanded)), if self.expanded { 420. } else { 320. }, if self.expanded { glide } else { cubic_out });
+        self.raised = up > 0.;
+        // Asked for behind the player too, or the page would come in again when that goes down.
+        let page_k = once(("page", self.visit), 240., cubic_out);
         if up < 1. {
-            let page = page_in(div().w_full().child(self.page_view(cx)), ("page", self.visit), self.came * 18.);
+            let page = page_in(div().w_full().child(self.page_view(cx)), page_k, self.came * 18.);
             let padded = div().px(u(24.)).pt(u(BAR_H)).pb(u(l.player_h + 40.)).child(page);
             let drawer = tween("drawer", f32::from(u8::from(self.drawer && l.narrow)), 220., cubic_out);
             root = root
@@ -460,12 +463,9 @@ impl Sakura {
                 .when(l.queue > 0., |d| d.child(self.queue_sidebar(window, cx)))
                 .when(drawer > 0., |d| d.child(self.drawer_view(drawer, cx)))
                 .children(self.side_tip_view(window))
-                .child(self.compact_player(up.max(0.35 * (1. - once("launch-player", 520., cubic_out))), cx))
+                .child(self.compact_player(0.35 * (1. - once("launch-player", 520., cubic_out)), cx))
                 .children(self.up_next(cx))
                 .children(self.drop_zone());
-        }
-        if up > 0. || self.expanded {
-            root = root.child(self.big_player(up, window, cx));
         }
         // The window opens empty in the song's colour, and everything comes up out of it.
         let hidden = 1. - once("launch", 420., sine);
@@ -474,7 +474,12 @@ impl Sakura {
                 .child(div().absolute().inset_0().bg(th.surface.a(hidden)))
                 .child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()).opacity(hidden));
         }
-        root = root.child(self.titlebar(window, cx));
+        if up < 1. {
+            root = root.child(self.titlebar(false, window, cx));
+        }
+        if up > 0. || self.expanded {
+            root = root.when(up < 1., |d| d.child(div().absolute().inset_0().bg(BLACK.a(0.45 * up)))).child(self.big_player(up, window, cx));
+        }
         root.children(self.search_view(cx))
             .children(self.dialog_view(cx))
             .children(self.menu_view(cx))
@@ -563,6 +568,10 @@ mod tests {
                 s.expanded = expanded;
                 cx.notify();
             });
+            cx.run_until_parked();
+            // The expanded player slides up first.
+            std::thread::sleep(std::time::Duration::from_millis(if expanded { 450 } else { 0 }));
+            app.update(cx, |_, cx| cx.notify());
             cx.run_until_parked();
             let (b, total) = app.read_with(cx, |s, _| (s.bounds_of(key), s.duration()));
             assert!(b.size.width > px(100.), "{key} was not laid out: {b:?}");

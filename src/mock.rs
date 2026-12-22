@@ -133,8 +133,10 @@ pub struct Playlist {
     /// YouTube's id for each row of `tracks`, needed to remove one.
     pub entries: Vec<String>,
     pub subtitle: String,
-    /// YouTube lists it, but YouTube Music does not: it is empty, or holds only videos.
+    /// YouTube lists it, but YouTube Music does not: it holds only videos.
     pub youtube: bool,
+    /// It was made in this app.
+    pub made: bool,
 }
 /// What the account's own page says above its shelves.
 #[derive(Clone, Default)]

@@ -18,6 +18,18 @@ macro_rules! secondary {
     };
 }
 
+/// What the right-click menu can do with a field.
+#[derive(Clone, Copy)]
+pub enum TextEdit {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+}
+/// A field was right-clicked there and wants its menu.
+pub struct WantsMenu(pub Point<Pixels>);
+impl gpui::EventEmitter<WantsMenu> for TextInput {}
+
 pub struct TextInput {
     focus_handle: FocusHandle,
     pub content: SharedString,
@@ -68,6 +80,21 @@ impl TextInput {
 
     pub fn text(&self) -> &str {
         &self.content
+    }
+
+    /// Whether something is selected that may be read: not in a secret.
+    pub fn can_copy(&self) -> bool {
+        !self.secret && !self.selected_range.is_empty()
+    }
+    /// Does what was picked in the menu, and takes the keyboard back from it.
+    pub fn edit(&mut self, what: TextEdit, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_handle.focus(window, cx);
+        match what {
+            TextEdit::Cut => self.cut(&Cut, window, cx),
+            TextEdit::Copy => self.copy(&Copy, window, cx),
+            TextEdit::Paste => self.paste(&Paste, window, cx),
+            TextEdit::SelectAll => self.select_all(&SelectAll, window, cx),
+        }
     }
 
     pub fn bind_keys(cx: &mut App) {
@@ -158,6 +185,17 @@ impl TextInput {
         } else {
             self.move_to(self.index_for_mouse_position(event.position), window, cx)
         }
+    }
+
+    /// A right click on the selection keeps it; elsewhere it moves the cursor there first.
+    pub fn on_right_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.focus_handle.focus(window, cx);
+        let at = self.index_for_mouse_position(event.position);
+        if !(self.selected_range.start..=self.selected_range.end).contains(&at) || self.selected_range.is_empty() {
+            self.move_to(at, window, cx);
+        }
+        cx.emit(WantsMenu(event.position));
     }
 
     fn on_mouse_up(&mut self, _: &MouseUpEvent, _window: &mut Window, _: &mut Context<Self>) {
@@ -516,6 +554,7 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))

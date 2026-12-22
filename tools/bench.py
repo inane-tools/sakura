@@ -10,6 +10,7 @@ STATES = {
     "playlist": "page=playlist:p1;many=5000",
     "playlist-deep": "page=playlist:p1;many=5000;scroll=100000",
     "queue-deep": "many=5000;tab=queue;scroll=queue-list/100000",
+    "big-queue": "many=5000;expanded=queue;scroll=big-queue/100000",
     "library": "page=library",
     "lyrics": "tab=lyrics;words=1;play=1;pos=20",
     "big-lyrics": "expanded=lyrics;words=1;play=1;pos=20",

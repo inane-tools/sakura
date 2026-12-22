@@ -80,6 +80,7 @@ impl Sakura {
             .px(u(20.))
             .py(u(16.))
             .shadow(shadow())
+            .on_mouse_down(MouseButton::Right, field_menu(&self.search_input))
             .child(ph("magnifying-glass", 24.).text_color(th.z(500)))
             .child(div().flex_1().min_w_0().text_size(u(18.)).line_height(u(27.)).text_color(th.z(100)).child(self.search_input.clone()))
             .when(!query.is_empty(), |d| d.child(clear))

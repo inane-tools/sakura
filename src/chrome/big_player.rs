@@ -9,9 +9,22 @@ use gpui::prelude::*;
 use gpui::*;
 
 impl Sakura {
-    /// `k` is how far it has come up.
-    pub fn big_player(&self, k: f32, window: &Window, cx: &Cx) -> AnyElement {
-        shifted(Shift::Player, || self.big_player_inner(k, window, cx))
+    /// The player as a sheet that comes up from below the window, `up` from 0 to 1. It is solid and brings its own title
+    /// bar: GPUI fades every element by itself, so in a see-through one all its layers would show.
+    pub fn big_player(&self, up: f32, window: &Window, cx: &Cx) -> AnyElement {
+        let y = self.lay.h * (1. - up);
+        div()
+            .id("sheet")
+            .absolute()
+            .left_0()
+            .right_0()
+            .top(u(y))
+            .bottom(u(-y))
+            .occlude()
+            .when(up < 1., |d| d.shadow(drop_shadow(0., 40., 0.5)))
+            .child(shifted(Shift::Player, || self.big_player_inner(up, window, cx)))
+            .child(self.titlebar(true, window, cx))
+            .into_any_element()
     }
 
     fn big_player_inner(&self, up: f32, window: &Window, cx: &Cx) -> AnyElement {
@@ -60,7 +73,8 @@ impl Sakura {
             _ => 672.,
         };
         let panel_id = ("panel", self.panel as usize);
-        let body = fade_in(body, panel_id, 160);
+        // Another panel fades in, but not while the whole player is on its way.
+        let body = body.opacity(tween_from(panel_id, if up < 1. { 1. } else { 0. }, 1., 160., sine));
 
         // The cover's blur, shaded toward the surface at the bottom, under the player's glass.
         let grad = th.gradients;
@@ -148,16 +162,10 @@ impl Sakura {
         } else {
             col().w_full().gap(u(12.)).child(info).child(row().justify_between().child(transport).child(extras))
         };
-        let y = 36. * (1. - up);
         col()
             .id("big")
             .absolute()
-            .left_0()
-            .right_0()
-            .top(u(y))
-            .bottom(u(-y))
-            .opacity(up)
-            .occlude()
+            .inset_0()
             .child(backdrop)
             .child(col().relative().size_full().pt(u(top + 12.)).child(div().flex().flex_col().mx_auto().mb(u(32.)).min_h_0().w_full().max_w(u(max_w)).flex_1().child(body)).child(
                 {

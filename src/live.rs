@@ -186,9 +186,14 @@ impl Library {
         let old = self.track(&t.id).cloned().unwrap_or_default();
         let album = match t.album.and_then(|a| Some((a.id?, a.name))) {
             Some((id, title)) => {
-                if self.album(&id).is_none() {
-                    let artist = artists.first().cloned().unwrap_or_default();
-                    self.albums.put(mock::Album { id: id.clone(), title, artist, art: t.art.clone(), ..Default::default() });
+                match self.albums.get_mut(&id) {
+                    // Some answers only say which album it is, not what it is called.
+                    Some(known) if known.title.is_empty() => known.title = title,
+                    Some(_) => {}
+                    None => {
+                        let artist = artists.first().cloned().unwrap_or_default();
+                        self.albums.put(mock::Album { id: id.clone(), title, artist, art: t.art.clone(), ..Default::default() });
+                    }
                 }
                 id
             }
@@ -1489,7 +1494,8 @@ impl Sakura {
                     if let Some(p) = this.lib.playlists.get_mut(&id) {
                         // Without an answer, what was known stays.
                         p.owned = own.as_ref().map_or(p.owned || (!me.is_empty() && p.author == me), |own| own.contains(&key));
-                        p.youtube = youtube.contains(&key);
+                        // One made here is wanted, though Music may not list it yet.
+                        p.youtube = youtube.contains(&key) && !p.made;
                     }
                     ids.push(id);
                 }
@@ -1750,6 +1756,7 @@ impl Library {
             author,
             art,
             owned: true,
+            made: true,
             kind: "playlist".into(),
             ..Default::default()
         });

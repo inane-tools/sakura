@@ -105,7 +105,11 @@ Dragging is different on purpose: queue and sidebar rows move aside live instead
 Escape cancels, lists scroll at their edges, and widening the sidebar narrows a pinned queue
 instead of unpinning it.
 
-Lyrics are different on purpose too: they fade out at the top and bottom, and romaji fills together with the word above
+The expanded player is different on purpose too: a solid sheet that slides over the window with its own title bar, where
+Cherry fades it in. So is the library: playlists with only videos are left out unless "Show YouTube video playlists" is on.
+Empty ones stay: YouTube's own page says "No videos" on them, which is written from memory and untested with an account.
+
+Lyrics and the queue are different on purpose too: they fade out at the top and bottom, and romaji fills together with the word above
 it, also in songs timed word by word, where Cherry puts it on a plain line below.
 
 Not followed: Windows' "Transparency effects" setting, which makes Cherry's expanded player denser.

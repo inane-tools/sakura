@@ -333,7 +333,7 @@ impl Sakura {
         if !adding {
             return head;
         }
-        let owned: Vec<_> = self.lib.playlists.iter().filter(|p| p.owned).collect();
+        let owned: Vec<_> = self.own_playlists().collect();
         let height = owned.len() as f32 * 56. + 12.;
         let rows = owned.into_iter().map(|p| {
             let (id, tracks) = (p.id.clone(), tracks.to_vec());

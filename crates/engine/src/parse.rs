@@ -92,6 +92,11 @@ fn artists_in(runs: &[&Value]) -> Vec<Link> {
     name.map(|n| Link { name: n.to_owned(), id: None }).into_iter().collect()
 }
 
+/// The album a song's own menu leads to. Its name is not said there.
+fn menu_album(menu: &Value) -> Option<Link> {
+    let node = find(menu, |v| v.text("browseEndpoint.browseId").starts_with("MPRE"))?;
+    Some(Link { name: String::new(), id: Some(node.text("browseEndpoint.browseId").to_owned()) })
+}
 fn credits_in(menu: &Value) -> Option<String> {
     let node = find(menu, |v| v.text("browseEndpoint.browseId").starts_with("MPTC"))?;
     Some(node.text("browseEndpoint.browseId").to_owned())
@@ -129,7 +134,8 @@ fn row_entry(row: &Value) -> Option<Entry> {
             entry: entry.filter(|e| !e.is_empty()).or(Some(row.text("playlistItemData.playlistSetVideoId"))).filter(|e| !e.is_empty()).map(str::to_owned),
             title,
             artists: artists_in(&runs),
-            album: album_in(&runs),
+            // Searches for everything name no album in the row.
+            album: album_in(&runs).or_else(|| menu_album(row.at("menu"))),
             seconds: clock(&fixed).or_else(|| texts().find_map(clock)).unwrap_or(0.),
             plays: texts().find_map(plays).unwrap_or(0),
             art: picture(row.at("thumbnail")),
@@ -470,6 +476,18 @@ pub fn library(raw: &Value) -> (Vec<Card>, Option<String>) {
         ["gridRenderer", "gridContinuation", "musicShelfRenderer", "musicShelfContinuation", "musicPlaylistShelfRenderer", "richGridRenderer", "reloadContinuationItemsCommand"];
     (out, next_page(raw, &LISTS))
 }
+/// Playlists on YouTube's own page that hold nothing at all.
+pub fn empty_playlists(raw: &Value) -> Vec<String> {
+    let mut out = vec![];
+    each(raw, |o| {
+        let Some(r) = o.get("lockupViewModel") else { return true };
+        if find(r, |v| v.text("thumbnailBadgeViewModel.text") == "No videos").is_some() {
+            out.extend(library_row(r).map(|c| c.key));
+        }
+        false
+    });
+    out
+}
 fn library_row(r: &Value) -> Option<Card> {
     let kind = r.text("contentType");
     if !kind.is_empty() && kind != "LOCKUP_CONTENT_TYPE_PLAYLIST" {
@@ -737,6 +755,27 @@ mod tests {
         let raw = json!({"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "a\r\n\r\nb"}]}}});
         let l = lyrics(&raw).unwrap();
         assert_eq!((l.synced, l.lines.len(), l.lines[2].text.as_str()), (false, 3, "b"));
+    }
+
+    #[test]
+    fn empty_playlists_are_told_from_video_ones() {
+        let lockup = |id: &str, badge: &str| {
+            json!({"lockupViewModel": {"contentId": id, "contentType": "LOCKUP_CONTENT_TYPE_PLAYLIST",
+            "contentImage": {"overlays": [{"thumbnailBadges": [{"thumbnailBadgeViewModel": {"text": badge}}]}]},
+            "metadata": {"lockupMetadataViewModel": {"title": {"content": id}}}}})
+        };
+        let raw = json!({"contents": [lockup("PLvideos", "3 videos"), lockup("PLnothing", "No videos")]});
+        assert_eq!(empty_playlists(&raw), ["playlist:VLPLnothing"]);
+    }
+
+    #[test]
+    fn a_song_finds_its_album_in_its_menu() {
+        let mut row = song_row();
+        let r = &mut row["musicResponsiveListItemRenderer"];
+        r["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"].as_array_mut().unwrap().truncate(3);
+        r["menu"] = json!({"menuRenderer": {"items": [{"menuNavigationItemRenderer": {"navigationEndpoint": {"browseEndpoint": {"browseId": "MPREb_1"}}}}]}});
+        let Some(Entry::Track(t)) = row_entry(r) else { panic!() };
+        assert_eq!(t.album, Some(Link { name: String::new(), id: Some("MPREb_1".into()) }));
     }
 
     #[test]

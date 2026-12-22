@@ -39,6 +39,9 @@ Read `docs/STATUS.md` first.
 - Movement goes through `motion.rs`, which stops it when Windows' "Animation effects" are off. Use `waited` for delays.
 - Lists scroll through `scroll_area`, which eases the mouse wheel (`wheel` in `shell.rs`). GPUI's own `overflow_y_scroll` jumps.
 - Lyrics fade at the list's edges by painting letters in slices (`Fade` in `sung.rs`), so all text in that list is a `Sung`.
+  The queue fades the same way: what is seen of its rows is a `Fading` (`fading.rs`), what is clicked is not.
+- GPUI's `opacity` fades each element by itself, so layers show through each other. Move large things in whole, like the
+  expanded player (`big_player`), instead of fading them.
 - `crates/engine/build.rs` makes the Japanese dictionary, with only the fields `romaji.rs` reads.
 - Check changes with `tools/shot.py` and look at the result. Screenshots go in `logs/` (ignored).
 - Popups are `deferred`, `.occlude()`, and close on `on_mouse_down_out`.

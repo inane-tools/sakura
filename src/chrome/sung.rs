@@ -41,6 +41,17 @@ impl Fade {
         let reach = self.reach.min(self.list.bounds().size.height / 3.);
         (gone.clamp(px(0.), reach), (max - gone).clamp(px(0.), reach))
     }
+    /// The slices to draw something in that lies between `top` and `bottom`, and how much of each is seen. `None` if it
+    /// is clear of both edges of the `view`.
+    pub fn cut(&self, top: Pixels, bottom: Pixels, view: Bounds<Pixels>, dots: f32) -> Option<Vec<(Bounds<Pixels>, f32)>> {
+        let (down, up) = self.reaches();
+        if top >= view.top() + down && bottom <= view.bottom() - up {
+            return None;
+        }
+        let all =
+            slices(f32::from(top) * dots, f32::from(bottom) * dots, [(view.top(), down), (view.bottom(), up)].map(|(y, reach)| (f32::from(y) * dots, f32::from(reach) * dots)));
+        Some(all.into_iter().map(|(a, b, k)| (Bounds::from_corners(point(view.left(), px(a / dots)), point(view.right(), px(b / dots))), k)).collect())
+    }
 }
 /// How much of the text is left `y` from an edge.
 fn seen(y: f32, reach: f32) -> f32 {

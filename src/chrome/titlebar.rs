@@ -56,9 +56,10 @@ impl Sakura {
         self.page_key().filter(|_| self.bar_width(controls) >= 640.)
     }
 
-    pub fn titlebar(&self, window: &Window, cx: &Cx) -> Div {
+    /// `over` is the one of the expanded player.
+    pub fn titlebar(&self, over: bool, window: &Window, cx: &Cx) -> Div {
         let (th, l) = (t(), self.lay);
-        let (gated, over) = (self.gate.is_some(), self.expanded);
+        let gated = self.gate.is_some();
         let controls = self.settings.window_controls && cfg!(not(target_os = "macos"));
         let (fill, fill_hover) = if over { (th.glass(), th.glass_hover()) } else { (th.control(), th.control_hover()) };
         let white = th.white(1.);

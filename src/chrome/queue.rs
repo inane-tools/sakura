@@ -1,4 +1,5 @@
 //! The queue: pinned sidebar, popup and the expanded player's list, plus the Song tab.
+use super::fading::Fading;
 use crate::app::*;
 use crate::carry::{Cargo, picks_up};
 use crate::mock::Track;
@@ -88,59 +89,65 @@ impl Sakura {
             .when(popup && tabs.len() > 1, |d| d.child(tool("queue-close", "x").tooltip(tip("Close queue")).on_click(act(cx, |s, _, _| s.popup = None))))
     }
 
+    /// A song in the queue as it looks, without what it does.
+    fn queue_face(&self, track: &Track, current: bool) -> impl Fn() -> Div + 'static {
+        let (picture, title, by) = (track.art.clone(), SharedString::from(track.title.clone()), SharedString::from(self.lib.artists_of(track)));
+        move || {
+            let th = t();
+            let name = div().truncate().text_size(u(13.)).line_height(u(18.)).font_weight(FontWeight::MEDIUM);
+            row().flex_1().min_w_0().h(u(48.)).gap(u(12.)).child(art(&picture, 40., 4.)).child(
+                col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(name.text_color(if current { th.accent2() } else { th.z(100) }).child(title.clone()))
+                    .child(div().truncate().text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(by.clone())),
+            )
+        }
+    }
+    fn queue_place() -> Div {
+        row().w_full().h(u(48.)).gap(u(12.)).px(u(8.)).rounded(u(6.))
+    }
     pub fn queue_row(&self, track: &Track, current: bool) -> Div {
-        let th = t();
-        row().w_full().h(u(48.)).gap(u(12.)).px(u(8.)).rounded(u(6.)).child(art(&track.art, 40., 4.)).child(
-            col()
-                .flex_1()
-                .min_w_0()
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(u(13.))
-                        .line_height(u(18.))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(if current { th.accent2() } else { th.z(100) })
-                        .child(track.title.clone()),
-                )
-                .child(div().truncate().text_size(u(12.)).line_height(u(16.)).text_color(th.z(400)).child(self.lib.artists_of(track))),
-        )
+        Self::queue_place().child(self.queue_face(track, current)())
     }
 
     pub fn queue_list(&self, scroll: &'static str, cx: &Cx) -> Div {
         let th = t();
         let head = |d: Div| d.mb(u(4.)).px(u(8.)).text_size(u(14.)).line_height(u(20.)).font_weight(FontWeight::BOLD).text_color(th.white(1.));
+        // Everything in the list has to fade at its edges, so all that is seen of it is a `Fading`.
+        let fade = self.list_fade(scroll, scroll != "big-queue");
+        let words = |text: SharedString| Fading::new(&fade, move || div().min_w_0().truncate().child(text.clone()));
         let Some(now) = self.queue.track().and_then(|id| self.lib.track(id)) else {
             return div().px(u(8.)).py(u(24.)).text_center().text_size(u(12.)).text_color(th.z(500)).child("Queue is empty. Play something and it will show up here.");
         };
-        let mut list = col().w_full().child(head(div()).child("Now playing")).child(
-            self.queue_row(now, true)
+        let mut list = col().w_full().child(head(div()).child(words("Now playing".into()))).child(
+            Self::queue_place()
+                .child(Fading::new(&fade, self.queue_face(now, true)))
                 .id("queue-now")
                 .debug_selector(|| "queue-now".into())
                 .mb(u(16.))
                 .on_mouse_down(MouseButton::Left, picks_up(cx, Cargo::Song(now.id.clone())))
-                .when(self.playing, |d| d.child(phf("speaker-high", 16.).text_color(th.accent2()))),
+                .when(self.playing, |d| d.child(Fading::new(&fade, || phf("speaker-high", 16.).text_color(t().accent2())))),
         );
         let next = self.queue.upcoming();
         if next.is_empty() {
-            return list.child(div().px(u(8.)).py(u(12.)).text_center().text_size(u(11.)).text_color(th.z(600)).child("End of queue."));
+            return list.child(div().px(u(8.)).py(u(12.)).text_center().text_size(u(11.)).text_color(th.z(600)).child(words("End of queue.".into())));
         }
         list = list.child(match &self.queue.source {
             Some((title, page)) => {
                 let page = page.clone();
-                head(row().min_w_0()).child(div().flex_none().child("Next from:\u{a0}")).child(
+                head(row().min_w_0()).child(div().flex_none().child(words("Next from:\u{a0}".into()))).child(
                     div()
                         .id("queue-source")
                         .min_w_0()
-                        .truncate()
                         .cursor_pointer()
                         .hover(|s| s.underline())
                         .tooltip(tip(format!("Open {title}")))
-                        .child(title.clone())
+                        .child(words(title.clone().into()))
                         .on_click(act(cx, move |s, _, _| s.go(page.clone()))),
                 )
             }
-            None => head(div()).child("Next up"),
+            None => head(div()).child(words("Next up".into())),
         });
         // A queue can be thousands long: only the rows near the screen are built, with gaps for the rest.
         let handle = self.scroll(scroll);
@@ -159,12 +166,23 @@ impl Sakura {
                 .children(before)
                 .children(next[shown].iter().filter_map(|(id, track_id)| {
                     let (id, track) = (*id, self.lib.track(track_id)?);
-                    let body = self
-                        .queue_row(track, false)
+                    // The colour under the pointer fades with the rest, so it is drawn apart from the row.
+                    let over = div().glow_with(("queue-row", id), |s| s.bg(th.white(0.07))).style().background.clone();
+                    let over = over.map(|c| {
+                        Fading::new(&fade, move || {
+                            div().absolute().inset_0().rounded(u(6.)).map(|mut d| {
+                                d.style().background = Some(c.clone());
+                                d
+                            })
+                        })
+                    });
+                    let body = Self::queue_place()
                         .id(("queue-row", id))
                         .relative()
                         .cursor_pointer()
-                        .glow(|s| s.bg(th.white(0.07)))
+                        .glow(|s| s)
+                        .children(over)
+                        .child(Fading::new(&fade, self.queue_face(track, false)))
                         .child(
                             centre()
                                 .id(("queue-remove", id))
@@ -176,7 +194,7 @@ impl Sakura {
                                 .glow_with(("queue-row", id), |s| s.opacity(1.))
                                 .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
                                 .tooltip(tip("Remove from queue"))
-                                .child(ph("x", 16.))
+                                .child(Fading::new(&fade, || ph("x", 16.)))
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(act(cx, move |s, _, _| s.queue.remove(id))),
                         )
