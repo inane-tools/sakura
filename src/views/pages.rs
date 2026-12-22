@@ -20,6 +20,9 @@ fn count(n: usize) -> String {
     format!("{n} {}", if n == 1 { "playlist" } else { "playlists" })
 }
 
+/// How wide a playlist's search is beside the buttons: enough for its hint.
+const SIFT_W: f32 = 184.;
+
 impl Sakura {
     fn filters(&self, cx: &Cx) -> Div {
         let th = t();
@@ -268,7 +271,8 @@ impl Sakura {
     }
     /// The bar that narrows a playlist down, with how many songs are left.
     /// `beside` is the room it has next to the buttons, or none when it is on a line of its own.
-    fn sift_bar(&self, found: Option<usize>, beside: Option<f32>, cx: &Cx) -> Div {
+    /// A playlist's search: small `beside` its buttons, or a line of its own.
+    fn sift_bar(&self, found: Option<usize>, beside: bool, cx: &Cx) -> Div {
         let th = t();
         let clear = centre()
             .id("sift-clear")
@@ -283,10 +287,7 @@ impl Sakura {
         row()
             .debug_selector(|| "sift".into())
             .on_mouse_down(MouseButton::Right, field_menu(&self.sift_input))
-            .map(|d| match beside {
-                Some(room) => d.flex_none().ml_auto().h(u(40.)).w(u(room.min(320.))),
-                None => d.mb(u(12.)).h(u(36.)).w_full().max_w(u(360.)),
-            })
+            .map(|d| if beside { d.flex_none().ml_auto().h(u(40.)).w(u(SIFT_W)) } else { d.mb(u(12.)).h(u(36.)).w_full() })
             .gap(u(8.))
             .pl(u(12.))
             .pr(u(6.))
@@ -296,7 +297,7 @@ impl Sakura {
             .child(div().flex_1().min_w_0().text_size(u(12.)).line_height(u(18.)).text_color(th.z(100)).child(self.sift_input.clone()))
             .when_some(found, |d, n| {
                 d.child(digits(div()).flex_none().text_size(u(11.)).text_color(th.z(500)).child(match n {
-                    _ if beside.is_some_and(|room| room < 260.) => n.to_string(),
+                    _ if beside => n.to_string(),
                     1 => "1 song".to_owned(),
                     n => format!("{n} songs"),
                 }))
@@ -333,10 +334,9 @@ impl Sakura {
         let query = self.sift_input.read(cx).text().trim().to_lowercase();
         let found = (!query.is_empty() && !p.tracks.is_empty()).then(|| self.sift(&p.tracks, &query));
         // Beside the buttons if there is room for what it says: the cover, its gap and the buttons come first.
-        let room = self.page_w(1280.) - 144. - 20. - 192. - 8.;
-        let beside = (room >= 184.).then_some(room);
+        let beside = self.page_w(1280.) - 144. - 20. - 192. - 8. >= SIFT_W;
         let bar = (!p.tracks.is_empty()).then(|| self.sift_bar(found.as_ref().map(|f| f.len()), beside, cx));
-        let (bar_beside, bar_below) = if beside.is_some() { (bar, None) } else { (None, bar) };
+        let (bar_beside, bar_below) = if beside { (bar, None) } else { (None, bar) };
         buttons = buttons.w_full().debug_selector(|| "page-actions".into()).children(bar_beside);
         let creator = self.creator_chip(p.author.clone(), p.owned.then(|| self.lib.account.art.clone()), if p.owned { Page::Profile } else { Page::Playlist(id.to_owned()) }, cx);
         let text = self.collection_heading(
@@ -627,7 +627,8 @@ mod tests {
             let (room, one) = app.read_with(cx, |s, _| (s.page_w(1280.), f32::from(s.rem) / 16.));
             let beside = bar.center().y > play.top() && bar.center().y < play.bottom();
             assert_eq!(beside, room >= 548., "at {width}");
-            assert!(bar.size.width >= px(180. * one) && bar.right() <= px(width), "at {width}: {bar:?}");
+            let wanted = if beside { super::SIFT_W } else { room } * one;
+            assert!((f32::from(bar.size.width) - wanted).abs() < 2. && bar.right() <= px(width), "at {width}: {bar:?}");
         }
     }
 }

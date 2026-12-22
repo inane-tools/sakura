@@ -9,6 +9,9 @@ use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
 
+/// The three window buttons together.
+const CAPTIONS_W: f32 = 138.;
+
 /// What the pill says about the current page.
 struct Heading {
     title: String,
@@ -56,8 +59,8 @@ impl Sakura {
         self.page_key().filter(|_| self.bar_width(controls) >= 640.)
     }
 
-    /// `over` is the one of the expanded player.
-    pub fn titlebar(&self, over: bool, window: &Window, cx: &Cx) -> Div {
+    /// `over` is the one of the expanded player. Both only leave room for the window's buttons (`captions`).
+    pub fn titlebar(&self, over: bool, cx: &Cx) -> Div {
         let (th, l) = (t(), self.lay);
         let gated = self.gate.is_some();
         let controls = self.settings.window_controls && cfg!(not(target_os = "macos"));
@@ -134,7 +137,7 @@ impl Sakura {
             // Without room for a readable title the pill is just the Back button.
             let buttons = self.bar_actions(controls).map_or(0., |key| if key.starts_with("playlist:") { 116. } else { 78. });
             let toggle = if l.queue_fits { 40. } else { 0. };
-            let room = self.bar_width(controls) - 56. - buttons - toggle - if controls { 138. } else { 4. };
+            let room = self.bar_width(controls) - 56. - buttons - toggle - if controls { CAPTIONS_W } else { 4. };
             if !over && room > 300. {
                 let h = self.heading();
                 let mark = match &h.art {
@@ -225,7 +228,7 @@ impl Sakura {
             right = right.child(self.account_button(cx));
         }
         if controls {
-            right = right.child(self.captions(window, cx));
+            right = right.child(div().flex_none().w(u(CAPTIONS_W)));
         }
         bar = bar.child(right);
         if over && tabs_below {
@@ -267,13 +270,20 @@ impl Sakura {
             .child(tab("Lyrics", Panel::Lyrics))
     }
 
-    fn captions(&self, window: &Window, cx: &Cx) -> Div {
+    /// The window's buttons, drawn once above both title bars, so they stay put while the player slides.
+    /// `up` is how far that is open.
+    pub fn captions(&self, up: f32, window: &Window, cx: &Cx) -> Option<Div> {
+        if !self.settings.window_controls || cfg!(target_os = "macos") {
+            return None;
+        }
+        // Over a video they step aside with the other controls.
+        let shown = if self.video { 1. - up * (1. - self.controls_shown()) } else { 1. };
         let ink = if t().light { black() } else { white() };
         let maximized = window.is_maximized();
         let button = |id: &'static str, name: &'static str, icon: char, area: WindowControlArea, close: bool| {
             centre()
                 .id(id)
-                .w(u(46.))
+                .w(u(CAPTIONS_W / 3.))
                 .h_full()
                 .occlude()
                 .window_control_area(area)
@@ -285,15 +295,19 @@ impl Sakura {
                 .child(icon.to_string())
         };
         // Windows acts on the caption areas itself; the clicks are for Linux.
-        row()
-            .h_full()
-            .flex_none()
+        let buttons = row()
+            .absolute()
+            .top_0()
+            .right_0()
+            .h(u(BAR_H))
+            .opacity(shown)
             .child(button("min", "Minimize", '\u{E921}', WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
             .child(
                 button("max", if maximized { "Restore" } else { "Maximize" }, if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false)
                     .on_click(act(cx, |_, w, _| w.zoom_window())),
             )
-            .child(button("close", "Close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())))
+            .child(button("close", "Close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())));
+        Some(buttons)
     }
 
     fn account_button(&self, cx: &Cx) -> Div {
