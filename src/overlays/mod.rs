@@ -4,6 +4,7 @@ mod gate;
 mod search;
 
 use crate::app::*;
+use crate::input::TextEdit;
 use crate::live::Edit;
 use crate::mock::split;
 use crate::motion::*;
@@ -21,13 +22,15 @@ struct Entry {
     label: String,
     icon: AnyElement,
     danger: bool,
+    /// There is nothing it could do now.
+    off: bool,
     /// Draws a line above the row.
     split: bool,
     run: Run,
 }
 impl Entry {
     fn new(label: impl Into<String>, icon: &str, run: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> Self {
-        Entry { label: label.into(), icon: if icon.is_empty() { div() } else { ph(icon, 18.) }.into_any_element(), danger: false, split: false, run: Box::new(run) }
+        Entry { label: label.into(), icon: if icon.is_empty() { div() } else { ph(icon, 18.) }.into_any_element(), danger: false, off: false, split: false, run: Box::new(run) }
     }
     fn drawn(mut self, icon: AnyElement) -> Self {
         self.icon = icon;
@@ -35,6 +38,10 @@ impl Entry {
     }
     fn split(mut self) -> Self {
         self.split = true;
+        self
+    }
+    fn off(mut self, off: bool) -> Self {
+        self.off = off;
         self
     }
     fn danger(mut self) -> Self {
@@ -196,6 +203,22 @@ impl Sakura {
 
     // ---- The right-click menu ----
 
+    /// Cut, copy and paste for the text field that `Menu::key` gives by its place in `fields`.
+    fn text_rows(&self, field: &str, cx: &Cx) -> Vec<Entry> {
+        let Some(input) = field.parse::<usize>().ok().and_then(|i| self.fields().get(i).copied().cloned()) else { return vec![] };
+        let (now, pasted) = (input.read(cx), cx.read_from_clipboard().and_then(|c| c.text()).is_some_and(|t| !t.is_empty()));
+        let (some, copied) = (!now.text().is_empty(), now.can_copy());
+        let row = |label: &str, icon: &str, off: bool, what: TextEdit| {
+            let input = input.clone();
+            Entry::new(label, icon, move |_, w, cx| input.update(cx, |i, cx| i.edit(what, w, cx))).off(off)
+        };
+        vec![
+            row("Cut", "scissors", !copied, TextEdit::Cut),
+            row("Copy", "copy", !copied, TextEdit::Copy),
+            row("Paste", "clipboard-text", !pasted, TextEdit::Paste),
+            row("Select all", "selection-all", !some, TextEdit::SelectAll).split(),
+        ]
+    }
     fn menu_rows(&self, key: &str, playlist: Option<&str>) -> (Vec<Entry>, Vec<Entry>) {
         let (kind, id) = split(key);
         let k = || key.to_owned();
@@ -235,10 +258,11 @@ impl Sakura {
                     let song = own.clone();
                     rows.push(Entry::new("Add to another playlist…", "playlist", move |s, w, cx| s.open_dialog(Dialog::Picker(vec![song.clone()]), w, cx)));
                 }
-                rows.extend([
-                    Entry::new("Go to album", "vinyl-record", move |s, _, _| s.go(Page::Album(album.clone()))),
-                    Entry::new("Song credits", "info", move |s, w, cx| s.open_dialog(Dialog::Credits(c.clone()), w, cx)),
-                ]);
+                // Videos have none, and some answers don't say.
+                if !album.is_empty() {
+                    rows.push(Entry::new("Go to album", "vinyl-record", move |s, _, _| s.go(Page::Album(album.clone()))));
+                }
+                rows.push(Entry::new("Song credits", "info", move |s, w, cx| s.open_dialog(Dialog::Credits(c.clone()), w, cx)));
                 rows.extend(copies());
                 if let Some(p) = playlist {
                     let (p, at) = p.rsplit_once('#').map_or((p, None), |(p, i)| (p, i.parse::<usize>().ok()));
@@ -327,7 +351,10 @@ impl Sakura {
     pub fn menu_view(&self, cx: &Cx) -> Option<AnyElement> {
         let th = t();
         let menu = self.menu.as_ref()?;
-        let (quick, rows) = self.menu_rows(&menu.key, menu.playlist.as_deref());
+        let (quick, rows) = match split(&menu.key) {
+            ("text", field) => (vec![], self.text_rows(field, cx)),
+            _ => self.menu_rows(&menu.key, menu.playlist.as_deref()),
+        };
         if rows.is_empty() {
             return None;
         }
@@ -356,8 +383,10 @@ impl Sakura {
         let rows = rows.into_iter().enumerate().flat_map(|(i, e)| {
             let rule = (e.split && i > 0).then(|| div().mx(u(8.)).my(u(4.)).h(px(1.)).bg(th.white(0.1)).into_any_element());
             let (ink, over, bg) = if e.danger { (th.rose(), th.rose(), th.danger(0.1)) } else { (th.z(200), th.white(1.), th.white(0.05)) };
+            let name = format!("menu-{}", e.label);
             let line = row()
                 .id(("menu-row", i))
+                .debug_selector(|| name)
                 .w_full()
                 .min_h(u(36.))
                 .gap(u(10.))
@@ -367,12 +396,11 @@ impl Sakura {
                 .text_size(u(12.))
                 .line_height(u(20.))
                 .whitespace_nowrap()
-                .text_color(ink)
-                .cursor_pointer()
-                .glow(move |s| s.bg(bg).text_color(over))
+                .text_color(if e.off { th.z(600) } else { ink })
+                .when(!e.off, |d| d.cursor_pointer().glow(move |s| s.bg(bg).text_color(over)))
                 .child(centre().flex_none().size(u(20.)).child(e.icon))
                 .child(e.label)
-                .on_click(run(e.run));
+                .when(!e.off, |d| d.on_click(run(e.run)));
             rule.into_iter().chain([line.into_any_element()])
         });
         let card = glass(col(), 12.)
@@ -416,9 +444,17 @@ impl Sakura {
         cx.write_to_clipboard(ClipboardItem::new_string(format!("https://music.youtube.com/channel/{id}")));
         self.notice("Profile link copied");
     }
-    /// Whether the library shows a playlist: YouTube Music itself leaves out some, and so can Sakura.
+    /// Whether the library shows a playlist: those with only videos are not music, unless they are asked for.
     pub fn is_listed(&self, id: &str) -> bool {
-        self.settings.yt_playlists || self.lib.playlist(id).is_none_or(|p| !p.youtube)
+        self.settings.video_playlists || self.lib.playlist(id).is_none_or(|p| !p.youtube)
+    }
+    /// The user's own playlists to add songs to: those the library shows, and the default one in any case.
+    pub fn own_playlists(&self) -> impl Iterator<Item = &crate::mock::Playlist> {
+        self.lib.playlists.iter().filter(|p| p.owned && (self.is_listed(&p.id) || p.id == self.settings.save_in))
+    }
+    /// The playlists of a folder that the library shows.
+    pub fn listed_in(&self, folder: &crate::mock::Folder) -> Vec<&crate::mock::Playlist> {
+        folder.playlists.iter().filter(|id| self.is_listed(id)).filter_map(|id| self.lib.playlist(id)).collect()
     }
     /// Whether a playlist is in the library.
     pub fn is_saved(&self, id: &str) -> bool {

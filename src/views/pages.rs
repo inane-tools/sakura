@@ -267,7 +267,8 @@ impl Sakura {
         last.1.clone()
     }
     /// The bar that narrows a playlist down, with how many songs are left.
-    fn sift_bar(&self, found: Option<usize>, cx: &Cx) -> Div {
+    /// `beside` is the room it has next to the buttons, or none when it is on a line of its own.
+    fn sift_bar(&self, found: Option<usize>, beside: Option<f32>, cx: &Cx) -> Div {
         let th = t();
         let clear = centre()
             .id("sift-clear")
@@ -281,10 +282,11 @@ impl Sakura {
             .on_click(act(cx, |s, _, cx| s.sift_input.update(cx, |i, cx| i.set_text("", cx))));
         row()
             .debug_selector(|| "sift".into())
-            .mb(u(12.))
-            .h(u(36.))
-            .w_full()
-            .max_w(u(360.))
+            .on_mouse_down(MouseButton::Right, field_menu(&self.sift_input))
+            .map(|d| match beside {
+                Some(room) => d.flex_none().ml_auto().h(u(40.)).w(u(room.min(320.))),
+                None => d.mb(u(12.)).h(u(36.)).w_full().max_w(u(360.)),
+            })
             .gap(u(8.))
             .pl(u(12.))
             .pr(u(6.))
@@ -293,7 +295,12 @@ impl Sakura {
             .child(ph("magnifying-glass", 16.).text_color(th.z(400)))
             .child(div().flex_1().min_w_0().text_size(u(12.)).line_height(u(18.)).text_color(th.z(100)).child(self.sift_input.clone()))
             .when_some(found, |d, n| {
-                d.child(digits(div()).flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{n} {}", if n == 1 { "song" } else { "songs" }))).child(clear)
+                d.child(digits(div()).flex_none().text_size(u(11.)).text_color(th.z(500)).child(match n {
+                    _ if beside.is_some_and(|room| room < 260.) => n.to_string(),
+                    1 => "1 song".to_owned(),
+                    n => format!("{n} songs"),
+                }))
+                .child(clear)
             })
     }
 
@@ -323,6 +330,14 @@ impl Sakura {
                     .on_click(act(cx, move |s, _, _| s.toggle_saved(&id))),
             );
         }
+        let query = self.sift_input.read(cx).text().trim().to_lowercase();
+        let found = (!query.is_empty() && !p.tracks.is_empty()).then(|| self.sift(&p.tracks, &query));
+        // Beside the buttons if there is room for what it says: the cover, its gap and the buttons come first.
+        let room = self.page_w(1280.) - 144. - 20. - 192. - 8.;
+        let beside = (room >= 184.).then_some(room);
+        let bar = (!p.tracks.is_empty()).then(|| self.sift_bar(found.as_ref().map(|f| f.len()), beside, cx));
+        let (bar_beside, bar_below) = if beside.is_some() { (bar, None) } else { (None, bar) };
+        buttons = buttons.w_full().debug_selector(|| "page-actions".into()).children(bar_beside);
         let creator = self.creator_chip(p.author.clone(), p.owned.then(|| self.lib.account.art.clone()), if p.owned { Page::Profile } else { Page::Playlist(id.to_owned()) }, cx);
         let text = self.collection_heading(
             "Playlist",
@@ -338,9 +353,6 @@ impl Sakura {
             let text = if p.owned { "Right-click a song and choose Add to playlist." } else { "Nothing in it can be played right now." };
             empty_note("music-notes", if p.owned { "No songs yet" } else { "This playlist is empty" }, text)
         } else {
-            let query = self.sift_input.read(cx).text().trim().to_lowercase();
-            let found = (!query.is_empty()).then(|| self.sift(&p.tracks, &query));
-            let bar = self.sift_bar(found.as_ref().map(|f| f.len()), cx);
             if let Some(places) = &found {
                 let list = if places.is_empty() {
                     empty_note("magnifying-glass", "Nothing found", format!("No song in this playlist matches “{}”.", self.sift_input.read(cx).text().trim()))
@@ -348,11 +360,11 @@ impl Sakura {
                     col().child(Self::list_header(false)).child(self.part_of_list("playlist", &p.tracks, Some(places), &key, false, p.owned.then_some(id), cx))
                 };
                 let head = self.entity_header(&p.art, None, false, key, text, None, cx);
-                return col().mx_auto().w_full().max_w(u(1280.)).py(u(24.)).child(head).child(bar).child(list);
+                return col().mx_auto().w_full().max_w(u(1280.)).py(u(24.)).child(head).children(bar_below).child(list);
             }
             let first = self.lib.track(&p.tracks[0]).map(|t| self.lib.artists_of(t)).unwrap_or_default();
             col()
-                .child(bar)
+                .children(bar_below)
                 .child(Self::list_header(false))
                 .child(self.track_list("playlist", &p.tracks, &key, false, p.owned.then_some(id), cx))
                 .child(div().mt(u(16.)).px(u(12.)).text_size(u(11.)).text_color(th.z(600)).child(format!("{first} and more — {} songs.", p.tracks.len())))
@@ -454,7 +466,8 @@ impl Sakura {
         let over = self.over(&goal);
         let side = w - 16.;
         let tile = (side - 12. - 4.) / 2.;
-        let tiles = (0..4).map(|i| match f.playlists.get(i).and_then(|p| self.lib.playlist(p)) {
+        let listed = self.listed_in(f);
+        let tiles = (0..4).map(|i| match listed.get(i) {
             Some(p) => art(&p.art, tile, 8.).into_any_element(),
             None => div().flex_none().size(u(tile)).rounded(u(8.)).bg(th.art.solid()).into_any_element(),
         });
@@ -484,7 +497,7 @@ impl Sakura {
             .child(div().truncate().text_size(u(11.)).line_height(u(16.5)).text_color(th.z(500)).when(over, |d| d.text_color(th.accent2())).child(if over {
                 "Drop to add".to_owned()
             } else {
-                format!("Folder · {}", count(f.playlists.len()))
+                format!("Folder · {}", count(listed.len()))
             }))
             .when(over, |d| d.bg(th.accent.a(0.15)))
             .children(self.goal_spot(goal))
@@ -559,7 +572,8 @@ impl Sakura {
         let folder = self.lib.folder(self.folder_open.as_deref()?)?;
         let width = (self.page_w(672.) + 16.).min(672.);
         let (n, w) = columns(width - 34., 128., 4.);
-        let rows = folder.playlists.len().div_ceil(n);
+        let listed = self.listed_in(folder);
+        let rows = listed.len().div_ceil(n);
         let content = if rows == 0 {
             div()
                 .px(u(8.))
@@ -569,12 +583,51 @@ impl Sakura {
                 .text_color(th.z(500))
                 .child("This folder is empty. Drag playlists onto it, here in the library or in the sidebar.")
         } else {
-            let cards = folder.playlists.iter().filter_map(|id| self.lib.playlist(id)).map(|p| self.library_card("folder", p, w - 1., cx));
+            let cards = listed.iter().map(|p| self.library_card("folder", p, w - 1., cx));
             div().flex().flex_wrap().gap_x(u(4.)).gap_y(u(8.)).children(cards)
         };
         let height = if rows == 0 { 90. } else { rows as f32 * (w + 44. + 8.) + 20. };
         let close = act(cx, |s, _, _| s.folder_open = None);
-        let body = self.dialog_header(&folder.name, &count(folder.playlists.len()), cx).child(self.dialog_scroll("folder-popup", content.px(u(16.)).pb(u(20.)), height, 140., cx));
+        let body = self.dialog_header(&folder.name, &count(listed.len()), cx).child(self.dialog_scroll("folder-popup", content.px(u(16.)).pb(u(20.)), height, 140., cx));
         Some(self.scrim("folder", close).child(self.dialog_card(body, width)).into_any_element())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Sakura;
+    use crate::state::Page;
+    use gpui::{TestAppContext, px, size};
+
+    #[gpui::test]
+    fn video_playlists_stay_out_of_the_library(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        app.update(cx, |s, _| {
+            let folder = s.lib.folders[0].clone();
+            let (inside, all) = (folder.playlists[0].clone(), s.listed_in(&folder).len());
+            s.lib.playlists.get_mut(&inside).unwrap().youtube = true;
+            assert!(!s.is_listed(&inside));
+            assert_eq!(s.listed_in(&folder).len(), all - 1, "folders leave them out too");
+            s.settings.video_playlists = true;
+            assert_eq!(s.listed_in(&folder).len(), all);
+        });
+    }
+
+    #[gpui::test]
+    fn the_search_is_beside_the_buttons_if_it_fits(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        app.update(cx, |s, _| {
+            s.playing = false;
+            s.go(Page::Playlist("p2".into()));
+        });
+        for width in [1700., 1280., 1000., 700., 560.] {
+            cx.simulate_resize(size(px(width), px(800.)));
+            cx.run_until_parked();
+            let (bar, play) = (cx.debug_bounds("sift").unwrap(), cx.debug_bounds("page-actions").unwrap());
+            let (room, one) = app.read_with(cx, |s, _| (s.page_w(1280.), f32::from(s.rem) / 16.));
+            let beside = bar.center().y > play.top() && bar.center().y < play.bottom();
+            assert_eq!(beside, room >= 548., "at {width}");
+            assert!(bar.size.width >= px(180. * one) && bar.right() <= px(width), "at {width}: {bar:?}");
+        }
     }
 }

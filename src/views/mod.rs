@@ -600,7 +600,7 @@ impl Sakura {
         if self.live.is_none() {
             return self.lib.playlists.len();
         }
-        self.lib.sidebar.iter().filter(|s| self.lib.folder(s).is_none()).count() + self.lib.folders.iter().map(|f| f.playlists.len()).sum::<usize>()
+        self.lib.sidebar.iter().filter(|s| self.lib.folder(s).is_none() && self.is_listed(s)).count() + self.lib.folders.iter().map(|f| self.listed_in(f).len()).sum::<usize>()
     }
 
     /// "9 songs", "34 min" for a list of tracks.

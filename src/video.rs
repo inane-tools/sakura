@@ -69,7 +69,8 @@ pub fn picture(image: Arc<RenderImage>, fit: bool) -> Img {
 
 impl Sakura {
     pub fn wants_video(&self) -> bool {
-        self.settings.video && self.expanded && SUPPORTED
+        // Until the player is out of sight, so that the picture doesn't change on the way.
+        self.settings.video && (self.expanded || self.raised) && SUPPORTED
     }
     /// The song or its video, whichever is to play. `None` until it is known if there is a video.
     pub fn media_of(&self, song: &str) -> Option<Media> {
@@ -113,7 +114,7 @@ impl Sakura {
         let limit = limit(self.settings.video_quality, room);
         let song = self.queue.track().map(str::to_owned);
         let Some(live) = &mut self.live else {
-            self.video = self.settings.video && self.expanded;
+            self.video = self.settings.video && (self.expanded || self.raised);
             return;
         };
         let wanted = live.media.as_ref().filter(|m| m.video && live.loaded.is_some()).map(|m| m.id.clone());

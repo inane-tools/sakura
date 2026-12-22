@@ -131,6 +131,11 @@ impl Sakura {
         window.request_animation_frame();
     }
 
+    /// How a list fades out at its edges; `compact` in the narrow places.
+    pub fn list_fade(&self, key: &str, compact: bool) -> Fade {
+        Fade { list: self.scroll(key), reach: self.px(if compact { 72. } else { 120. }) }
+    }
+
     /// `compact` is the queue sidebar's narrow version.
     pub fn lyrics_view(&self, key: &'static str, compact: bool, window: &Window, cx: &Cx) -> AnyElement {
         let th = t();
@@ -159,7 +164,7 @@ impl Sakura {
         self.follow_lyrics(key, active, edge, window);
         let (now, swap) = (self.now(), self.settings.romaji_first);
         // All text in the list has to fade, so all of it is a `Sung`.
-        let fade = Fade { list: self.scroll(key), reach: self.rem * ((if compact { 72. } else { 120. }) / 16.) };
+        let fade = self.list_fade(key, compact);
         let sung = |text: SharedString, color: Hsla| Sung::new(text, color).fading(&fade);
         let mut list = div()
             .id(key)

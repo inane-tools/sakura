@@ -106,6 +106,7 @@ impl Sakura {
     pub fn folder_art(&self, folder: &Folder, size: f32, radius: f32, icon: f32) -> Div {
         let th = t();
         let cell = (size - 8.) / 2.;
+        let listed = self.listed_in(folder);
         div()
             .relative()
             .flex_none()
@@ -113,7 +114,7 @@ impl Sakura {
             .rounded(u(radius))
             .bg(th.accent.a(0.4))
             .children((0..4).map(|i| {
-                let id = folder.playlists.get(i).and_then(|id| self.lib.playlist(id)).map(|p| p.art.clone());
+                let id = listed.get(i).map(|p| p.art.clone());
                 let place = div().absolute().left(u(3. + (i % 2) as f32 * (cell + 2.))).top(u(3. + (i / 2) as f32 * (cell + 2.))).size(u(cell));
                 match id {
                     Some(id) => place.child(art_fill(&id, cell, (cell * 0.35).min(5.))),
@@ -139,11 +140,9 @@ impl Sakura {
             .py(u(4.))
             .text_size(u(12.))
             .child(self.folder_art(folder, 32., 6., 16.))
-            .child(
-                col().flex_1().min_w_0().child(div().truncate().font_weight(FontWeight::MEDIUM).child(folder.name.clone())).child(
-                    div().mt(u(2.)).text_size(u(10.)).text_color(th.z(600)).child(if target { "Drop to add".into() } else { format!("{} playlists", folder.playlists.len()) }),
-                ),
-            )
+            .child(col().flex_1().min_w_0().child(div().truncate().font_weight(FontWeight::MEDIUM).child(folder.name.clone())).child(
+                div().mt(u(2.)).text_size(u(10.)).text_color(th.z(600)).child(if target { "Drop to add".into() } else { format!("{} playlists", self.listed_in(folder).len()) }),
+            ))
             .child(ph(if closed { "caret-right" } else { "caret-down" }, 16.).text_color(th.z(500)))
     }
 
@@ -166,7 +165,7 @@ impl Sakura {
                 }
             }))
             .on_mouse_down(MouseButton::Right, menu_for(cx, format!("folder:{}", folder.id)));
-        let head = if compact { Self::side_tipped(head, &folder.name, &format!("{} playlists", folder.playlists.len()), cx) } else { head };
+        let head = if compact { Self::side_tipped(head, &folder.name, &format!("{} playlists", self.listed_in(folder).len()), cx) } else { head };
         // The header is what you grab; the whole folder is what slides.
         let row_id = RowId::Folder(folder.id.clone());
         let head = self.movable_head(&row_id, "sidebar", head, cx);
@@ -174,8 +173,8 @@ impl Sakura {
         let fold = SharedString::from(format!("fold-{}", folder.id));
         let rest = self.slid(fold.clone(), !closed);
         let rows: Vec<_> =
-            if rest <= 0. { vec![] } else { folder.playlists.iter().filter_map(|id| Some(self.side_row(&self.playlist_item(id)?, false, true, compact, cx))).collect() };
-        let empty = rest > 0. && folder.playlists.is_empty();
+            if rest <= 0. { vec![] } else { self.listed_in(folder).iter().filter_map(|p| Some(self.side_row(&self.playlist_item(&p.id)?, false, true, compact, cx))).collect() };
+        let empty = rest > 0. && self.listed_in(folder).is_empty();
         let block = if compact {
             col()
                 .relative()

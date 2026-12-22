@@ -1,6 +1,7 @@
 //! The window's fixed bars.
 mod big_player;
 mod compact_player;
+mod fading;
 mod lyrics;
 mod queue;
 mod sidebar;

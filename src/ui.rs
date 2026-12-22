@@ -295,10 +295,9 @@ pub fn pill_button(id: impl Into<ElementId>, label: impl Into<SharedString>, ico
 pub fn fade_in<E: IntoElement + Styled + 'static>(e: E, id: impl Into<ElementId>, ms: u64) -> AnimationElement<E> {
     e.with_animation(id, Animation::new(Duration::from_millis(ms)).with_easing(sine), |e, k| e.opacity(k))
 }
-/// A page coming in from `x` units to the side. It can be read well before it stands still.
-pub fn page_in(e: Div, id: impl Into<ElementId>, x: f32) -> AnimationElement<Div> {
-    let slide = Animation::new(Duration::from_millis(240)).with_easing(cubic_out);
-    e.relative().with_animation(id, slide, move |e, k| e.left(u(x * (1. - k))).opacity((k * 1.3).min(1.)))
+/// A page coming in from `x` units to the side, `k` from 0 to 1. It can be read well before it stands still.
+pub fn page_in(e: Div, k: f32, x: f32) -> Div {
+    e.relative().left(u(x * (1. - k))).opacity((k * 1.3).min(1.))
 }
 /// Slides up `y` units into place while fading in.
 pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationElement<Div> {

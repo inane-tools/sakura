@@ -330,18 +330,21 @@ impl Sakura {
                 }))
         });
         let mut names = vec![("Always ask".to_owned(), None)];
-        names.extend(self.lib.playlists.iter().filter(|p| p.owned).map(|p| (p.title.clone(), Some(p.art.clone()))));
-        let into = self.lib.playlists.iter().filter(|p| p.owned).position(|p| p.id == self.settings.save_in).map_or(0, |i| i + 1);
+        names.extend(self.own_playlists().map(|p| (p.title.clone(), Some(p.art.clone()))));
+        let into = self.own_playlists().position(|p| p.id == self.settings.save_in).map_or(0, |i| i + 1);
         let choose = |s: &mut Self, i: usize| {
-            let owned = |i| s.lib.playlists.iter().filter(|p| p.owned).nth(i);
-            s.settings.save_in = i.checked_sub(1).and_then(owned).map(|p| p.id.clone()).unwrap_or_default();
+            let into = i.checked_sub(1).and_then(|i| s.own_playlists().nth(i)).map(|p| p.id.clone());
+            s.settings.save_in = into.unwrap_or_default();
         };
         let rule = || col().mt(u(16.)).border_t_1().border_color(th.white(0.06));
         card().child(header).when(open, |d| d.child(rule().pt(u(12.)).gap(u(2.)).children(channels))).child(
             rule()
                 .pt(u(16.))
                 .gap(u(12.))
-                .child(line(small("Show YouTube playlists"), toggle("yt-playlists", self.settings.yt_playlists).on_click(act(cx, |s, _, _| s.settings.yt_playlists ^= true))))
+                .child(line(
+                    small("Show YouTube video playlists"),
+                    toggle("yt-playlists", self.settings.video_playlists).on_click(act(cx, |s, _, _| s.settings.video_playlists ^= true)),
+                ))
                 .child(line(small("Default save playlist"), self.pictured_dropdown("save-to", names, into, choose, cx))),
         )
     }

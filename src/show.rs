@@ -139,6 +139,19 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     });
                 }
             }
+            // Presses and lets go of a mouse button there: `click=600,400`, or `press=600,400` for the right one.
+            "click" | "press" => {
+                if let Some((x, y)) = v.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                    let (position, button) = (point(px(x), px(y)), if k == "click" { gpui::MouseButton::Left } else { gpui::MouseButton::Right });
+                    window.defer(cx, move |window, cx| {
+                        let modifiers = Default::default();
+                        let moved = gpui::MouseMoveEvent { position, pressed_button: None, modifiers };
+                        window.dispatch_event(gpui::PlatformInput::MouseMove(moved), cx);
+                        window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { button, position, modifiers, click_count: 1, first_mouse: false }), cx);
+                        window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { button, position, modifiers, click_count: 1 }), cx);
+                    });
+                }
+            }
             // Turns the mouse wheel: `wheel=800,400,-3` is one notch down at that place.
             "wheel" => {
                 let n: Vec<f32> = v.split(',').filter_map(|n| n.parse().ok()).collect();

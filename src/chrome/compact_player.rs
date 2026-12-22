@@ -205,6 +205,8 @@ impl Sakura {
         ]);
         info = info.children(self.seek_layers("seek", 12., cx));
         if let Some(tr) = track {
+            // Small, and there already when the expanded player opens.
+            crate::covers::blurred(&tr.art);
             let album = self.lib.album(&tr.album).map(|a| a.title.clone()).unwrap_or_default();
             info = info
                 .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{}", tr.id)))

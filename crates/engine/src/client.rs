@@ -663,29 +663,34 @@ impl Client {
     pub fn profile_id(&self) -> Option<String> {
         self.profile.lock().unwrap().clone()
     }
-    /// The account's playlists, in its own order, and those only YouTube itself lists: Music leaves out
-    /// playlists that are empty or only hold videos.
+    /// The account's playlists, in its own order, and then those that only hold videos. Music leaves these out,
+    /// and empty ones too, but an empty one may still become a music playlist.
     pub fn library(&self) -> Result<(Vec<Card>, Vec<Card>)> {
         let account = self.account();
         let (music, web) = std::thread::scope(|s| {
             let web = s.spawn(|| self.pages_of(App::Web, "FEplaylist_aggregation", &account, 100));
-            (self.library_as(&account, 100), web.join().unwrap_or_else(|_| Ok(vec![])))
+            (self.library_as(&account, 100), web.join().unwrap_or_else(|_| Ok(Default::default())))
         });
-        let music = music?;
+        let mut music = music?.0;
         // Without YouTube's own list, the ones Music did name are still worth showing.
-        let mut more = web.unwrap_or_default();
+        let (mut more, empty) = web.unwrap_or_default();
         more.retain(|card| music.iter().all(|c| c.key != card.key));
-        Ok((music, more))
+        let (empty, videos): (Vec<_>, Vec<_>) = more.into_iter().partition(|card| empty.contains(&card.key));
+        music.extend(empty);
+        Ok((music, videos))
     }
-    fn library_as(&self, account: &Account, pages: usize) -> Result<Vec<Card>> {
+    fn library_as(&self, account: &Account, pages: usize) -> Result<(Vec<Card>, Vec<String>)> {
         self.pages_of(App::Music, "FEmusic_liked_playlists", account, pages)
     }
-    fn pages_of(&self, app: App, list: &str, account: &Account, pages: usize) -> Result<Vec<Card>> {
-        let mut out: Vec<Card> = vec![];
+    /// The playlists of a list, and which of them are known to be empty.
+    fn pages_of(&self, app: App, list: &str, account: &Account, pages: usize) -> Result<(Vec<Card>, Vec<String>)> {
+        let mut out = (vec![], vec![]);
         let mut body = json!({"browseId": list});
         for _ in 0..pages {
-            let (cards, next) = parse::library(&self.call_as(app, "browse", body, account)?);
-            out.extend(cards);
+            let raw = self.call_as(app, "browse", body, account)?;
+            let (cards, next) = parse::library(&raw);
+            out.0.extend(cards);
+            out.1.extend(parse::empty_playlists(&raw));
             let Some(next) = next else { break };
             body = json!({"continuation": next});
         }
@@ -699,7 +704,7 @@ impl Client {
                 .iter()
                 .map(|c| {
                     let a = Account { channel: c.page_id.clone(), ..account.clone() };
-                    s.spawn(move || self.library_as(&a, 1).map_or(0, |l| l.len()))
+                    s.spawn(move || self.library_as(&a, 1).map_or(0, |l| l.0.len()))
                 })
                 .collect();
             jobs.into_iter().map(|j| j.join().unwrap_or(0)).collect()

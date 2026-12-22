@@ -1,7 +1,7 @@
 //! The app's state and behaviour. The window layout is in `shell`, bars live in `chrome`,
 //! pages in `views` and everything floating in `overlays`.
 use crate::carry::{Carry, Goal, Goals};
-use crate::input::TextInput;
+use crate::input::{TextInput, WantsMenu};
 use crate::mock::{self, Library};
 use crate::motion::{Keep, Stage};
 use crate::reorder::{RowDrag, Rows};
@@ -130,6 +130,8 @@ pub struct Sakura {
     pub queue_tab: Tab,
     pub popup_tab: Tab,
     pub expanded: bool,
+    /// Some of the expanded player is still to be seen: it may be on its way down.
+    pub raised: bool,
     pub panel: Panel,
     /// The playing song is shown as its music video.
     pub video: bool,
@@ -246,6 +248,11 @@ impl Sakura {
         let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
         for i in [&search_input, &sift_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
             subs.push(cx.observe(i, |_, _, cx| cx.notify()));
+            subs.push(cx.subscribe(i, |this: &mut Self, field, e: &WantsMenu, cx| {
+                let Some(n) = this.fields().iter().position(|f| **f == field) else { return };
+                this.menu = Some(Menu { at: e.0, key: format!("text:{n}"), playlist: None });
+                cx.notify();
+            }));
         }
         let ticker = cx.spawn(async move |this, cx| {
             loop {
@@ -280,6 +287,7 @@ impl Sakura {
             queue_tab: Tab::Song,
             popup_tab: Tab::Queue,
             expanded: false,
+            raised: false,
             panel: Panel::Art,
             video: false,
             show: Default::default(),
@@ -699,15 +707,18 @@ impl Sakura {
         }
     }
 
+    /// Every text field there is.
+    pub fn fields(&self) -> [&Entity<TextInput>; 7] {
+        [&self.search_input, &self.sift_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]
+    }
+
     // ---- Keyboard ----
 
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Cx) {
         self.wake_controls();
         let k = &e.keystroke;
         let (key, ctrl) = (k.key.as_str(), k.modifiers.secondary(cx));
-        let typing = [&self.search_input, &self.sift_input, &self.name_input, &self.text_input, &self.accent_input, &self.key_input, &self.secret_input]
-            .iter()
-            .any(|i| i.read(cx).focus_handle(cx).is_focused(window));
+        let typing = self.fields().iter().any(|i| i.read(cx).focus_handle(cx).is_focused(window));
         if key == "escape" {
             if self.cancel_row() || self.menu.take().is_some() || self.popup.take().is_some() {
             } else if self.dialog.is_some() || self.search_open {
@@ -795,6 +806,11 @@ pub fn act(cx: &Cx, f: impl Fn(&mut Sakura, &mut Window, &mut Cx) + 'static) -> 
 /// Opens the right-click menu for a reference.
 pub fn menu_for(cx: &Cx, key: impl Into<String>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     menu_in(cx, key, None)
+}
+/// Opens a text field's menu from the space around it.
+pub fn field_menu(field: &Entity<TextInput>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+    let field = field.clone();
+    move |e, window, cx| field.update(cx, |i, cx| i.on_right_down(e, window, cx))
 }
 pub fn menu_in(cx: &Cx, key: impl Into<String>, playlist: Option<String>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     let (this, key) = (cx.entity().downgrade(), key.into());
@@ -967,5 +983,75 @@ mod tests {
         assert_eq!(app.read_with(cx, |s, cx| s.sift_input.read(cx).text().to_owned()), "");
         cx.simulate_keystrokes("space");
         assert!(!app.read_with(cx, |s, _| s.playing), "the keyboard is free again");
+    }
+}
+
+#[cfg(test)]
+mod search_menu {
+    use super::Sakura;
+    use gpui::{ClipboardItem, Entity, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, point, px, size};
+
+    fn open<'a>(text: &str, cx: &'a mut TestAppContext) -> (Entity<Sakura>, &'a mut VisualTestContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.update(|_, cx| crate::input::TextInput::bind_keys(cx));
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        app.update_in(cx, |s, w, cx| {
+            s.playing = false;
+            s.open_search(w, cx);
+            s.search_input.update(cx, |i, cx| i.set_text(text, cx));
+            cx.notify();
+        });
+        settle(&app, cx);
+        (app, cx)
+    }
+    /// Lets what is opening arrive at its place.
+    fn settle(app: &Entity<Sakura>, cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        std::thread::sleep(std::time::Duration::from_millis(240));
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+    fn right_click(app: &Entity<Sakura>, cx: &mut VisualTestContext, at: Point<Pixels>) {
+        cx.simulate_mouse_down(at, MouseButton::Right, Modifiers::default());
+        cx.simulate_mouse_up(at, MouseButton::Right, Modifiers::default());
+        settle(app, cx);
+    }
+    fn pick(app: &Entity<Sakura>, cx: &mut VisualTestContext, name: &'static str) {
+        let at = cx.debug_bounds(name).unwrap_or_else(|| panic!("{name} is not in the menu")).center();
+        cx.simulate_click(at, Modifiers::default());
+        settle(app, cx);
+    }
+
+    #[gpui::test]
+    fn results_have_a_menu(cx: &mut TestAppContext) {
+        let (app, cx) = open("petal", cx);
+        right_click(&app, cx, point(px(500.), px(290.)));
+        app.read_with(cx, |s, _| assert_eq!(s.menu.as_ref().map(|m| m.key.as_str()), Some("song:a1-1")));
+        pick(&app, cx, "menu-Go to album");
+        app.read_with(cx, |s, _| assert_eq!((s.page.clone(), s.search_open), (crate::state::Page::Album("a1".into()), false)));
+    }
+
+    #[gpui::test]
+    fn the_text_field_has_a_menu(cx: &mut TestAppContext) {
+        let (app, cx) = open("petal", cx);
+        let field = point(px(400.), px(122.));
+        let text = |cx: &mut VisualTestContext| app.read_with(cx, |s, cx| s.search_input.read(cx).text().to_owned());
+        right_click(&app, cx, field);
+        // Nothing is selected yet, so there is nothing to cut.
+        pick(&app, cx, "menu-Cut");
+        assert_eq!(text(cx), "petal");
+        pick(&app, cx, "menu-Select all");
+        // Still the whole word after a right click on it.
+        right_click(&app, cx, point(px(210.), field.y));
+        pick(&app, cx, "menu-Cut");
+        assert_eq!((text(cx).as_str(), cx.read_from_clipboard().and_then(|c| c.text()).as_deref()), ("", Some("petal")));
+        cx.write_to_clipboard(ClipboardItem::new_string("hana".into()));
+        right_click(&app, cx, field);
+        pick(&app, cx, "menu-Paste");
+        assert_eq!(text(cx), "hana");
+        assert!(app.read_with(cx, |s, _| s.search_open && s.menu.is_none()));
+        // The field has the keyboard again.
+        cx.simulate_input("!");
+        assert_eq!(text(cx), "hana!");
     }
 }
