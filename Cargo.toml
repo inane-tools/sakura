@@ -3,7 +3,7 @@ members = ["crates/engine"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "3.0.0-rc3"
+version = "3.0.0-rc4"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -16,6 +16,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 description = "Cherry's interface rebuilt natively in Rust with GPUI"
+
+[features]
+# Keeps the made-up library's pictures in a release build, to measure it or take its picture.
+made-up = []
 
 [dependencies]
 # GPUI is pre-1.0 and changes often: keep it pinned and upgrade on purpose.

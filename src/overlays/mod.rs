@@ -226,12 +226,18 @@ impl Sakura {
             "song" => {
                 let Some(track) = self.lib.track(id) else { return (vec![], vec![]) };
                 let (album, a, b, c) = (track.album.clone(), k(), own.clone(), own.clone());
-                let add = Entry::new("Add to playlist", "plus-circle", move |s, w, cx| s.save_song(&b, w, cx));
-                let mut rows = vec![
-                    Entry::new("Start mix", "", move |s, _, _| s.play_key(&a, false)).drawn(brand("mix", 20.)),
+                let default = self.lib.playlist(&self.settings.save_in).filter(|p| p.owned);
+                let label = default.map_or("Add to playlist…".into(), |p| format!("Add to “{}”", p.title));
+                let add = Entry::new(label, "plus-circle", move |s, w, cx| s.save_song(&b, w, cx));
+                let mut rows = vec![Entry::new("Start mix", "", move |s, _, _| s.play_key(&a, false)).drawn(brand("mix", 20.))];
+                if default.is_some() {
+                    let song = own.clone();
+                    rows.push(Entry::new("Add to another playlist…", "playlist", move |s, w, cx| s.open_dialog(Dialog::Picker(vec![song.clone()]), w, cx)));
+                }
+                rows.extend([
                     Entry::new("Go to album", "vinyl-record", move |s, _, _| s.go(Page::Album(album.clone()))),
                     Entry::new("Song credits", "info", move |s, w, cx| s.open_dialog(Dialog::Credits(c.clone()), w, cx)),
-                ];
+                ]);
                 rows.extend(copies());
                 if let Some(p) = playlist {
                     let (p, at) = p.rsplit_once('#').map_or((p, None), |(p, i)| (p, i.parse::<usize>().ok()));
@@ -256,6 +262,11 @@ impl Sakura {
                 if p.owned {
                     let a = own.clone();
                     rows.push(Entry::new("Edit details…", "pencil-simple", move |s, w, cx| s.open_dialog(Dialog::EditPlaylist(a.clone()), w, cx)));
+                    let (a, default) = (own.clone(), self.settings.save_in == id);
+                    let e = Entry::new(if default { "Clear default playlist" } else { "Set as default playlist" }, "crosshair", move |s, _, _| {
+                        s.settings.save_in = if default { String::new() } else { a.clone() };
+                    });
+                    rows.push(if default { e.drawn(phf("check-circle", 18.).into_any_element()) } else { e });
                 } else {
                     let a = own.clone();
                     let saved = home.is_some() || self.lib.sidebar.iter().any(|x| x == id);
@@ -395,6 +406,19 @@ impl Sakura {
         }
     }
 
+    pub fn share_profile(&mut self, cx: &mut Cx) {
+        let id = match &self.live {
+            Some(live) => live.client.profile_id(),
+            None => Some("made-up".into()),
+        };
+        let Some(id) = id else { return self.notice("Could not copy profile link") };
+        cx.write_to_clipboard(ClipboardItem::new_string(format!("https://music.youtube.com/channel/{id}")));
+        self.notice("Profile link copied");
+    }
+    /// Whether a playlist is in the library.
+    pub fn is_saved(&self, id: &str) -> bool {
+        self.lib.sidebar.iter().any(|s| s == id) || self.lib.folders.iter().any(|f| f.playlists.iter().any(|p| p == id))
+    }
     /// Adds a playlist to the library, or takes it out.
     pub fn toggle_saved(&mut self, id: &str) {
         let kept = (self.lib.sidebar.clone(), self.lib.folders.clone());

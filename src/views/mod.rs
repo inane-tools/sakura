@@ -247,7 +247,8 @@ impl Sakura {
                 .when(off, |d| d.opacity(0.3).cursor_default())
                 .on_click(act(cx, move |s, _, _| {
                     let h = s.scroll(&key);
-                    s.scroll_to(&key, true, f32::from(h.offset().x) - dir * f32::from(h.bounds().size.width) * 0.8);
+                    // From where it is going: quick clicks add up.
+                    s.scroll_to(&key, true, s.scroll_goal(&key) - dir * f32::from(h.bounds().size.width) * 0.8);
                 }))
         };
         // Nothing is measured on the first frame; assume an overflowing shelf.
@@ -412,8 +413,10 @@ impl Sakura {
         let playing_id = self.queue.track();
         let shared = std::rc::Rc::new(list.to_vec());
         let cell = self.seen_cell(&format!("tracks:{scope}"));
-        let range = rows_near(cell.get(), self.scroll("main").bounds(), f32::from(self.rem) / 16. * TRACK, list.len());
-        let gap = |n: usize| (n > 0).then(|| div().flex_none().h(u(n as f32 * TRACK - 2.)));
+        // The cover with the space around it, and the gap below.
+        let pitch = self.drawn(40.) + self.drawn(6.) * 2. + self.drawn(2.);
+        let range = rows_near(cell.get(), self.scroll("main").bounds(), pitch, list.len());
+        let gap = |n: usize| (n > 0).then(|| div().flex_none().h(px(n as f32 * pitch - self.drawn(2.))));
         let (before, after) = (gap(range.start), gap(list.len() - range.end));
         let rows = list.iter().enumerate().take(range.end).skip(range.start).filter_map(|(i, id)| {
             let track = self.lib.track(id)?;
@@ -492,7 +495,7 @@ impl Sakura {
             )
         });
         let rows: Vec<_> = rows.collect();
-        let watch = self.watch(cell, move |b, view, rem| !covers_rows(&rows_near(b, view, rem / 16. * TRACK, usize::MAX), &range));
+        let watch = self.watch(cell, move |b, view| !covers_rows(&rows_near(b, view, pitch, usize::MAX), &range));
         col().relative().mt(u(4.)).gap(u(2.)).child(watch).children(before).children(rows).children(after)
     }
 
@@ -502,11 +505,11 @@ impl Sakura {
         self.seen.borrow_mut().entry(key.to_owned()).or_default().clone()
     }
     /// Notes where its parent is drawn. If `stale` says that calls for other content, draws again.
-    fn watch(&self, cell: Rc<Cell<Bounds<Pixels>>>, stale: impl Fn(Bounds<Pixels>, Bounds<Pixels>, f32) -> bool + 'static) -> AnyElement {
+    fn watch(&self, cell: Rc<Cell<Bounds<Pixels>>>, stale: impl Fn(Bounds<Pixels>, Bounds<Pixels>) -> bool + 'static) -> AnyElement {
         let main = self.scroll("main");
         let note = move |b: Bounds<Pixels>, window: &mut Window, _: &mut App| {
             cell.set(b);
-            if stale(b, main.bounds(), f32::from(window.rem_size())) {
+            if stale(b, main.bounds()) {
                 window.on_next_frame(|window, _| window.refresh());
             }
         };
@@ -518,7 +521,7 @@ impl Sakura {
         let (b, view) = (cell.get(), self.scroll("main").bounds());
         let known = b.size.height > px(0.) && view.size.height > px(0.);
         let show = if known { is_near(b, view) } else { first };
-        let watch = self.watch(cell, move |b, view, _| !show && is_near(b, view));
+        let watch = self.watch(cell, move |b, view| !show && is_near(b, view));
         let body = if show {
             content()
         } else if known {
@@ -593,7 +596,7 @@ impl Sakura {
     }
 }
 
-/// A track row's height with the gap below it.
+/// A track row's height with the gap below it, while it is only a placeholder.
 const TRACK: f32 = 54.;
 
 /// Within a screen's height of being seen.

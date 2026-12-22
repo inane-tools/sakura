@@ -283,7 +283,7 @@ impl Sakura {
             .child(
                 small_icon_button("sign-out", "Sign out", "sign-out", Tone::Danger)
                     .ml(u(-4.))
-                    .on_click(act(cx, |s, _, _| if s.live.is_some() { s.sign_out() } else { s.gate = Some(Gate::Disclaimer) })),
+                    .on_click(act(cx, |s, _, cx| if s.live.is_some() { s.sign_out(cx) } else { s.gate = Some(Gate::Disclaimer) })),
             )
             .on_click(act(cx, |s, _, _| {
                 if !s.open_sections.remove("channels") {
@@ -665,7 +665,7 @@ impl Sakura {
                     .mt(u(12.))
                     .gap(u(8.))
                     .child(pill_button("clear-cache", "Clear cache", Some("arrow-counter-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.clear_cache())))
-                    .child(pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger).on_click(act(cx, |s, _, _| s.clear_everything()))),
+                    .child(pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger).on_click(act(cx, |s, _, cx| s.clear_everything(cx)))),
             )
     }
 

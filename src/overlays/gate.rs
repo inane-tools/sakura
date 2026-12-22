@@ -96,7 +96,7 @@ impl Sakura {
             Gate::Waiting => col()
                 .child(title("Signing in"))
                 .child(text(if reading { "You’re signed in. Finding your channels and playlists." } else { "Finish signing in, in the window that just opened." }))
-                .child(col().mt(u(24.)).py(u(8.)).items_center().gap(u(16.)).child(spinner(64.)).child(
+                .child(col().mt(u(24.)).py(u(8.)).items_center().gap(u(16.)).child(spinner(64., t().white(1.))).child(
                     div().text_size(u(13.)).font_weight(FontWeight::MEDIUM).text_color(th.white(1.)).child(if reading {
                         "Loading your account…"
                     } else {

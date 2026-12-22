@@ -27,13 +27,54 @@ pub struct Zoom {
     pub around: Rc<Cell<Point<Pixels>>>,
 }
 
+/// Text of a list that fades out where the list is cut off. GPUI has no masks, so the letters there are painted in thin
+/// slices, each fainter than the last. Whatever is behind them, a video too, stays as it is.
+#[derive(Clone)]
+pub struct Fade {
+    pub list: ScrollHandle,
+    pub reach: Pixels,
+}
+impl Fade {
+    /// How far the text fades at the top and at the bottom. Nothing fades where there is no more to scroll to.
+    fn reaches(&self) -> (Pixels, Pixels) {
+        let (gone, max) = (-self.list.offset().y, self.list.max_offset().y);
+        let reach = self.reach.min(self.list.bounds().size.height / 3.);
+        (gone.clamp(px(0.), reach), (max - gone).clamp(px(0.), reach))
+    }
+}
+/// How much of the text is left `y` from an edge.
+fn seen(y: f32, reach: f32) -> f32 {
+    let k = if reach > 0. { (y / reach).clamp(0., 1.) } else { 1. };
+    k * k * (3. - 2. * k)
+}
+/// Cuts what lies between `top` and `bottom` into slices, and says how much of each is seen. `list` is where the text
+/// ends and how far it fades there, at the top and at the bottom. All in the screen's pixels.
+fn slices(top: f32, bottom: f32, list: [(f32, f32); 2]) -> Vec<(f32, f32, f32)> {
+    let [(first, down), (last, up)] = list;
+    let (from, to) = (first + down, last - up);
+    let step = (down.max(up) / 40.).round().max(1.);
+    let (mut y, end, mut all) = (top.max(first).floor(), bottom.min(last).ceil(), vec![]);
+    while y < end {
+        // The part between both fades is one slice.
+        let next = if y >= from && y < to { to.floor().max(y + step) } else { y + step }.min(end);
+        let middle = (y + next) / 2.;
+        let k = if y >= from && y < to { 1. } else { seen(middle - first, down).min(seen(last - middle, up)) };
+        all.push((y, next, k));
+        y = next;
+    }
+    all
+}
+
 pub struct Sung {
     text: StyledText,
     /// Parts of the text by where they end, and how much of each is filled.
     parts: Vec<(usize, f32)>,
+    /// How far the fill is across the whole width of the element, instead.
+    across: Option<f32>,
     rest: Hsla,
     lit: Hsla,
     zoom: Option<Zoom>,
+    fade: Option<Fade>,
     /// A dark edge and glow, for words over a picture.
     edged: bool,
     /// Extra space between letters, in parts of their size.
@@ -42,7 +83,7 @@ pub struct Sung {
 
 impl Sung {
     pub fn new(text: impl Into<SharedString>, color: Hsla) -> Self {
-        Sung { text: StyledText::new(text), parts: vec![], rest: color, lit: color, zoom: None, edged: false, tracking: 0. }
+        Sung { text: StyledText::new(text), parts: vec![], across: None, rest: color, lit: color, zoom: None, fade: None, edged: false, tracking: 0. }
     }
     /// Fills each word at its own time.
     pub fn words(mut self, words: &[Word], now: f32, lit: Hsla) -> Self {
@@ -63,8 +104,19 @@ impl Sung {
         self.lit = lit;
         self
     }
+    /// Fills up to a line at `k` of the element's width. Texts as wide as each other, one above the other, then fill
+    /// as one, however long their letters are.
+    pub fn across(mut self, k: f32, lit: Hsla) -> Self {
+        self.across = Some(k);
+        self.lit = lit;
+        self
+    }
     pub fn zoom(mut self, zoom: Zoom) -> Self {
         self.zoom = Some(zoom);
+        self
+    }
+    pub fn fading(mut self, fade: &Fade) -> Self {
+        self.fade = Some(fade.clone());
         self
     }
     pub fn edged(mut self) -> Self {
@@ -160,7 +212,7 @@ impl Element for Sung {
                 widths[l.row] = l.x + l.wide + tight[tight.len() - 1];
             }
         }
-        let filled = fill(&letters.iter().map(|l| (l.index, f32::from(l.wide))).collect::<Vec<_>>(), &self.parts);
+        let mut filled = fill(&letters.iter().map(|l| (l.index, f32::from(l.wide))).collect::<Vec<_>>(), &self.parts);
 
         let (scale, around) = self.zoom.as_ref().map_or((1., bounds.origin), |z| (z.scale, z.around.get()));
         // Sizes are stepped, so that growing doesn't draw every letter in endless new sizes.
@@ -173,10 +225,39 @@ impl Element for Sung {
             let left = bounds.left() + if centred { (bounds.size.width - widths[l.row]) / 2. } else { px(0.) };
             place(left + l.x + tight[i], bounds.top() + height * l.row as f32 + base)
         };
-        let put = |i: usize, off: Point<Pixels>, color: Hsla, window: &mut Window| {
+        if let Some(k) = self.across {
+            let line = bounds.left() + bounds.size.width * k;
+            // A word too long for one row fills row by row.
+            let part = |i: usize| if row == 0 { (line - at(i).x) / letters[i].wide.max(px(0.01)) } else { k * letters.len() as f32 - i as f32 };
+            filled = (0..letters.len()).map(|i| if k >= 1. { 1. } else { part(i).clamp(0., 1.) }).collect();
+        }
+        let paint = |i: usize, off: Point<Pixels>, color: Hsla, window: &mut Window| {
             let l = &letters[i];
             let drawn = if l.emoji { window.paint_emoji(at(i) + off, l.font, l.id, drawn) } else { window.paint_glyph(at(i) + off, l.font, l.id, drawn, color) };
             drawn.ok();
+        };
+        // Where the text fades, if this one reaches that far.
+        let (dots, view) = (window.scale_factor(), window.content_mask().bounds);
+        let edges = self.fade.as_ref().map(Fade::reaches).filter(|(down, up)| {
+            let over = height * 0.25;
+            bounds.top() - over < view.top() + *down || bounds.bottom() + over > view.bottom() - *up
+        });
+        let edges = edges.map(|(down, up)| [(view.top(), down), (view.bottom(), up)].map(|(y, reach)| (f32::from(y) * dots, f32::from(reach) * dots)));
+        let rows: Vec<_> = (0..=row)
+            .map(|r| {
+                // Letters may stand out of their row a little.
+                let y = |lines: f32| f32::from(place(px(0.), bounds.top() + height * (r as f32 + lines)).y) * dots;
+                edges.map_or(vec![], |list| slices(y(-0.25), y(1.25), list))
+            })
+            .collect();
+        let put = |i: usize, off: Point<Pixels>, color: Hsla, window: &mut Window| {
+            if edges.is_none() {
+                return paint(i, off, color, window);
+            }
+            for (top, bottom, k) in &rows[letters[i].row] {
+                let bounds = Bounds::from_corners(point(view.left(), px(top / dots)), point(view.right(), px(bottom / dots)));
+                window.with_content_mask(Some(ContentMask { bounds }), |window| paint(i, off, color.opacity(*k), window));
+            }
         };
 
         if self.edged {
@@ -219,7 +300,7 @@ impl Element for Sung {
 
 #[cfg(test)]
 mod tests {
-    use super::{Word, fill, word_progress, words_progress};
+    use super::{Word, fill, slices, word_progress, words_progress};
 
     fn word(text: &str, at: f32, end: f32) -> Word {
         Word { text: text.into(), at, end }
@@ -233,6 +314,21 @@ mod tests {
         assert!((words_progress(&line, 1.5) - 2. / 6.).abs() < 0.001);
         assert!((words_progress(&line, 2.5) - 4. / 6.).abs() < 0.001);
         assert_eq!(words_progress(&[], 1.), 0.);
+    }
+
+    #[test]
+    fn text_fades_smoothly_towards_the_edges() {
+        let list = [(100., 80.), (500., 80.)];
+        let all = slices(0., 600., list);
+        assert_eq!((all[0].0, all.last().unwrap().1), (100., 500.), "nothing is painted outside");
+        assert!(all.windows(2).all(|w| w[0].1 == w[1].0), "no gaps, and nothing twice");
+        assert!(all.windows(2).all(|w| (w[0].2 - w[1].2).abs() < 0.05), "no steps to be seen");
+        assert!(all[0].2 < 0.01 && all.last().unwrap().2 < 0.01);
+        // In the middle it is painted whole.
+        assert_eq!(slices(200., 240., list), [(200., 240., 1.)]);
+        assert_eq!(slices(600., 700., list), []);
+        // At the very top there is nothing to fade.
+        assert!(slices(100., 140., [(100., 0.), (500., 80.)]).iter().all(|s| s.2 == 1.));
     }
 
     /// It used to go one whole letter at a time.

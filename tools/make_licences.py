@@ -69,6 +69,9 @@ for licence, name in standard:
 for f in sorted((root / "assets/fonts").glob("*.txt")) + sorted((root / "vendor").glob("*/LICENSE*")):
     add(f.read_text(encoding="utf8", errors="replace"), f"{f.parent.name}/{f.stem}")
 
+# The dictionary `crates/engine/build.rs` makes is not a package of its own.
+add((root / "crates/engine/IPADIC-NOTICE.txt").read_text(encoding="utf8"), "IPADIC, the Japanese dictionary (NAIST-2003)")
+
 line = "=" * 80
 out = ["Sakura is built on the work of others. These are their licences.", ""]
 for text, users in sorted(texts.values(), key=lambda t: t[1][0].lower()):

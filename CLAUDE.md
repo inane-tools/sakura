@@ -33,6 +33,13 @@ Read `docs/STATUS.md` first.
   classes rather than judging by eye.
 - Icons come from `src/glyphs.rs`. After using a new icon name run
   `python tools/make_fonts.py ../cherry`, or debug builds panic.
+- `python tools/bench.py` measures what a frame costs in heavy states (release build). Release builds leave out the
+  made-up library's pictures: add `--features made-up` to measure one or take its picture.
+- GPUI rounds every length to the screen's pixels, so rows left out of a long list are measured with `drawn`, not `u`.
+- Movement goes through `motion.rs`, which stops it when Windows' "Animation effects" are off. Use `waited` for delays.
+- Lists scroll through `scroll_area`, which eases the mouse wheel (`wheel` in `shell.rs`). GPUI's own `overflow_y_scroll` jumps.
+- Lyrics fade at the list's edges by painting letters in slices (`Fade` in `sung.rs`), so all text in that list is a `Sung`.
+- `crates/engine/build.rs` makes the Japanese dictionary, with only the fields `romaji.rs` reads.
 - Check changes with `tools/shot.py` and look at the result. Screenshots go in `logs/` (ignored).
 - Popups are `deferred`, `.occlude()`, and close on `on_mouse_down_out`.
 - Drags are followed on the window (`drag_tracker` in `shell.rs`), because elements on top of the root

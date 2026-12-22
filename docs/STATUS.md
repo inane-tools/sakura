@@ -81,7 +81,7 @@ Measured on Windows 11 in a 1600x1063 window, the middle of three runs, next to 
 | 1080p music video | 482 | 194 |
 | Paused afterwards | 345 | 115 |
 
-The program file is about 100 MB, with the Japanese dictionary and the fonts as the largest parts.
+The program file is about 78 MB, with the fonts and the Japanese dictionary (only the parts that are read) as the largest parts.
 
 ## Differences from Cherry
 
@@ -92,11 +92,14 @@ GPUI 0.3 does not offer these, so they are approximated:
 - Panels do not blur what is behind them. The expanded player uses pre-blurred covers.
 - Letter spacing: headings use "Onest Tight", a copy of Onest with narrower advances.
 - The loading spinner is a ring of dots, and the rainbow swatch is drawn from dots.
-- At fractional display scales, spacing snaps to whole pixels. Long lists can end a few pixels off.
+- At fractional display scales, spacing snaps to whole pixels.
 
 Dragging is different on purpose: queue and sidebar rows move aside live instead of showing a line,
 Escape cancels, lists scroll at their edges, and widening the sidebar narrows a pinned queue
 instead of unpinning it.
+
+Lyrics are different on purpose too: they fade out at the top and bottom, and romaji fills together with the word above
+it, also in songs timed word by word, where Cherry puts it on a plain line below.
 
 Not followed: Windows' "Transparency effects" setting, which makes Cherry's expanded player denser.
 
@@ -121,6 +124,8 @@ and nothing outside that browser can renew it.
 - Seen with a real account in 3.0-rc3 on 2026-12-21: Google does make the offer, right after the password.
   `sign-in.log` notes it: "Google offers to tie the session to this browser: turned down".
 - Not proven yet: that turning it down makes a sign-in last. That one has to outlive 34 hours.
+- That sign-in began on 2026-12-21 at 23:40 (UTC+2) in rc3 and worked at 08:45 the next morning. rc4 was made on
+  2026-12-22 and changes nothing about sign-ins. Updating doesn't restart the count; signing out does.
 - To confirm: sign out and in with this version, then read `session.log` after some hours and after two days. Once an
   hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
   also names the cookies a sign-in began with.

@@ -137,41 +137,57 @@ impl Sakura {
             }
             None => head(div()).child("Next up"),
         });
-        // Only as many rows as have been scrolled to, plus some: a queue can be thousands long.
+        // A queue can be thousands long: only the rows near the screen are built, with gaps for the rest.
         let handle = self.scroll(scroll);
-        let far = (f32::from(handle.bounds().size.height) - f32::from(handle.offset().y)) / f32::from(self.rem) * 16. / 50.;
-        let next = &next[..next.len().min(far as usize + 60)];
-        list.child(col().gap(u(2.)).children(next.iter().filter_map(|(id, track_id)| {
-            let (id, track) = (*id, self.lib.track(track_id)?);
-            let body = self
-                .queue_row(track, false)
-                .id(("queue-row", id))
-                .relative()
-                .cursor_pointer()
-                .glow(|s| s.bg(th.white(0.07)))
-                .child(
-                    centre()
-                        .id(("queue-remove", id))
-                        .flex_none()
-                        .size(u(28.))
-                        .rounded_full()
-                        .text_color(th.z(400))
-                        .opacity(0.)
-                        .glow_with(("queue-row", id), |s| s.opacity(1.))
-                        .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
-                        .tooltip(tip("Remove from queue"))
-                        .child(ph("x", 16.))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(act(cx, move |s, _, _| s.queue.remove(id))),
-                )
-                .on_click(act_row(cx, move |s, _, _| {
-                    s.queue.jump(id);
-                    s.seek(0.);
-                    s.playing = true;
+        let (pitch, view) = (self.drawn(48.) + self.drawn(2.), f32::from(handle.bounds().size.height));
+        let view = if view > 0. { view } else { f32::from(self.px(self.lay.h)) };
+        // The first row starts this far down. A held row can jump further with the list.
+        let above = -f32::from(handle.offset().y) - f32::from(self.px(120.));
+        let more = if self.row_drag.is_some() { 20. } else { 6. };
+        let row = |y: f32, more: f32| ((y / pitch + more).max(0.) as usize).min(next.len());
+        let shown = row(above, -more)..row(above + view, more + 1.);
+        let gap = |n: usize| (n > 0).then(|| div().flex_none().h(px(n as f32 * pitch - self.drawn(2.))));
+        let (before, after) = (gap(shown.start), gap(next.len() - shown.end));
+        list.child(
+            col()
+                .gap(u(2.))
+                .children(before)
+                .children(next[shown].iter().filter_map(|(id, track_id)| {
+                    let (id, track) = (*id, self.lib.track(track_id)?);
+                    let body = self
+                        .queue_row(track, false)
+                        .id(("queue-row", id))
+                        .relative()
+                        .cursor_pointer()
+                        .glow(|s| s.bg(th.white(0.07)))
+                        .child(
+                            centre()
+                                .id(("queue-remove", id))
+                                .flex_none()
+                                .size(u(28.))
+                                .rounded_full()
+                                .text_color(th.z(400))
+                                .opacity(0.)
+                                .glow_with(("queue-row", id), |s| s.opacity(1.))
+                                .glow(|s| s.bg(th.white(0.1)).text_color(th.white(1.)))
+                                .tooltip(tip("Remove from queue"))
+                                .child(ph("x", 16.))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(act(cx, move |s, _, _| s.queue.remove(id))),
+                        )
+                        .on_click(act_row(cx, move |s, _, _| {
+                            s.queue.jump(id);
+                            s.seek(0.);
+                            s.playing = true;
+                            if scroll == "popup-list" {
+                                s.popup = None;
+                            }
+                        }))
+                        .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{track_id}")));
+                    Some(self.movable(RowId::Queue(id), scroll, body, cx))
                 }))
-                .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{track_id}")));
-            Some(self.movable(RowId::Queue(id), scroll, body, cx))
-        })))
+                .children(after),
+        )
     }
 
     /// The Song tab: cover, title, links to the artist and album, and the credits card.

@@ -145,6 +145,8 @@ pub struct Sakura {
     pub open_sections: HashSet<&'static str>,
     pub home_filter: Option<usize>,
     pub library_sorted: bool,
+    /// The expanded player's view as last picked, which is where it starts next time.
+    pub picked: Panel,
     pub channel: usize,
 
     pub drag: Option<Drag>,
@@ -174,6 +176,8 @@ pub struct Sakura {
     title: String,
     pub lay: Lay,
     pub rem: Pixels,
+    /// The screen's own pixels per layout pixel.
+    pub dots: f32,
     /// The zoom being chosen on the Settings slider.
     pub zoom_draft: Option<f32>,
     pub scrolls: RefCell<HashMap<String, ScrollHandle>>,
@@ -182,7 +186,7 @@ pub struct Sakura {
     /// Where parts of long pages were last drawn, so far-away ones can be skipped.
     pub seen: RefCell<HashMap<String, Rc<Cell<Bounds<Pixels>>>>>,
     /// The line each lyrics view was last moved to.
-    pub lyric_line: RefCell<HashMap<&'static str, Option<usize>>>,
+    pub lyric_line: RefCell<HashMap<&'static str, (Option<usize>, Pixels)>>,
     /// The user scrolled the lyrics: leave them alone for a moment.
     pub lyrics_held: Option<Instant>,
     /// What floated last, while it leaves, and how far each of them has come in.
@@ -201,6 +205,9 @@ pub struct Sakura {
     _ticker: Task<()>,
     _subs: Vec<Subscription>,
 }
+
+/// How long the sleep timer takes to fade the sound out, in seconds.
+const SLEEP_FADE: f32 = 8.;
 
 impl Sakura {
     pub fn new(window: &mut Window, cx: &mut Cx) -> Self {
@@ -271,6 +278,7 @@ impl Sakura {
             open_sections: HashSet::new(),
             home_filter: None,
             library_sorted: false,
+            picked: Panel::Art,
             channel: 0,
             drag: None,
             row_drag: None,
@@ -292,6 +300,7 @@ impl Sakura {
             title: String::new(),
             lay: Lay::default(),
             rem: px(16.),
+            dots: 1.,
             zoom_draft: None,
             scrolls: Default::default(),
             smooth: Default::default(),
@@ -338,12 +347,19 @@ impl Sakura {
     }
     fn tick(&mut self, cx: &mut Cx) {
         let dt = self.ticked.elapsed().as_secs_f32();
+        // It counts on while paused, and fades the sound out at its end (`loudness`).
+        if let Sleep::Time(m, left) = self.sleep {
+            self.sleep = if left <= dt { Sleep::Off } else { Sleep::Time(m, left - dt) };
+            if left <= dt && self.playing {
+                self.toggle_play();
+            }
+            // The time left is shown there.
+            if self.expanded {
+                cx.notify();
+            }
+        }
         if self.playing {
             self.position = if self.live.is_some() { self.now() } else { self.position + dt };
-            if let Sleep::Time(m, left) = self.sleep {
-                self.sleep = if left <= dt { Sleep::Off } else { Sleep::Time(m, left - dt) };
-                self.playing = left > dt;
-            }
             // While scrubbing, the end of the bar is just a position: the song ends on release.
             if self.live.is_none() && self.position >= self.duration() && !matches!(self.drag, Some(Drag::Seek(_))) {
                 self.ended();
@@ -366,7 +382,9 @@ impl Sakura {
     pub fn ended(&mut self) {
         self.position = 0.;
         if self.sleep == Sleep::Track {
+            // The next song waits, ready to go on with.
             self.sleep = Sleep::Off;
+            self.queue.advance(self.repeat == Repeat::All);
             self.playing = false;
         } else if self.repeat != Repeat::One && !self.queue.advance(self.repeat == Repeat::All) {
             self.playing = false;
@@ -394,8 +412,12 @@ impl Sakura {
     }
     pub fn prev(&mut self) {
         // Like most players: back to the start first, then to the previous track.
-        if self.now() <= 3. && self.queue.current > 0 {
-            self.queue.current -= 1;
+        if self.now() <= 3. {
+            match self.queue.current.checked_sub(1) {
+                Some(last) => self.queue.current = last,
+                None if self.repeat == Repeat::All => self.queue.current = self.queue.items.len().saturating_sub(1),
+                None => {}
+            }
         }
         self.seek(0.);
     }
@@ -441,6 +463,11 @@ impl Sakura {
             Repeat::All => Repeat::One,
             Repeat::One => Repeat::Off,
         };
+    }
+    /// The volume to play at now: the sleep timer fades out over its last seconds.
+    pub fn loudness(&self) -> f32 {
+        let fade = if let Sleep::Time(_, left) = self.sleep { (left / SLEEP_FADE).clamp(0., 1.) } else { 1. };
+        if self.muted { 0. } else { self.volume * fade }
     }
     pub fn set_volume(&mut self, v: f32) {
         self.volume = v.clamp(0., 1.);
@@ -540,6 +567,9 @@ impl Sakura {
         let just = self.popup_closed.take().is_some_and(|(p, at)| p == popup && at.elapsed() < Duration::from_millis(600));
         self.popup = if self.popup == Some(popup) || just { None } else { Some(popup) };
         self.menu = None;
+        if popup == Popup::UpNext {
+            self.popup_tab = Tab::Queue;
+        }
     }
     pub fn close_popup(&mut self) {
         if let Some(p) = self.popup.take() {
@@ -596,7 +626,7 @@ impl Sakura {
             && self.queue.track().and_then(|id| self.lib.track(id)).is_some_and(|t| crate::covers::is_web(&t.art) && crate::covers::colour(&t.art).is_none());
         let target = self.target_theme(window);
         let shown = |s: &Self| {
-            let k = s.theme_at.map_or(1., |at| at.elapsed().as_secs_f32() * 1000. / THEME_EASE_MS);
+            let k = s.theme_at.filter(|_| !crate::motion::still()).map_or(1., |at| at.elapsed().as_secs_f32() * 1000. / THEME_EASE_MS);
             if k >= 1. { s.theme_to } else { Theme::between(&s.theme_from, &s.theme_to, 0.5 - (k * std::f32::consts::PI).cos() / 2.) }
         };
         if target != self.theme_to && !(coming && self.theme_to.light == target.light) {
@@ -670,7 +700,14 @@ impl Sakura {
             (true, "down") => self.set_volume(self.volume - 0.05),
             (false, "m") => self.muted = !self.muted,
             (false, "s") => self.toggle_shuffle(),
-            (false, "r") => self.cycle_repeat(),
+            (false, "r") => {
+                self.cycle_repeat();
+                self.notice(match self.repeat {
+                    Repeat::Off => "Repeat off",
+                    Repeat::All => "Repeat all",
+                    Repeat::One => "Repeat one",
+                });
+            }
             (true, "f") | (false, "/") => self.open_search(window, cx),
             (true, ",") => self.go(Page::Settings),
             _ => return,
@@ -718,5 +755,82 @@ pub fn menu_in(cx: &Cx, key: impl Into<String>, playlist: Option<String>) -> imp
             cx.notify();
         })
         .ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Popup, Sakura};
+    use crate::state::{Repeat, Sleep, Tab};
+    use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+    use std::time::{Duration, Instant};
+
+    fn open(cx: &mut TestAppContext) -> (Entity<Sakura>, &mut VisualTestContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1000.), px(800.)));
+        app.update(cx, |s, _| s.playing = false);
+        (app, cx)
+    }
+
+    #[gpui::test]
+    fn the_sleep_timer_fades_and_stops(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, |s, cx| {
+            (s.volume, s.playing) = (0.8, true);
+            s.sleep = Sleep::Time(5, 60.);
+            assert_eq!(s.loudness(), 0.8);
+            s.sleep = Sleep::Time(5, 2.);
+            assert!((s.loudness() - 0.2).abs() < 0.001, "a quarter of the fade is left");
+            s.ticked = Instant::now().checked_sub(Duration::from_secs(3)).unwrap();
+            s.tick(cx);
+            assert_eq!((s.playing, s.sleep, s.loudness()), (false, Sleep::Off, 0.8), "the next song starts at the user's volume");
+            // It counts on while paused.
+            s.sleep = Sleep::Time(5, 60.);
+            s.ticked = Instant::now().checked_sub(Duration::from_secs(10)).unwrap();
+            s.tick(cx);
+            assert!(matches!(s.sleep, Sleep::Time(5, left) if left < 51.));
+        });
+    }
+
+    #[gpui::test]
+    fn the_end_of_a_track_leaves_the_next_one_waiting(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, |s, _| {
+            let next = s.queue.items[1].0;
+            (s.playing, s.sleep) = (true, Sleep::Track);
+            s.ended();
+            assert_eq!((s.queue.items[s.queue.current].0, s.playing, s.position, s.sleep), (next, false, 0., Sleep::Off));
+        });
+    }
+
+    #[gpui::test]
+    fn previous_wraps_only_when_repeating(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, |s, _| {
+            (s.queue.current, s.position, s.repeat) = (0, 0., Repeat::Off);
+            s.prev();
+            assert_eq!(s.queue.current, 0);
+            s.repeat = Repeat::All;
+            s.prev();
+            assert_eq!(s.queue.current, s.queue.items.len() - 1);
+        });
+    }
+
+    #[gpui::test]
+    fn up_next_opens_on_the_queue(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, |s, _| {
+            s.popup_tab = Tab::Song;
+            s.toggle_popup(Popup::UpNext);
+            assert!(s.popup == Some(Popup::UpNext) && s.popup_tab == Tab::Queue);
+        });
+    }
+
+    #[gpui::test]
+    fn sharing_the_profile_copies_a_link(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        app.update(cx, Sakura::share_profile);
+        let copied = cx.read_from_clipboard().and_then(|c| c.text());
+        assert_eq!(copied.as_deref(), Some("https://music.youtube.com/channel/made-up"));
     }
 }

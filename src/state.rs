@@ -44,13 +44,13 @@ pub enum Repeat {
     All,
     One,
 }
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Tab {
     Song,
     Lyrics,
     Queue,
 }
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub enum Panel {
     Art,
     Queue,
@@ -240,7 +240,9 @@ impl Queue {
     }
     pub fn jump(&mut self, id: u64) {
         if let Some(i) = self.items.iter().position(|e| e.0 == id) {
-            self.current = i;
+            // As in Cherry, the songs skipped this way don't stay behind it.
+            self.items.drain(..i);
+            self.current = 0;
         }
     }
     /// Steps forward; `false` at the end unless it wraps.
@@ -359,6 +361,14 @@ mod tests {
         q.add(vec!["x".into()], true);
         q.add(vec!["y".into()], false);
         assert_eq!(names(&q), ["a", "b", "x", "c", "d", "y"]);
+    }
+
+    #[test]
+    fn jumping_drops_what_was_skipped() {
+        let mut q = queue();
+        let now = q.items[3].0;
+        q.jump(now);
+        assert_eq!((names(&q), q.current, q.now().map(|n| n.1)), (vec!["d"], 0, Some(now)));
     }
 
     #[test]
