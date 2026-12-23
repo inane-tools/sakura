@@ -286,6 +286,16 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
             "video" => app.settings.video = on,
             // As if the playing song had a video, to look at captions without one.
             "captions" => app.video = on,
+            // Names too long for anything, on every song.
+            "long" => {
+                let ids: Vec<_> = app.lib.artists.iter().map(|a| a.id.clone()).collect();
+                let tracks: Vec<_> = app.lib.tracks.iter().cloned().collect();
+                for mut track in tracks {
+                    track.title = format!("{} (PV Size) - a title that goes on and on, far longer than its place", track.title);
+                    track.artists = ids.clone();
+                    app.lib.tracks.put(track);
+                }
+            }
             "quality" => app.settings.video_quality = v.parse().unwrap_or(u32::MAX),
             "fit" => app.settings.video_fit = on,
             "hide" => app.settings.auto_hide = on,

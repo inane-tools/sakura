@@ -9,6 +9,7 @@ use crate::theme::{Shift, WHITE, fade, shifted, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::rc::Rc;
 
 impl Sakura {
     /// The accent circle with play or pause.
@@ -225,18 +226,12 @@ impl Sakura {
                         .flex_1()
                         .min_w_0()
                         .child(div().truncate().text_size(u(13.)).line_height(u(16.25)).font_weight(FontWeight::SEMIBOLD).text_color(th.z(100)).child(tr.title.clone()))
-                        .child(
-                            row()
-                                .mt(u(2.))
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_size(u(11.))
-                                .line_height(u(13.75))
-                                .whitespace_nowrap()
-                                .text_color(th.z(400))
-                                .child(self.artist_links("bar", tr, cx))
-                                .when(!album.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(th.z(600)).child(format!(" · {album}")))),
-                        ),
+                        .child(div().mt(u(2.)).text_size(u(11.)).line_height(u(13.75)).text_color(th.z(400)).child(self.artist_links(
+                            "bar",
+                            tr,
+                            (!album.is_empty()).then(|| (format!(" · {album}"), th.z(600))),
+                            cx,
+                        ))),
                 )
                 .child(digits(div()).flex_none().text_size(u(10.)).line_height(u(10.)).text_color(th.z(400)).child(format!(
                     "{} / {}",
@@ -324,28 +319,133 @@ impl Sakura {
             .into_any_element()
     }
 
-    /// Each artist of a track, linking to their page.
-    pub fn artist_links(&self, id: &str, track: &crate::mock::Track, cx: &Cx) -> Div {
-        let last = track.artists.len().saturating_sub(1);
-        let links = track.artists.iter().enumerate().map(|(i, a)| {
-            let page = Page::Artist(a.clone());
-            let linked = !a.starts_with('~');
-            row()
-                .min_w_0()
-                .child(div().id(SharedString::from(format!("{id}-{}-{a}", track.id))).truncate().child(self.lib.artist_name(a)).when(linked, |d| {
-                    d.cursor_pointer()
-                        .tooltip(tip(format!("Open {}", self.lib.artist_name(a))))
-                        .hover(|s| s.underline().text_color(t().white(1.)))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(act(cx, move |s, _, _| s.go(page.clone())))
-                }))
-                .when(i < last, |d| d.child(", "))
-        });
-        row().min_w_0().overflow_hidden().whitespace_nowrap().children(links)
+    /// The names of a track's artists, each opening its page, and `tail` after them. All one text, so that a long list
+    /// ends in one ellipsis: which name the pointer is on follows from where it is.
+    pub fn artist_links(&self, id: &str, track: &crate::mock::Track, tail: Option<(String, Hsla)>, cx: &Cx) -> Stateful<Div> {
+        let id = SharedString::from(format!("{id}-{}", track.id));
+        let (mut text, mut names) = (String::new(), vec![]);
+        for artist in &track.artists {
+            if !text.is_empty() {
+                text.push_str(", ");
+            }
+            let from = text.len();
+            text.push_str(&self.lib.artist_name(artist));
+            // Some are only a name, without a page.
+            if !artist.starts_with('~') {
+                names.push((from..text.len(), artist.clone()));
+            }
+        }
+        let on = self.artist_tip.as_ref().filter(|a| a.line == id).and_then(|a| Some((a.name, names.get(a.name)?)));
+        let ink = t().white(1.);
+        let mut looks: Vec<_> = on
+            .iter()
+            .map(|(_, name)| {
+                let line = UnderlineStyle { thickness: px(1.), color: Some(ink), wavy: false };
+                (name.0.clone(), HighlightStyle { color: Some(ink), underline: Some(line), ..Default::default() })
+            })
+            .collect();
+        if let Some((more, color)) = tail {
+            looks.push((text.len()..text.len() + more.len(), HighlightStyle::color(color)));
+            text.push_str(&more);
+        }
+        let hint = on.map(|(i, (_, artist))| (i, format!("Open {}", self.lib.artist_name(artist))));
+        let line = StyledText::new(text).with_highlights(looks);
+        let layout = line.layout().clone();
+        let names = Rc::new(names);
+        let at = {
+            let (layout, names) = (layout.clone(), names.clone());
+            move |p: Point<Pixels>| layout.index_for_position(p).ok().and_then(|i| names.iter().position(|(r, _)| r.contains(&i)))
+        };
+        let (pressed, moved) = (at.clone(), at.clone());
+        let (line_id, left_id) = (id.clone(), id.clone());
+        let selector = id.clone();
+        div()
+            .id(id)
+            .debug_selector(move || format!("by-{selector}"))
+            .min_w_0()
+            .when(hint.is_some(), |d| d.cursor_pointer())
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let now = moved(e.position).map(|name| ArtistTip { line: line_id.clone(), name, place: layout.bounds() });
+                if now != this.artist_tip {
+                    this.artist_tip = now;
+                    cx.notify();
+                }
+            }))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if !over && this.artist_tip.as_ref().is_some_and(|a| a.line == left_id) {
+                    this.artist_tip = None;
+                    cx.notify();
+                }
+            }))
+            // What it lies on is only pressed beside the names.
+            .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+                if pressed(e.position).is_some() {
+                    cx.stop_propagation();
+                }
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+                if let Some(name) = at(e.position()) {
+                    cx.stop_propagation();
+                    this.go(Page::Artist(names[name].1.clone()));
+                    cx.notify();
+                }
+            }))
+            // Every name is an element of its own to the hint, or it would keep the first one's.
+            .child(div().id(("name", hint.as_ref().map_or(usize::MAX, |h| h.0))).truncate().child(line).when_some(hint, |d, (_, text)| d.tooltip(tip(text))))
     }
 
     /// A dark wash for the top of the expanded player, so its buttons stay readable.
     pub fn top_shade() -> Div {
         div().absolute().top_0().left_0().right_0().h(u(96.)).bg(fade(180., t().black(0.5), t().black(0.)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Sakura;
+    use crate::state::Page;
+    use gpui::{Modifiers, TestAppContext, point, px, size};
+
+    /// The first names of a long list open their pages, and the space between them belongs to the row.
+    #[gpui::test]
+    fn names_in_a_line_are_links(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        let (all, song, one) = app.update(cx, |s, _| {
+            let all: Vec<_> = s.lib.artists.iter().map(|a| a.id.clone()).collect();
+            let song = s.lib.playlist("p2").unwrap().tracks[0].clone();
+            let mut track = s.lib.track(&song).unwrap().clone();
+            track.artists = all.clone();
+            s.lib.tracks.put(track);
+            s.playing = false;
+            s.go(Page::Playlist("p2".into()));
+            (all, song, f32::from(s.rem) / 16.)
+        });
+        cx.simulate_resize(size(px(1280.), px(850.)));
+        cx.run_until_parked();
+        let selector: &'static str = app.read_with(cx, |_, _| format!("by-playlist-0-{song}")).leak();
+        let line = cx.debug_bounds(selector).expect("the first song's artists are drawn");
+        assert!(line.right() < px(1280.));
+        let hovered = |cx: &gpui::VisualTestContext| app.read_with(cx, |s, _| s.artist_tip.as_ref().map(|a| a.name));
+        let mut seen = vec![];
+        let mut x = line.left() + px(1.);
+        while x < line.right() {
+            let p = point(x, line.center().y);
+            cx.simulate_mouse_move(p, None, Modifiers::default());
+            if let Some(name) = hovered(cx)
+                && !seen.iter().any(|(n, _)| *n == name)
+            {
+                seen.push((name, p));
+            }
+            x += px(3. * one);
+        }
+        assert!(seen.len() > 1 && seen.len() < all.len(), "only what fits: {seen:?}");
+        assert!(seen.iter().enumerate().all(|(i, s)| s.0 == i), "in order: {seen:?}");
+        cx.simulate_mouse_move(point(line.left(), line.top() - px(200.)), None, Modifiers::default());
+        assert_eq!(hovered(cx), None);
+        cx.simulate_click(seen[1].1, Modifiers::default());
+        app.read_with(cx, |s, _| {
+            assert!(s.page == Page::Artist(all[1].clone()));
+            assert!(!s.playing, "the row wasn't clicked");
+        });
     }
 }

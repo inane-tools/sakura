@@ -3,7 +3,7 @@ use crate::app::*;
 use crate::motion::*;
 use crate::shell::BAR_H;
 use crate::state::{Panel, button};
-use crate::theme::{Shift, fade, shifted, t};
+use crate::theme::{Shift, fade, shifted, t, with};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
@@ -12,6 +12,11 @@ impl Sakura {
     /// The player as a sheet that comes up from below the window, `up` from 0 to 1. It is solid and brings its own title
     /// bar: GPUI fades every element by itself, so in a see-through one all its layers would show.
     pub fn big_player(&self, up: f32, window: &Window, cx: &Cx) -> AnyElement {
+        // A video is on black in the light theme too.
+        with(if self.video { t().dark() } else { t() }, || self.sheet(up, window, cx))
+    }
+
+    fn sheet(&self, up: f32, window: &Window, cx: &Cx) -> AnyElement {
         let y = self.lay.h * (1. - up);
         div()
             .id("sheet")
@@ -21,6 +26,7 @@ impl Sakura {
             .top(u(y))
             .bottom(u(-y))
             .occlude()
+            .text_color(t().z(100))
             .when(up < 1., |d| d.shadow(drop_shadow(0., 40., 0.5)))
             .child(shifted(Shift::Player, || self.big_player_inner(up, window, cx)))
             .child(self.titlebar(true, cx))
@@ -101,6 +107,7 @@ impl Sakura {
             .when(!self.video, |d| d.child(Self::top_shade()));
 
         let mut info = row()
+            .debug_selector(|| "big-info".into())
             .relative()
             .min_w_0()
             .h(u(60.))
@@ -111,7 +118,10 @@ impl Sakura {
             .shadow(vec![inset_line(0., 0., 1., th.white(0.06))])
             .children(self.seek_layers("big-seek", 12., cx));
         if let Some(tr) = track {
-            let album = self.lib.album(&tr.album).map(|a| a.title.clone()).unwrap_or_default();
+            // One text, so that whatever doesn't fit ends in one ellipsis.
+            let artists = self.lib.artists_of(tr);
+            let album = self.lib.album(&tr.album).map(|a| format!(" · {}", a.title)).unwrap_or_default();
+            let line = StyledText::new(format!("{artists}{album}")).with_highlights([(artists.len()..artists.len() + album.len(), HighlightStyle::color(th.z(400)))]);
             info = info
                 .on_mouse_down(MouseButton::Right, menu_for(cx, format!("song:{}", tr.id)))
                 .child(
@@ -119,17 +129,7 @@ impl Sakura {
                         .flex_1()
                         .min_w_0()
                         .child(div().truncate().text_size(u(15.)).line_height(u(18.75)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(tr.title.clone()))
-                        .child(
-                            row()
-                                .mt(u(2.))
-                                .min_w_0()
-                                .text_size(u(12.))
-                                .line_height(u(15.))
-                                .whitespace_nowrap()
-                                .text_color(th.z(200))
-                                .child(div().flex_none().child(self.lib.artists_of(tr)))
-                                .when(!album.is_empty(), |d| d.child(div().min_w_0().truncate().text_color(th.z(400)).child(format!(" · {album}")))),
-                        ),
+                        .child(div().debug_selector(|| "big-artists".into()).mt(u(2.)).truncate().text_size(u(12.)).line_height(u(15.)).text_color(th.z(200)).child(line)),
                 )
                 .child(digits(div()).flex_none().text_size(u(11.)).line_height(u(11.)).text_color(th.z(300)).child(format!(
                     "{} / {}",
@@ -176,5 +176,30 @@ impl Sakura {
                 },
             ))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Sakura;
+    use gpui::{TestAppContext, px, size};
+
+    #[gpui::test]
+    fn many_artists_stay_in_the_bar(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        app.update(cx, |s, _| {
+            let all: Vec<_> = s.lib.artists.iter().map(|a| a.id.clone()).collect();
+            let mut track = s.queue.track().and_then(|id| s.lib.track(id)).unwrap().clone();
+            track.artists = all.iter().cycle().take(40).cloned().collect();
+            s.lib.tracks.put(track);
+            s.playing = false;
+            s.expand(true);
+        });
+        for width in [1280., 966., 700., 560.] {
+            cx.simulate_resize(size(px(width), px(850.)));
+            cx.run_until_parked();
+            let (line, bar) = (cx.debug_bounds("big-artists").unwrap(), cx.debug_bounds("big-info").unwrap());
+            assert!(line.left() > bar.left() && line.right() < bar.right() && bar.right() < px(width), "at {width}: {line:?} in {bar:?}");
+        }
     }
 }

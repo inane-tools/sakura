@@ -47,6 +47,14 @@ pub enum Dialog {
     Log,
 }
 
+/// The artist's name under the pointer: the `name`th link of a line, drawn at `place`.
+#[derive(Clone, PartialEq)]
+pub struct ArtistTip {
+    pub line: SharedString,
+    pub name: usize,
+    pub place: Bounds<Pixels>,
+}
+
 /// A row's name and note, shown beside it.
 #[derive(Clone)]
 pub struct SideTip {
@@ -146,6 +154,7 @@ pub struct Sakura {
     pub volume_turn: u64,
     /// The label beside a row of the narrow sidebar.
     pub side_tip: Option<SideTip>,
+    pub artist_tip: Option<ArtistTip>,
     popup_closed: Option<(Popup, Instant)>,
     pub menu: Option<Menu>,
     pub dialog: Option<Dialog>,
@@ -299,6 +308,7 @@ impl Sakura {
             volume_over: [false; 2],
             volume_turn: 0,
             side_tip: None,
+            artist_tip: None,
             dialog: None,
             search_open: false,
             search_filter: 0,

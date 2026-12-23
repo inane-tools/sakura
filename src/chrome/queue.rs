@@ -260,7 +260,7 @@ impl Sakura {
             .w_full()
             .child(div().mt(u(4.)).child(art(&track.art, width, 12.)))
             .child(heading(track.title.clone(), 22., FontWeight::EXTRA_BOLD).id("song-title").tooltip(tip(track.title.clone())).mt(u(16.)).truncate().line_height(u(28.)))
-            .child(div().mt(u(2.)).text_size(u(13.)).text_color(th.z(400)).child(self.artist_links("song", track, cx)))
+            .child(div().mt(u(2.)).text_size(u(13.)).text_color(th.z(400)).child(self.artist_links("song", track, None, cx)))
             .child(
                 row()
                     .mt(u(12.))
