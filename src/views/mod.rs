@@ -487,7 +487,7 @@ impl Sakura {
                                     .text_color(if current { th.accent2() } else { th.z(100) })
                                     .child(track.title.clone()),
                             )
-                            .child(div().mt(u(2.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(self.artist_links(&format!("{scope}-{i}"), track, cx))),
+                            .child(div().mt(u(2.)).text_size(u(12.)).line_height(u(18.)).text_color(th.z(500)).child(self.artist_links(&format!("{scope}-{i}"), track, None, cx))),
                     )
                     .children(bars)
                     .child(digits(div()).flex_none().w(u(48.)).text_right().text_size(u(12.)).text_color(th.z(500)).when(track.seconds > 0., |d| d.child(fmt_time(track.seconds))))

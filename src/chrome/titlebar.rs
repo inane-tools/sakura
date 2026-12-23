@@ -278,7 +278,9 @@ impl Sakura {
         }
         // Over a video they step aside with the other controls.
         let shown = if self.video { 1. - up * (1. - self.controls_shown()) } else { 1. };
-        let ink = if t().light { black() } else { white() };
+        // White on a video once that is behind them.
+        let over_video = self.video && self.lay.h * (1. - up) < BAR_H / 2.;
+        let ink = if t().light && !over_video { black() } else { white() };
         let maximized = window.is_maximized();
         let button = |id: &'static str, name: &'static str, icon: char, area: WindowControlArea, close: bool| {
             centre()

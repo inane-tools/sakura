@@ -417,6 +417,8 @@ impl Sakura {
         self.update_theme(window);
         self.update_title(window);
         self.watch_pointer(window);
+        // A line that is gone never says that the pointer left it.
+        self.artist_tip.take_if(|a| !a.place.contains(&window.mouse_position()));
         self.step_smooth(window);
         self.clear_sift(window, cx);
         self.step_rows(window);

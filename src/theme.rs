@@ -144,6 +144,9 @@ pub struct Theme {
     pub field: Rgb,
     pub popover: Rgb,
     pub art: Rgb,
+    /// What it was made from, to make its dark twin.
+    raw: (Rgb, Rgb),
+    tinted: bool,
     shift: Shift,
 }
 
@@ -168,8 +171,15 @@ impl Theme {
             field: s(0x1a1a1a, 0xffffff),
             popover: s(0x101010, 0xffffff),
             art: s(0x1c1c1c, 0xededf0),
+            raw,
+            tinted,
             shift: Shift::None,
         }
+    }
+
+    /// The dark theme in the same colours, for what lies over a video.
+    pub fn dark(&self) -> Self {
+        if self.light { Theme { shift: self.shift, ..Theme::new(false, self.gradients, self.tinted, self.raw) } } else { *self }
     }
 
     /// Part-way between two themes, for the 300ms ease on every colour change.
@@ -182,6 +192,7 @@ impl Theme {
             field: a.field.mix(b.field, k),
             popover: a.popover.mix(b.popover, k),
             art: a.art.mix(b.art, k),
+            raw: (a.raw.0.mix(b.raw.0, k), a.raw.1.mix(b.raw.1, k)),
             ..*b
         }
     }
@@ -323,13 +334,17 @@ pub fn set(theme: Theme) {
     CURRENT.set(theme);
 }
 
-/// Builds elements with shifted grey text.
-pub fn shifted<R>(shift: Shift, build: impl FnOnce() -> R) -> R {
+/// Builds elements with another palette.
+pub fn with<R>(theme: Theme, build: impl FnOnce() -> R) -> R {
     let old = t();
-    set(Theme { shift, ..old });
+    set(theme);
     let out = build();
     set(old);
     out
+}
+/// Builds elements with shifted grey text.
+pub fn shifted<R>(shift: Shift, build: impl FnOnce() -> R) -> R {
+    with(Theme { shift, ..t() }, build)
 }
 
 #[cfg(test)]
@@ -342,6 +357,15 @@ mod tests {
         assert_eq!(Rgb::parse("f0a").unwrap().to_hex(), "#ff00aa");
         assert_eq!(Rgb::parse("#12345"), None);
         assert_eq!(Rgb::parse("é1"), None);
+    }
+
+    #[test]
+    fn a_light_theme_has_the_dark_one_of_the_same_colours() {
+        for tinted in [false, true] {
+            let theme = |light| Theme::new(light, true, tinted, (hex(0xff4d5e), hex(0x4d5eff)));
+            assert!(theme(true).dark() == theme(false) && theme(false).dark() == theme(false));
+            assert_eq!(shifted(Shift::Player, || t().dark().z(500)), theme(false).z(300));
+        }
     }
 
     #[test]
