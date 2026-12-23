@@ -135,11 +135,10 @@ and nothing outside that browser can renew it.
   `www.youtube.com`, the new one does not. The window's browser is gone at once afterwards, so it renews nothing.
 - Seen with a real account in 3.0-rc3 on 2026-12-21: Google does make the offer, right after the password.
   `sign-in.log` notes it: "Google offers to tie the session to this browser: turned down".
-- Not proven yet: that turning it down makes a sign-in last. That one has to outlive 34 hours.
-- That sign-in began on 2026-12-21 at 23:40 (UTC+2) in rc3 and worked at 08:45 the next morning. rc4 was made on
-  2026-12-22 and changes nothing about sign-ins. Updating doesn't restart the count; signing out does.
-- To confirm: sign out and in with this version, then read `session.log` after some hours and after two days. Once an
-  hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
+- That sign-in began on 2026-12-21 at 23:40 (UTC+2) and still worked 41 h 13 min later, on 2026-12-23, longer than
+  either before it. Strong evidence that this was the cause, but one sign-in, and not yet known to last for weeks.
+  Updating doesn't restart the count; signing out does.
+- To follow it: read `session.log`. Once an hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
   also names the cookies a sign-in began with.
 - The price: a copy of the cookies would work on another computer, as it does with Cherry. They are still only saved
   encrypted for the Windows user.
