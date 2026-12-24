@@ -11,20 +11,22 @@ permissions:
 
 # Side by side: each compiles everything in its own way, so neither can use the other's work.
 # On an older Ubuntu, because a program only runs on systems at least as new as the one it was built on.
+# GitHub's image has LLVM's libunwind, which GStreamer's packages can't be installed beside. apt only swaps
+# it for the usual one when that is asked for by name.
 jobs:
   test:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $(cat packaging/linux/build-packages.txt)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libunwind-dev $(cat packaging/linux/build-packages.txt)
       - run: cargo test --workspace --locked --profile ci
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $(cat packaging/linux/build-packages.txt)
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libunwind-dev $(cat packaging/linux/build-packages.txt)
       - run: cargo build --release --locked
       - run: packaging/linux/pack.sh
       - run: |
