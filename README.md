@@ -41,7 +41,7 @@ three short runs.
 - Some songs may stop early or not play. YouTube limits clients without its own playback token, and Sakura
   does not imitate one.
 - Settings and sign-ins are not carried over from Cherry.
-- Linux and macOS are untested and have no music videos.
+- Linux is being worked on: there is no download yet, and no music videos. macOS is untested.
 - The visualizer and developer tools are left out.
 
 [docs/STATUS.md](docs/STATUS.md) has the full list of what works, what has hardly been tested and what is missing.
@@ -59,6 +59,15 @@ cargo run --release
 ```
 
 `rust-toolchain.toml` picks the Rust version.
+
+On Linux, first install the libraries it is built with. `packaging/linux/build-packages.txt` has their names on Ubuntu:
+
+```bash
+sudo apt install $(cat packaging/linux/build-packages.txt)
+```
+
+It runs on Wayland and X11 and needs a graphics driver with Vulkan. The sign-in window needs WebKitGTK 4.1, and staying
+signed in needs a keyring, such as GNOME's or KDE's. `packaging/linux/pack.sh` packs a release build.
 
 `SAKURA_SHOW` opens the app with a made-up library in a given state, for example
 `SAKURA_SHOW="page=settings;theme=light;size=1280x850"`. `src/show.rs` lists every key.

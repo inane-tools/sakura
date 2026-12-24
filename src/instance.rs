@@ -6,7 +6,6 @@ pub const OPEN: &str = "--open-playlist=";
 pub const SHOW: &str = "show";
 
 /// Asks it to close, for an update.
-#[cfg(any(windows, test))]
 pub const QUIT: &str = "quit";
 
 /// What this start was asked to do, as a command for [`crate::os`].
@@ -15,18 +14,28 @@ pub fn wish(args: impl Iterator<Item = String>) -> String {
     list.map_or_else(|| SHOW.to_owned(), |id| format!("open:{id}"))
 }
 /// The same, from another copy: nothing else is taken.
-#[cfg(any(windows, test))]
 fn heard(text: &str) -> Option<String> {
     (text == SHOW || text == QUIT || text.strip_prefix("open:").is_some_and(is_id)).then(|| text.to_owned())
 }
 
 #[cfg(windows)]
 pub use pipe::{Door, claim, knock};
+#[cfg(unix)]
+pub use socket::{Door, claim, knock};
+
+/// One per data folder, so that test copies with their own don't meet the real one.
+fn name() -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    engine::store::folder(false).hash(&mut hash);
+    // Tests must not find a copy that is in use.
+    let kind = if cfg!(test) { "-test" } else { "" };
+    format!("sakura{kind}-{:016x}", hash.finish())
+}
 
 #[cfg(windows)]
 mod pipe {
     use std::fs::File;
-    use std::hash::{DefaultHasher, Hash, Hasher};
     use std::io::{Read, Write};
     use std::mem::ManuallyDrop;
     use std::os::windows::io::FromRawHandle;
@@ -42,13 +51,8 @@ mod pipe {
     // SAFETY: a pipe's handle may be used from any thread, and only one has it.
     unsafe impl Send for Door {}
 
-    /// One per data folder, so that test copies with their own don't meet the real one.
     fn name() -> String {
-        let mut hash = DefaultHasher::new();
-        engine::store::folder(false).hash(&mut hash);
-        // Tests must not find a copy that is in use.
-        let kind = if cfg!(test) { "-test" } else { "" };
-        format!(r"\\.\pipe\sakura{kind}-{:016x}", hash.finish())
+        format!(r"\\.\pipe\{}", super::name())
     }
     /// The door, or none if another copy has it.
     pub fn claim() -> Option<Door> {
@@ -100,6 +104,69 @@ mod pipe {
     }
 }
 
+#[cfg(unix)]
+mod socket {
+    use std::fs::File;
+    use std::io::{Read, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    /// Where other copies knock. The lock is what only one process can hold, and the system frees it when that ends;
+    /// a socket's file stays behind.
+    pub struct Door {
+        listener: UnixListener,
+        _lock: File,
+    }
+
+    /// In the folder the system keeps for this user's running programs, which others can't open.
+    fn path(end: &str) -> PathBuf {
+        let folder = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+        folder.unwrap_or_else(|| engine::store::folder(true)).join(format!("{}.{end}", super::name()))
+    }
+    /// The door, or none if another copy has it.
+    pub fn claim() -> Option<Door> {
+        let lock = File::options().create(true).truncate(false).write(true).open(path("lock")).ok()?;
+        lock.try_lock().ok()?;
+        // Left by a copy that has ended, as the lock was free.
+        _ = std::fs::remove_file(path("sock"));
+        let listener = UnixListener::bind(path("sock")).ok()?;
+        Some(Door { listener, _lock: lock })
+    }
+    /// Hands a wish to the copy behind the door. `false` if it doesn't answer.
+    pub fn knock(wish: &str) -> bool {
+        // That copy may still be starting.
+        (0..20).any(|_| {
+            let done = UnixStream::connect(path("sock")).and_then(|mut s| s.write_all(wish.as_bytes())).is_ok();
+            if !done {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            done
+        })
+    }
+    impl Door {
+        /// Passes on every wish, on a thread of its own, until `to` has had enough.
+        pub fn listen(self, to: impl Fn(String) -> bool + Send + 'static) {
+            std::thread::spawn(move || {
+                let door = self;
+                for caller in door.listener.incoming() {
+                    let Ok(caller) = caller else {
+                        std::thread::sleep(Duration::from_secs(1));
+                        continue;
+                    };
+                    // One that says nothing must not keep others out.
+                    _ = caller.set_read_timeout(Some(Duration::from_secs(1)));
+                    let mut text = String::new();
+                    _ = caller.take(512).read_to_string(&mut text);
+                    if super::heard(&text).is_some_and(|w| !to(w)) {
+                        return;
+                    }
+                }
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,7 +185,6 @@ mod tests {
         }
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_second_copy_reaches_the_first() {
         let door = claim().expect("another copy of the tests has the door");

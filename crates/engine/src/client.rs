@@ -1004,7 +1004,7 @@ mod tests {
         client.call(App::Music, "x", json!({})).unwrap();
         let want = "SAPISID=a; SID=b; __Secure-1PSIDTS=new";
         assert_eq!(server.join().unwrap(), ["SAPISID=a; __Secure-1PSIDTS=old; SID=b", want]);
-        if cfg!(windows) {
+        if cfg!(any(windows, target_os = "linux")) {
             assert_eq!(crate::store::load_account(&folder).unwrap().cookie, want);
         }
         let log = std::fs::read_to_string(folder.join("session.log")).unwrap();

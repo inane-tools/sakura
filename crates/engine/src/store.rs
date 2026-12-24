@@ -82,13 +82,69 @@ fn seal(bytes: &[u8], lock: bool) -> Option<Vec<u8>> {
         Some(copy)
     }
 }
-/// No keychain is wired up on these systems yet, and the sign-in must never be written in the clear.
-#[cfg(not(windows))]
+/// Encrypts (or decrypts) with a key that the desktop's keyring keeps, as browsers do with their cookies.
+/// None without a keyring, or while it stays locked: the sign-in must never be written in the clear.
+#[cfg(target_os = "linux")]
+fn seal(bytes: &[u8], lock: bool) -> Option<Vec<u8>> {
+    use chacha20poly1305::aead::{Aead, KeyInit};
+    use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+    const NONCE: usize = 24;
+    let cipher = XChaCha20Poly1305::new(&keyring::key(lock)?.into());
+    if lock {
+        let mut nonce = [0; NONCE];
+        getrandom::fill(&mut nonce).ok()?;
+        let sealed = cipher.encrypt(XNonce::from_slice(&nonce), bytes).ok()?;
+        return Some([&nonce[..], &sealed].concat());
+    }
+    let (nonce, sealed) = bytes.split_at_checked(NONCE)?;
+    cipher.decrypt(XNonce::from_slice(nonce), sealed).ok()
+}
+#[cfg(target_os = "linux")]
+mod keyring {
+    use std::sync::Mutex;
+
+    type Key = [u8; 32];
+    const NAME: &str = "Sakura's key for its saved sign-ins";
+
+    /// The key, asked for once. `make` adds one to the keyring if it has none.
+    pub fn key(make: bool) -> Option<Key> {
+        // Tests must not touch the keyring of whoever runs them.
+        if cfg!(test) {
+            return Some([7; 32]);
+        }
+        static KNOWN: Mutex<Option<Key>> = Mutex::new(None);
+        // Held while asking, so that two that save at once don't each make a key.
+        let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if known.is_none() {
+            *known = futures_lite::future::block_on(ask(make)).inspect_err(|e| eprintln!("the keyring could not be used: {e}")).ok().flatten();
+        }
+        *known
+    }
+    async fn ask(make: bool) -> oo7::Result<Option<Key>> {
+        let ours = [("application", "sakura"), ("use", "saved-sign-ins")];
+        let ring = oo7::Keyring::new().await?;
+        // The desktop may ask for the keyring's password here.
+        ring.unlock().await?;
+        for item in ring.search_items(&ours).await? {
+            if let Ok(key) = Key::try_from(item.secret().await?.as_bytes()) {
+                return Ok(Some(key));
+            }
+        }
+        let mut key = Key::default();
+        if !make || getrandom::fill(&mut key).is_err() {
+            return Ok(None);
+        }
+        ring.create_item(NAME, &ours, &key, true).await?;
+        Ok(Some(key))
+    }
+}
+/// No keychain is wired up on macOS yet, and the sign-in must never be written in the clear.
+#[cfg(not(any(windows, target_os = "linux")))]
 fn seal(_: &[u8], _: bool) -> Option<Vec<u8>> {
     None
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
 
@@ -101,6 +157,9 @@ mod tests {
         let raw = std::fs::read(dir.join(SIGN_IN)).unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("made-up"));
         assert!(load_account(&dir) == Some(account));
+        // A damaged file counts as none.
+        std::fs::write(dir.join(SIGN_IN), &raw[..raw.len() - 1]).unwrap();
+        assert!(load_account(&dir).is_none());
         forget_account(&dir);
         assert!(load_account(&dir).is_none());
         std::fs::remove_dir_all(dir).unwrap();

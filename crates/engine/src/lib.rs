@@ -17,6 +17,8 @@ mod sound_windows;
 pub mod store;
 pub mod streams;
 pub mod updates;
+// Elsewhere nothing decodes the pictures yet.
+#[cfg_attr(not(windows), allow(dead_code, unused_imports))]
 pub mod video;
 #[cfg(windows)]
 mod video_windows;

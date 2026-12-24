@@ -45,5 +45,12 @@ windows = { version = "0.62", features = [
 ] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# The desktop's keyring keeps the key that the sign-in is encrypted with. The same version and features GPUI uses.
+oo7 = { version = "0.7", default-features = false, features = ["async-std", "native_crypto"] }
+futures-lite = "2"
+chacha20poly1305 = "0.10"
+getrandom = "0.4"
+
 [build-dependencies]
 lindera-dictionary = { version = "7.4", default-features = false, features = ["build_rs"] }
