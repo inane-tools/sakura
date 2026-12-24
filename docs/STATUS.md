@@ -82,7 +82,10 @@ and handed over made-up cookies.
   GStreamer's `autoaudiosink` is missing (seen again on Ubuntu with that plugin hidden). Turning media off in WebKit's
   settings does not prevent it. The app now says so instead of leaving a dead window. A package must require both.
 - On that desktop a real sign-in and songs work.
-- Not tried yet: KDE's keyring, the tray
+- Closing hung there with a song loaded, until 3.0-rc10: the media panel was told of the song several times a second, and
+  souvlaki passes on about one update a second before it ends. Closing by the title bar, KWin, the media panel and the tray's Quit
+  is tried, signed out.
+- Not tried yet: KDE's keyring, the rest of the tray
   icon's menu, and settings that turn off animations.
 - The desktop's own title bar is used where it insists on one (`framed`). Otherwise `src/frame.rs` has the window's buttons,
   outline, corners and shadow. Which buttons, their sides and their signs (from the icon theme) are the desktop's, and on
@@ -95,6 +98,8 @@ and handed over made-up cookies.
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
 - With window buttons on the left, the title bar runs on over the sidebar there, as it does over the queue on the right.
+  Otherwise the sidebar reaches the window's top, and a press there that moves on moves the window (`press_top` in `shell.rs`).
+  Tested only with GPUI's test window, which can't really move.
 - Updating from inside the app (`src/setup_linux.rs`): only a copy installed from the release's `.tar.gz` (`packaging/linux/install.sh`),
   replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; 3.0-rc9 is the first
   release with that file, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
