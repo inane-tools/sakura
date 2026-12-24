@@ -293,6 +293,8 @@ impl Sakura {
             .when(right, |d| d.right_0())
             .when(!right, |d| d.left_0())
             .occlude()
+            // Up here it stands beside the title bar.
+            .when(cfg!(target_os = "linux") && top == 0., |d| d.on_mouse_down(MouseButton::Left, Self::press_top(cx)))
             .child(panel)
             .when(!compact, |d| d.child(resize))
             .into_any_element()

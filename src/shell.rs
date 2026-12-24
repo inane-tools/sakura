@@ -38,6 +38,10 @@ pub enum Drag {
         mouse: f32,
         ratio: f32,
     },
+    /// The window itself, once the pointer has left where it was pressed.
+    Window {
+        press: Point<Pixels>,
+    },
 }
 
 /// A scroller easing to a position.
@@ -216,8 +220,34 @@ impl Sakura {
                 let y = from - (f32::from(at.y) - mouse) * ratio;
                 handle.set_offset(point(handle.offset().x, px(y.clamp(-f32::from(handle.max_offset().y).abs(), 0.))));
             }
-            None => {}
+            Some(Drag::Window { .. }) | None => {}
         }
+    }
+    /// Lets the top of the sidebar move the window as the title bar beside it does. What is there can still be clicked,
+    /// as a small wobble is no drag; rows scrolled up there are reordered from further down.
+    pub fn press_top(cx: &Cx) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, e: &MouseDownEvent, _, _| {
+            if e.position.y - crate::frame::room().top < this.px(BAR_H) {
+                (this.row_drag, this.carry) = (None, None);
+                this.drag = Some(Drag::Window { press: e.position });
+            }
+        })
+    }
+    /// Hands the window to the desktop once it is really dragged.
+    fn drag_window(&mut self, at: Point<Pixels>, window: &Window, cx: &mut Cx) {
+        if !matches!(self.drag, Some(Drag::Window { press }) if (at - press).magnitude() >= 4.) {
+            return;
+        }
+        self.drag = None;
+        // GPUI's window for tests can't be moved.
+        if !cfg!(test) {
+            window.start_window_move();
+        }
+        // The desktop keeps the release to itself. Without one the button would stay pressed; outside the window it is no click.
+        window.defer(cx, |window, cx| {
+            let position = point(px(-1.), px(-1.));
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }), cx);
+        });
     }
     /// The app's thin overlay scrollbar for a tracked vertical scroller.
     fn scrollbar(&self, key: &str, top_inset: f32, cx: &Cx) -> Option<AnyElement> {
@@ -556,6 +586,7 @@ impl Sakura {
                         this.end_drag();
                     } else {
                         this.drag_to(e.position, window);
+                        this.drag_window(e.position, window, cx);
                         this.move_row(e.position);
                         this.move_carry(e.position);
                     }
@@ -685,6 +716,37 @@ mod tests {
         assert!(!open(cx), "it stayed open");
     }
 
+    /// The sidebar's top moves the window, and its buttons still work.
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn the_sidebars_top_moves_the_window(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        cx.run_until_parked();
+        let held = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| matches!(s.drag, Some(Drag::Window { .. })));
+        let open = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| s.popup.is_some());
+        let at = point(px(60.), px(20.));
+        // Dragged: the press is over, and neither that nor a late release is a click.
+        drag(cx, at, at);
+        assert!(held(cx), "the press was not taken");
+        cx.simulate_mouse_move(at + point(px(30.), px(5.)), MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!held(cx), "the window did not move");
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!open(cx), "moving the window pressed the button");
+        // Clicked, with a wobble.
+        let near = at + point(px(2.), px(1.));
+        drag(cx, at, near);
+        cx.simulate_mouse_up(near, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(open(cx), "the button could not be clicked");
+        assert!(!held(cx));
+        // Further down nothing moves the window.
+        app.update(cx, |s, _| s.popup = None);
+        drag(cx, point(px(60.), px(200.)), point(px(60.), px(200.)));
+        assert!(!held(cx));
+    }
     #[gpui::test]
     fn sidebar_resizes_over_itself(cx: &mut TestAppContext) {
         let (app, cx) = cx.add_window_view(Sakura::new);
