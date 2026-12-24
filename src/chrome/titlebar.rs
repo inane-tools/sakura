@@ -1,5 +1,6 @@
 //! The title bar: navigation and the page pill, page actions, account and window buttons.
 use crate::app::*;
+use crate::frame::Look;
 use crate::mock::split;
 use crate::motion::*;
 use crate::shell::BAR_H;
@@ -9,8 +10,12 @@ use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
 
-/// The three window buttons together.
-const CAPTIONS_W: f32 = 138.;
+/// One of the window's buttons.
+const CAPTION_W: f32 = 46.;
+/// One of KDE's round buttons with the space beside it, a gap between two, and how high its bar is.
+const DOT_W: f32 = 24.;
+const GAP_W: f32 = 10.;
+const DOT_BAR_H: f32 = 29.;
 
 /// What the pill says about the current page.
 struct Heading {
@@ -63,7 +68,7 @@ impl Sakura {
     pub fn titlebar(&self, over: bool, cx: &Cx) -> Div {
         let (th, l) = (t(), self.lay);
         let gated = self.gate.is_some();
-        let controls = self.has_buttons() && cfg!(not(target_os = "macos"));
+        let controls = self.captions_w(false) > 0.;
         let (fill, fill_hover) = if over { (th.glass(), th.glass_hover()) } else { (th.control(), th.control_hover()) };
         let white = th.white(1.);
 
@@ -79,7 +84,9 @@ impl Sakura {
                 .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 
-        let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. }));
+        // Buttons on the left that the sidebar has no room for.
+        let under = (self.captions_w(true) - if full { 0. } else { l.left }).max(0.);
+        let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. + under }));
         if !gated {
             if l.narrow && !over {
                 left = left.child(
@@ -138,7 +145,7 @@ impl Sakura {
             // Without room for a readable title the pill is just the Back button.
             let buttons = self.bar_actions(controls).map_or(0., |key| if key.starts_with("playlist:") { 116. } else { 78. });
             let toggle = if l.queue_fits { 40. } else { 0. };
-            let room = self.bar_width(controls) - 56. - buttons - toggle - if controls { CAPTIONS_W } else { 4. };
+            let room = self.bar_width(controls) - 56. - buttons - toggle - under - if controls { self.captions_w(false) } else { 4. };
             if !over && room > 300. {
                 let h = self.heading();
                 let mark = match &h.art {
@@ -229,7 +236,7 @@ impl Sakura {
             right = right.child(self.account_button(cx));
         }
         if controls {
-            right = right.child(div().flex_none().w(u(CAPTIONS_W)));
+            right = right.child(div().flex_none().w(u(self.captions_w(false))));
         }
         bar = bar.child(right);
         if over && tabs_below {
@@ -278,7 +285,7 @@ impl Sakura {
 
     /// What Windows does by itself for the empty part of a title bar: dragging it moves the window, a double click
     /// maximizes it, and the right button opens the window's menu.
-    fn movable_by(&self, bar: Div, cx: &Cx) -> Div {
+    pub fn movable_by(&self, bar: Div, cx: &Cx) -> Div {
         bar.on_mouse_down(
             MouseButton::Left,
             cx.listener(|this, e: &MouseDownEvent, window, _| {
@@ -298,54 +305,120 @@ impl Sakura {
         .on_mouse_down(MouseButton::Right, |e, window, _| window.show_window_menu(e.position))
     }
 
+    fn buttons_on(&self, left: bool) -> &[Option<WindowButton>] {
+        match self.has_buttons() && cfg!(not(target_os = "macos")) {
+            true if left => &self.frame.left,
+            true => &self.frame.right,
+            false => &[],
+        }
+    }
+    /// How much of the bar's end the window's buttons there take.
+    pub fn captions_w(&self, left: bool) -> f32 {
+        let on = self.buttons_on(left);
+        let gaps = on.iter().filter(|b| b.is_none()).count() as f32;
+        let count = on.len() as f32 - gaps;
+        match self.frame.look {
+            _ if count == 0. => 0.,
+            Look::Plain => count * CAPTION_W,
+            // The desktop's own sizes, whatever the zoom.
+            Look::Breeze | Look::Ribbon => (count * DOT_W + gaps * GAP_W + 4.) * 16. / f32::from(self.rem),
+        }
+    }
+    /// How far down they reach. Ribbon has them in its corner, as high as in the bars of other windows.
+    pub fn captions_h(&self) -> f32 {
+        if self.frame.look == Look::Ribbon { DOT_BAR_H * 16. / f32::from(self.rem) } else { BAR_H }
+    }
+
     /// The window's buttons, drawn once above both title bars, so they stay put while the player slides.
     /// `up` is how far that is open.
-    pub fn captions(&self, up: f32, window: &Window, cx: &Cx) -> Option<Div> {
-        if !self.has_buttons() || cfg!(target_os = "macos") {
-            return None;
-        }
+    pub fn captions(&self, up: f32, window: &Window, cx: &Cx) -> Vec<Div> {
         // Over a video they step aside with the other controls.
         let shown = if self.video { 1. - up * (1. - self.controls_shown()) } else { 1. };
         // White on a video once that is behind them.
         let over_video = self.video && self.lay.h * (1. - up) < BAR_H / 2.;
         let ink = if t().light && !over_video { black() } else { white() };
-        let maximized = window.is_maximized();
-        // Windows' own signs are in a font that only it has.
-        let sign = |own: char, icon: &str| {
-            if cfg!(windows) { div().font_family("Segoe Fluent Icons").text_size(u(10.)).child(own.to_string()) } else { ph(icon, 14.) }
-        };
-        let button = |id: &'static str, name: &'static str, icon: Div, area: WindowControlArea, close: bool| {
-            centre()
-                .id(id)
-                .w(u(CAPTIONS_W / 3.))
-                .h_full()
-                .occlude()
-                .window_control_area(area)
-                .tooltip(tip(name))
-                .text_color(ink)
-                .glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) })
-                .child(icon)
-        };
-        // Windows acts on the caption areas itself; the clicks are for Linux.
-        let buttons = row()
-            .absolute()
-            .top_0()
-            .right_0()
-            .h(u(BAR_H))
-            .opacity(shown)
-            .child(button("min", "Minimize", sign('\u{E921}', "minus"), WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
-            .child(
-                button(
-                    "max",
-                    if maximized { "Restore" } else { "Maximize" },
-                    if maximized { sign('\u{E923}', "copy") } else { sign('\u{E922}', "square") },
-                    WindowControlArea::Max,
-                    false,
-                )
-                .on_click(act(cx, |_, w, _| w.zoom_window())),
+        let side = |left: bool| {
+            let on = self.buttons_on(left);
+            let look = self.frame.look;
+            let outer = if left { on.iter().position(Option::is_some) } else { on.iter().rposition(Option::is_some) }?;
+            let place = row().absolute().top_0().h(u(self.captions_h())).opacity(shown);
+            Some(
+                match (look, left) {
+                    (Look::Plain, true) => place.left_0(),
+                    (Look::Plain, false) => place.right_0(),
+                    (_, true) => place.left_0().pr(px(2.)),
+                    (_, false) => place.right_0().pl(px(2.)),
+                }
+                .children(on.iter().enumerate().map(|(i, b)| match b {
+                    Some(b) => self.caption(*b, ink, (i == outer).then_some(left), window, cx).into_any_element(),
+                    None => div().w(px(GAP_W)).into_any_element(),
+                })),
             )
-            .child(button("close", "Close", sign('\u{E8BB}', "x"), WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())));
-        Some(buttons)
+        };
+        [true, false].into_iter().filter_map(side).collect()
+    }
+    /// One of them. `corner` says on which side it is the outermost: that one can be hit up to the window's edge.
+    fn caption(&self, which: WindowButton, ink: Hsla, corner: Option<bool>, window: &Window, cx: &Cx) -> Stateful<Div> {
+        let maximized = window.is_maximized();
+        let close = which == WindowButton::Close;
+        // Windows acts on the caption areas itself; the clicks are for Linux.
+        let (name, sign, area) = match which {
+            WindowButton::Minimize => ("Minimize", "minimize", WindowControlArea::Min),
+            WindowButton::Maximize if maximized => ("Restore", "restore", WindowControlArea::Max),
+            WindowButton::Maximize => ("Maximize", "maximize", WindowControlArea::Max),
+            WindowButton::Close => ("Close", "close", WindowControlArea::Close),
+        };
+        let click = act(cx, move |_, w, _| match which {
+            WindowButton::Minimize => w.minimize_window(),
+            WindowButton::Maximize => w.zoom_window(),
+            WindowButton::Close => w.remove_window(),
+        });
+        let button = centre().id(which.id()).group(which.id()).h_full().occlude().window_control_area(area).tooltip(tip(name)).text_color(ink).on_click(click);
+        let drawn = |file: &str, size: f32| svg().path(format!("frame/{file}-{sign}.svg")).size(px(size)).flex_none();
+        let dot = || centre().id("dot").size(px(20.)).flex_none().rounded_full();
+        // The space between two circles belongs to both.
+        let spaced = |b: Stateful<Div>| {
+            let b = b.px(px(2.));
+            match corner {
+                Some(true) => b.pl(px(4.)),
+                Some(false) => b.pr(px(4.)),
+                None => b,
+            }
+        };
+        match self.frame.look {
+            Look::Plain => {
+                // Windows' own signs are in a font that only it has.
+                let (own, icon) = match sign {
+                    "minimize" => ('\u{E921}', "minus"),
+                    "restore" => ('\u{E923}', "copy"),
+                    "maximize" => ('\u{E922}', "square"),
+                    _ => ('\u{E8BB}', "x"),
+                };
+                let icon = if cfg!(windows) { div().font_family("Segoe Fluent Icons").text_size(u(10.)).child(own.to_string()) } else { ph(icon, 14.) };
+                button.w(u(CAPTION_W)).glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) }).child(icon)
+            }
+            Look::Ribbon => {
+                let [over, held] = if close { self.frame.close_fill() } else { [ink.opacity(0.2), ink.opacity(0.32)] };
+                let sign_ink = if close { white() } else { ink };
+                spaced(button).items_start().pt(px(5.)).child(
+                    dot()
+                        .bg(ink.opacity(0.1))
+                        .group_hover(which.id(), move |s| s.bg(over))
+                        .group_active(which.id(), move |s| s.bg(held))
+                        .child(drawn("ribbon", 20.).text_color(ink).group_hover(which.id(), move |s| s.text_color(sign_ink))),
+                )
+            }
+            Look::Breeze => {
+                let fill = if close { self.frame.warning.solid() } else { ink };
+                let sign_ink = if close { white() } else { t().chrome().alpha(1.) };
+                spaced(button).child(
+                    dot()
+                        .group_hover(which.id(), move |s| s.bg(fill))
+                        .group_active(which.id(), move |s| s.bg(fill.opacity(0.7)))
+                        .child(drawn("breeze", 20.).text_color(ink).group_hover(which.id(), move |s| s.text_color(sign_ink))),
+                )
+            }
+        }
     }
 
     fn account_button(&self, cx: &Cx) -> Div {

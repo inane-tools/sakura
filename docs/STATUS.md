@@ -81,9 +81,14 @@ and handed over made-up cookies.
 - Without `gst-plugins-good` the sign-in page crashed after the email step: WebKit aborts when a page plays sound and
   GStreamer's `autoaudiosink` is missing (seen again on Ubuntu with that plugin hidden). Turning media off in WebKit's
   settings does not prevent it. The app now says so instead of leaving a dead window. A package must require both.
-- Not tried yet: sound, YouTube itself, a real sign-in, KDE's keyring, the tray
+- On that desktop a real sign-in and songs work.
+- Not tried yet: KDE's keyring, the tray
   icon's menu, and settings that turn off animations.
-- The desktop's own title bar is used where it insists on one (`framed`); ours has the buttons otherwise, always on the right.
+- The desktop's own title bar is used where it insists on one (`framed`). Otherwise `src/frame.rs` has the window's buttons,
+  outline, corners and shadow. On KDE they follow its settings: which buttons, on which side, their signs and the colours.
+  A compiled decoration can't be asked what it looks like, so only Breeze and Ribbon have signs and corners of their own,
+  and others get Breeze's. On X11 there are no round corners. Tried in Weston with made-up KDE settings.
+- Font weights were all regular until 2026-12-24: GPUI ignores the weights of variable fonts there (`vendor/README.md`).
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
 - Missing: music videos, "HE" AAC sound (both use Windows' decoders), updating from inside the app, and a proper package.

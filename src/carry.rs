@@ -96,7 +96,7 @@ impl Sakura {
             return None;
         }
         let page = self.scroll("main").bounds();
-        let inside = page.contains(&at) && at.y > self.px(BAR_H) && at.y < page.bottom() - self.px(self.lay.player_h);
+        let inside = page.contains(&at) && at.y > page.top() + self.px(BAR_H) && at.y < page.bottom() - self.px(self.lay.player_h);
         self.open_goal().filter(|_| inside)
     }
 

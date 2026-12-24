@@ -413,7 +413,11 @@ impl Sakura {
                 s.menu = None;
                 cx.notify();
             }));
-        Some(deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.)).child(self.stage.menu.place(card, -4.))).with_priority(3).into_any_element())
+        Some(
+            deferred(anchored().position(menu.at).snap_to_window_with_margin(px(8.) + crate::frame::room().bottom).child(self.stage.menu.place(card, -4.)))
+                .with_priority(3)
+                .into_any_element(),
+        )
     }
 
     /// Takes a song out of an own playlist; `at` tells apart copies of the same song.

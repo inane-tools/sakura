@@ -177,7 +177,8 @@ impl Render for Tip {
             .child(self.0.clone());
         // Below the pointer, like the system's own. Padding rather than a margin, so that it counts
         // when the window's edges push the label back in.
-        div().pt(u(20.)).pb(u(4.)).px(u(4.)).child(card)
+        let room = crate::frame::room();
+        div().pr(room.right).pb(room.bottom).child(div().pt(u(20.)).pb(u(4.)).px(u(4.)).child(card))
     }
 }
 pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {

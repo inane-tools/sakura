@@ -59,6 +59,8 @@ futures-lite = "2"
 zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy"] }
 # To hear when the sign-in window's page has crashed. The same version wry uses.
 webkit2gtk = "3"
+# To cut the window's corners.
+gpui_renderer_wgpu = "=0.3.0"
 
 [target.'cfg(windows)'.dependencies]
 # To see what the sign-in window is answered. The same version wry uses.
@@ -89,8 +91,9 @@ winresource = "0.1"
 gpui = { version = "=0.3.0", features = ["test-support"] }
 
 [patch.crates-io]
-# 0.3.0 with two changes to its text code: see vendor/README.md.
+# Both 0.3.0 with changes to their text code: see vendor/README.md.
 gpui_platform_windows = { path = "vendor/gpui_platform_windows" }
+gpui_renderer_wgpu = { path = "vendor/gpui_renderer_wgpu" }
 
 [profile.release]
 lto = "thin"

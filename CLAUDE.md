@@ -13,6 +13,8 @@ Read `docs/STATUS.md` first.
 - Music videos: the sound player keeps the time and plays the video's own sound file. `engine::video::Screen`
   fetches the picture (`mp4`, `download`), decodes it with Windows' Media Foundation (`video_windows`) and
   follows that clock. `src/video.rs` picks song or video (`media_of`), and draws the picture, captions and controls.
+- `src/frame.rs` is the window's frame on Linux (KDE's buttons, corners, shadow). GPUI's window has room for the shadow around
+  ours there, `frame::room()`: put what goes by measured bounds or the mouse in `beside` (`shell.rs`).
 - `src/release.rs` has Cherry's version codenames and city photos. The codename follows from the version in
   `Cargo.toml`, so a release only changes that number. It must match Cherry's own table.
 - Debug builds take `SAKURA_DISCORD` (a pipe path), so tests don't reach your own Discord.

@@ -1,6 +1,7 @@
 //! The app's state and behaviour. The window layout is in `shell`, bars live in `chrome`,
 //! pages in `views` and everything floating in `overlays`.
 use crate::carry::{Carry, Goal, Goals};
+use crate::frame::Frame;
 use crate::input::{TextInput, WantsMenu};
 use crate::mock::{self, Library};
 use crate::motion::{Keep, Stage};
@@ -178,6 +179,8 @@ pub struct Sakura {
     pub bar_held: bool,
     /// The desktop draws a frame with a title bar around the window.
     pub framed: bool,
+    /// The frame that is ours to draw otherwise.
+    pub frame: Frame,
     /// Where a dragged row would land: a list name and an index.
     pub row_drag: Option<RowDrag>,
     /// Something carried out of its place, and what would take it where the pointer is now.
@@ -258,7 +261,13 @@ impl Sakura {
         let accent_input = input("#ff4d5e", cx);
         let key_input = input("API key", cx);
         let secret_input = cx.new(|cx| TextInput::new("Shared secret", cx).secret());
-        let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
+        // Colours and decorations change while another window is in front.
+        let reframe = |this: &mut Self, _: &mut Window, cx: &mut Cx| {
+            this.frame = Frame::read(cx);
+            cx.notify();
+        };
+        let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, reframe)];
+        subs.push(cx.observe_button_layout_changed(window, reframe));
         for i in [&search_input, &sift_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
             subs.push(cx.observe(i, |_, _, cx| cx.notify()));
             subs.push(cx.subscribe(i, |this: &mut Self, field, e: &WantsMenu, cx| {
@@ -329,6 +338,7 @@ impl Sakura {
             drag: None,
             bar_held: false,
             framed: false,
+            frame: Frame::read(cx),
             row_drag: None,
             carry: None,
             goal: None,

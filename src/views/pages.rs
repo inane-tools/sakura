@@ -95,7 +95,7 @@ impl Sakura {
         // In thin bands, as the colour behind the row changes a little from its top to its bottom.
         const BANDS: usize = 6;
         let unit = f32::from(self.rem) / 16.;
-        let (top, tall) = (f32::from(strip.top()) / unit, f32::from(strip.size.height) / unit);
+        let (top, tall) = (f32::from(strip.top() - crate::frame::room().top) / unit, f32::from(strip.size.height) / unit);
         let bands = (0..BANDS).map(|i| {
             let behind = t().behind(top + tall * (i as f32 + 0.5) / BANDS as f32);
             div().flex_1().bg(crate::theme::fade(if right { 270. } else { 90. }, behind.a(side), behind.a(0.)))

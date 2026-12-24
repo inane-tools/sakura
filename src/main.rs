@@ -7,6 +7,7 @@ mod chrome;
 mod covers;
 #[cfg(target_os = "linux")]
 mod desktop;
+mod frame;
 mod glyphs;
 mod input;
 mod instance;

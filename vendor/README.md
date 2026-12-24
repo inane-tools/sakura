@@ -6,4 +6,10 @@
   Chinese, Japanese and Korean fonts are ignored.
 - Fonts built into the program are used where they are instead of being copied into memory (about 20 MB less).
 
+`gpui_renderer_wgpu` is version 0.3.0 from crates.io, which draws on Linux, without its benchmarks and with changes marked
+`Sakura:`.
+
+- `src/cosmic_text_system.rs`: variable fonts are drawn in the weight asked for. Without this all of Onest is regular.
+- `src/window_frame.rs` is new: it cuts the window's rounded corners and draws its outline and shadow (`src/frame.rs`).
+
 When upgrading GPUI, check whether these are still needed and apply them to the new version.

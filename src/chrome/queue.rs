@@ -314,7 +314,7 @@ impl Sakura {
             .on_mouse_down(MouseButton::Left, Self::start_resize(cx, true));
         div()
             .absolute()
-            .top(u(if self.has_buttons() { BAR_H } else { 0. }))
+            .top(u(if self.captions_w(false) > 0. { BAR_H } else { 0. }))
             .bottom(u(l.player_h))
             .right(u(l.right))
             .w(u(l.queue))

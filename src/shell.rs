@@ -1,5 +1,6 @@
 //! Window layout: where the bars, the page and the overlays go, plus scrolling and drags.
 use crate::app::{Cx, Popup, Sakura, Stages};
+use crate::frame::GRIP;
 use crate::motion::*;
 use crate::theme::{BLACK, t};
 use crate::ui::*;
@@ -285,8 +286,8 @@ impl Sakura {
         window.set_rem_size(self.rem);
         self.dots = window.scale_factor();
         self.framed = cfg!(all(target_os = "linux", not(test))) && matches!(window.window_decorations(), Decorations::Server);
-        let size = window.viewport_size();
-        let (w, h) = (f32::from(size.width) / scale, f32::from(size.height) / scale);
+        let (size, room) = (window.viewport_size(), crate::frame::room());
+        let (w, h) = (f32::from(size.width - room.left - room.right) / scale, f32::from(size.height - room.top - room.bottom) / scale);
         let s = &self.settings;
         let narrow = w < 820.;
         let side = match (narrow, s.compact_sidebar) {
@@ -403,8 +404,12 @@ fn edges(window: &Window) -> Vec<Div> {
     if window.is_maximized() || window.is_fullscreen() {
         return vec![];
     }
-    // Thin, so that scrollbars beside them can still be caught.
-    let (thin, corner) = (px(4.), px(12.));
+    // They reach out into the shadow, if there is one. Thin inside, so that scrollbars beside them can still be caught.
+    let room = crate::frame::room();
+    let (inside, corner) = (if room == Edges::default() { px(4.) } else { px(2.) }, px(12.));
+    let out = |side: Pixels| (side - GRIP).max(px(0.));
+    let (top, right, bottom, left) = (out(room.top), out(room.right), out(room.bottom), out(room.left));
+    let thin = |side: Pixels| side.min(GRIP) + inside;
     let strip = |edge: ResizeEdge, cursor: CursorStyle| {
         div().absolute().occlude().cursor(cursor).on_mouse_down(MouseButton::Left, move |_, window, cx| {
             cx.stop_propagation();
@@ -415,14 +420,14 @@ fn edges(window: &Window) -> Vec<Div> {
     let (falling, rising) = (CursorStyle::ResizeUpLeftDownRight, CursorStyle::ResizeUpRightDownLeft);
     let (t, b, l, r) = (!tiling.top, !tiling.bottom, !tiling.left, !tiling.right);
     let all = [
-        (t, strip(ResizeEdge::Top, up).top_0().left_0().right_0().h(thin)),
-        (b, strip(ResizeEdge::Bottom, up).bottom_0().left_0().right_0().h(thin)),
-        (l, strip(ResizeEdge::Left, across).left_0().top_0().bottom_0().w(thin)),
-        (r, strip(ResizeEdge::Right, across).right_0().top_0().bottom_0().w(thin)),
-        (t && l, strip(ResizeEdge::TopLeft, falling).top_0().left_0().size(corner)),
-        (b && r, strip(ResizeEdge::BottomRight, falling).bottom_0().right_0().size(corner)),
-        (t && r, strip(ResizeEdge::TopRight, rising).top_0().right_0().size(corner)),
-        (b && l, strip(ResizeEdge::BottomLeft, rising).bottom_0().left_0().size(corner)),
+        (t, strip(ResizeEdge::Top, up).top(top).left(left).right(right).h(thin(room.top))),
+        (b, strip(ResizeEdge::Bottom, up).bottom(bottom).left(left).right(right).h(thin(room.bottom))),
+        (l, strip(ResizeEdge::Left, across).left(left).top(top).bottom(bottom).w(thin(room.left))),
+        (r, strip(ResizeEdge::Right, across).right(right).top(top).bottom(bottom).w(thin(room.right))),
+        (t && l, strip(ResizeEdge::TopLeft, falling).top(top).left(left).size(corner)),
+        (b && r, strip(ResizeEdge::BottomRight, falling).bottom(bottom).right(right).size(corner)),
+        (t && r, strip(ResizeEdge::TopRight, rising).top(top).right(right).size(corner)),
+        (b && l, strip(ResizeEdge::BottomLeft, rising).bottom(bottom).left(left).size(corner)),
     ];
     all.into_iter().filter_map(|(free, strip)| free.then_some(strip)).collect()
 }
@@ -443,6 +448,7 @@ impl Render for Sakura {
 
 impl Sakura {
     fn build(&mut self, window: &mut Window, cx: &mut Cx) -> Stateful<Div> {
+        self.frame.put_on(window, cx);
         self.measure_layout(window);
         crate::covers::begin_frame(window);
         self.update_theme(window);
@@ -454,14 +460,19 @@ impl Sakura {
         self.clear_sift(window, cx);
         self.step_rows(window);
         self.step_carry(window);
-        let (th, l) = (t(), self.lay);
+        let (th, l, room, view) = (t(), self.lay, crate::frame::room(), window.viewport_size());
+        // What stands beside something measured goes by GPUI's window, which has the room for the shadow in it.
+        let beside = |d: Option<AnyElement>| d.map(|d| div().absolute().top(-room.top).left(-room.left).w(view.width).h(view.height).child(d));
 
         let mut root = app_font(div())
             .id("root")
             .key_context("Sakura")
             .track_focus(&self.focus)
-            .relative()
-            .size_full()
+            .absolute()
+            .top(room.top)
+            .right(room.right)
+            .bottom(room.bottom)
+            .left(room.left)
             .overflow_hidden()
             .bg(th.surface.solid())
             .text_size(u(16.))
@@ -478,7 +489,8 @@ impl Sakura {
             .child(Self::drag_tracker(cx));
 
         if self.gate.is_some() {
-            return root.child(self.gate_view(cx)).child(self.titlebar(false, cx)).children(self.captions(0., window, cx)).children(self.toast_view()).children(edges(window));
+            let root = root.child(self.gate_view(cx)).child(self.titlebar(false, cx)).children(self.captions(0., window, cx)).children(self.toast_view());
+            return div().id("window").relative().size_full().child(root).children(edges(window));
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()));
         // The expanded player slides over everything else, which stays where it is.
@@ -508,20 +520,21 @@ impl Sakura {
         }
         if up < 1. {
             // The names beside a compact sidebar reach over the title bar.
-            root = root.child(self.titlebar(false, cx)).children(self.side_tip_view(window));
+            root = root.child(self.titlebar(false, cx)).children(beside(self.side_tip_view(window)));
         }
         if up > 0. || self.expanded {
             root = root.when(up < 1., |d| d.child(div().absolute().inset_0().bg(BLACK.a(0.45 * up)))).child(self.big_player(up, window, cx));
         }
-        root.children(self.captions(up, window, cx))
+        let root = root
+            .children(self.captions(up, window, cx))
             .children(self.search_view(cx))
             .children(self.dialog_view(cx))
             .children(self.menu_view(cx))
             .children(self.toast_view())
             .children(self.drag_sheet(cx))
-            .children(self.floating_row())
-            .children(self.carried_card())
-            .children(edges(window))
+            .children(beside(self.floating_row()))
+            .children(beside(self.carried_card()));
+        div().id("window").relative().size_full().child(root).children(edges(window))
     }
 }
 
