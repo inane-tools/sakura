@@ -39,8 +39,12 @@ fn answer(line: &str, code: Option<i32>) -> Result<Option<Session>, String> {
     if !line.is_empty() {
         return Ok(serde_json::from_str(line).ok().filter(|s: &Session| s.account.signed_in()));
     }
+    // Only on Linux may parts of the system be missing. Elsewhere it counts as closed.
+    if cfg!(not(target_os = "linux")) {
+        return Ok(None);
+    }
     // How Linux ends a program whose libraries it can't find.
-    if cfg!(target_os = "linux") && code == Some(127) {
+    if code == Some(127) {
         return Err("The sign-in window needs WebKitGTK 4.1. Install it with your system's package manager (webkit2gtk-4.1), then try again.".into());
     }
     Err("The sign-in window closed unexpectedly.".into())
@@ -57,7 +61,7 @@ impl Window {
             let mut text = String::new();
             _ = out.map(|o| BufReader::new(o).read_line(&mut text));
             // Even a closed window says so with an empty line. Without one it has ended before it could.
-            let code = if text.is_empty() { ending.lock().unwrap().wait().ok().and_then(|s| s.code()) } else { None };
+            let code = if cfg!(target_os = "linux") && text.is_empty() { ending.lock().unwrap().wait().ok().and_then(|s| s.code()) } else { None };
             done(answer(&text, code));
         });
         Ok(Window(child))

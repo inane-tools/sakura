@@ -264,15 +264,9 @@ impl Sakura {
             .bg(th.chrome())
             .when(full, |d| d.rounded(u(16.)).border_1().border_color(th.chrome_edge()))
             .when(!full, |d| d.shadow(vec![hairline]))
-            .child(
-                col()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.scroll_area("sidebar", list, cx))
-                    .when(off > 2., |d| d.child(edge(true)))
-                    .when(off < max - 2., |d| d.child(edge(false))),
-            );
+            .child(self.scroll_area("sidebar", list, cx))
+            .when(off > 2., |d| d.child(edge(true)))
+            .when(off < max - 2., |d| d.child(edge(false)));
         if full {
             return div().size_full().child(panel).into_any_element();
         }

@@ -12,7 +12,7 @@ uses about a third of the memory.
 
 > ### 🌸 This is an early test version
 > Expect bugs and missing pieces. For everyday listening, use [Cherry](https://github.com/inane-tools/cherry).
-> Both can be installed side by side, and Sakura will become Cherry once it is ready. Sakura is currently Windows only.
+> Both can be installed side by side, and Sakura will become Cherry once it is ready. Sakura runs on Windows and, newly, on Linux.
 
 > ### ⚠️ Disclaimer
 > Sakura is an unofficial client and is **not affiliated with, endorsed by, or associated with YouTube, Google
@@ -22,9 +22,15 @@ uses about a third of the memory.
 
 ## Try it
 
-**Windows only for now**, 64-bit. Download the newest `setup.exe` from
+**Windows**, 64-bit: download the newest `setup.exe` from
 [Releases](https://github.com/inane-tools/sakura/releases) and open it. It is not signed, so Windows may warn about an
 unknown publisher. Sakura installs for your user only, offers new versions itself, and is removed under Installed apps.
+
+**Linux**, 64-bit, new and tried on few computers. Two files to choose from, in the same place:
+
+- `.flatpak` brings what it needs: `flatpak install --user ./Sakura-*-x86_64.flatpak`. New versions are installed the same way.
+- `.tar.gz` uses your system's libraries (see [Build it](#build-it)) and offers new versions itself. Unpack it and run its
+  `install.sh`, which installs for your user only, in `~/.local`.
 
 ## Memory use
 
@@ -41,7 +47,7 @@ three short runs.
 - Some songs may stop early or not play. YouTube limits clients without its own playback token, and Sakura
   does not imitate one.
 - Settings and sign-ins are not carried over from Cherry.
-- Linux is being worked on: there is no download yet, and no music videos. macOS is untested.
+- Linux is new and has been tried on few computers. macOS is untested.
 - The visualizer and developer tools are left out.
 
 [docs/STATUS.md](docs/STATUS.md) has the full list of what works, what has hardly been tested and what is missing.

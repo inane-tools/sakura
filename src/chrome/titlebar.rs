@@ -85,9 +85,9 @@ impl Sakura {
                 .absolute()
                 .inset_0()
                 .window_control_area(WindowControlArea::Drag)
-                .when(cfg!(target_os = "linux"), |d| self.movable_by(d, cx))
                 // Nothing scrolled behind the bar can be pressed or lights up. The wheel still goes to the page.
-                .block_mouse_except_scroll()
+                // Windows takes the mouse over a title bar for itself.
+                .when(cfg!(target_os = "linux"), |d| self.movable_by(d, cx).block_mouse_except_scroll())
                 .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 

@@ -266,8 +266,11 @@ impl Sakura {
             this.frame = Frame::read(cx);
             cx.notify();
         };
-        let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify()), cx.observe_window_activation(window, reframe)];
-        subs.push(cx.observe_button_layout_changed(window, reframe));
+        let mut subs = vec![cx.observe_window_appearance(window, |_, _, cx| cx.notify())];
+        if cfg!(target_os = "linux") {
+            subs.push(cx.observe_window_activation(window, reframe));
+            subs.push(cx.observe_button_layout_changed(window, reframe));
+        }
         for i in [&search_input, &sift_input, &name_input, &text_input, &accent_input, &key_input, &secret_input] {
             subs.push(cx.observe(i, |_, _, cx| cx.notify()));
             subs.push(cx.subscribe(i, |this: &mut Self, field, e: &WantsMenu, cx| {
@@ -976,6 +979,7 @@ mod tests {
         app.read_with(cx, |s, _| assert_eq!(s.home_filter, Some(0)));
     }
 
+    #[cfg(target_os = "linux")]
     #[gpui::test]
     fn what_is_behind_the_title_bar_is_left_alone(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);

@@ -50,8 +50,8 @@ pair supplied by hand.
 
 Playlist cover upload, tested only against a stand-in server. YouTube may take a while to show a new cover.
 
-Updating from inside the app: downloading and checking the file is tested, but no release has one yet. It looks
-for `Sakura-X.Y.Z-setup.exe` in the releases of `inane-tools/sakura`; without it, Download opens the page.
+Updating from inside the app: downloading and checking the file is tested. It looks
+for `Sakura-X.Y.Z-setup.exe` (Linux: see below) in the releases of `inane-tools/sakura`; without it, Download opens the page.
 Candidates are tagged like `v3.0-rc1`, are `3.0.0-rc1` in `Cargo.toml` and are marked as pre-releases. Only candidates
 are offered other candidates; finished versions are offered to everyone. Cherry's releases are kept apart, because its
 own updater reads those. Both must change when Sakura becomes Cherry.
@@ -95,9 +95,9 @@ and handed over made-up cookies.
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
 - With window buttons on the left, the title bar runs on over the sidebar there, as it does over the queue on the right.
-- Updating from inside the app (`src/setup_linux.rs`): only a copy unpacked from the release's `.tar.gz`, such as into `~/.local`,
-  replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; no release has that
-  file yet, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
+- Updating from inside the app (`src/setup_linux.rs`): only a copy installed from the release's `.tar.gz` (`packaging/linux/install.sh`),
+  replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; 3.0-rc9 is the first
+  release with that file, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
 - `packaging/linux/flatpak.sh` packs a Flatpak for GNOME's runtime 51, which has WebKit, GStreamer and the decoders. Tried in Weston:
   it opens, follows KDE's settings, a second start finds the first, and the media panel sees it. Not tried in it: sign-in, sound,
   the tray and Discord. It is a file to install by hand; updates open the release's page.
