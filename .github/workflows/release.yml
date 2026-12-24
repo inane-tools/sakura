@@ -1,7 +1,8 @@
 name: Prepare release
 
 # Started by hand, with the version's tag, once that tag's Windows and Linux builds have passed. It puts their
-# files in a draft with the notes from docs/releases. Nobody else sees a draft until someone publishes it.
+# files and the notes from docs/releases in the tag's release. If there is none yet it makes a draft, which nobody
+# else sees until someone publishes it.
 on:
   workflow_dispatch:
     inputs:
@@ -38,6 +39,11 @@ jobs:
             files+=("$(find files -name "$name" | grep .)")
           done
           sha256sum "${files[@]}"
-          early=(); case $version in *-*) early=(--prerelease) ;; esac
-          gh release create "$TAG" --draft --verify-tag "${early[@]}" --title "Sakura $version" \
-            --notes-file "docs/releases/$version.md" "${files[@]}"
+          notes=(--title "Sakura $version" --notes-file "docs/releases/$version.md")
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}"
+            gh release edit "$TAG" "${notes[@]}"
+          else
+            early=(); case $version in *-*) early=(--prerelease) ;; esac
+            gh release create "$TAG" --draft --verify-tag "${early[@]}" "${notes[@]}" "${files[@]}"
+          fi

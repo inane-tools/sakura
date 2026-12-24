@@ -160,7 +160,8 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 
 1. Try everything in the second list with an account.
 2. Releases: a tag starts the Windows and Linux builds on GitHub. Once both have passed, run "Prepare release" with the tag: it
-   puts their files and the notes in a draft, which is published by hand. Never
+   puts their files and the notes in the tag's release, or in a draft to publish by hand if there is none. Cloud
+   sessions can't push tags; publishing a release on GitHub's page makes one. Never
    publish one built on your own computer, because the program file then contains your folder names.
 3. Linux: try the Flatpak with an account.
 4. Importing from Cherry 2.x, then macOS.
