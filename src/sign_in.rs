@@ -33,6 +33,9 @@ fn command() -> io::Result<Command> {
 
 /// What the window's line means. `code` is what the process ended with, if it said nothing.
 fn answer(line: &str, code: Option<i32>) -> Result<Option<Session>, String> {
+    if line.trim_end() == session::CRASHED {
+        return Err("The sign-in page crashed. If GStreamer's good plugins (gst-plugins-good) are missing, install them, then try again.".into());
+    }
     if !line.is_empty() {
         return Ok(serde_json::from_str(line).ok().filter(|s: &Session| s.account.signed_in()));
     }
@@ -79,6 +82,7 @@ mod tests {
     fn a_window_that_never_opened_is_told_from_a_closed_one() {
         assert!(matches!(answer("\n", None), Ok(None)), "closed by the user");
         assert!(answer("", Some(1)).is_err());
+        assert!(answer(&format!("{}\n", session::CRASHED), None).is_err_and(|e| e.contains("crashed")));
         #[cfg(target_os = "linux")]
         assert!(answer("", Some(127)).is_err_and(|e| e.contains("WebKitGTK")));
         let line = r#"{"account":{"cookie":"SAPISID=made-up; SID=made-up","index":0,"channel":"","since":0},"channels":[]}"#;

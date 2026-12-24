@@ -78,6 +78,9 @@ restart with GNOME's keyring, and quitting through the media panel's interface (
 and handed over made-up cookies.
 
 - First run on a real desktop on 2026-12-24 (CachyOS, KDE on Wayland, Radeon): it opens. Sign-in needed `webkit2gtk-4.1` installed.
+- Without `gst-plugins-good` the sign-in page crashed after the email step: WebKit aborts when a page plays sound and
+  GStreamer's `autoaudiosink` is missing (seen again on Ubuntu with that plugin hidden). Turning media off in WebKit's
+  settings does not prevent it. The app now says so instead of leaving a dead window. A package must require both.
 - Not tried yet: sound, YouTube itself, a real sign-in, KDE's keyring, the tray
   icon's menu, and settings that turn off animations.
 - The desktop's own title bar is used where it insists on one (`framed`); ours has the buttons otherwise, always on the right.

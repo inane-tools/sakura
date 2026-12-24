@@ -7,10 +7,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Tells the app. It reads one line, because the browser's own processes can keep the pipe open for longer.
-fn hand_over(session: Option<&Session>) {
-    let text = session.and_then(|s| serde_json::to_string(s).ok()).unwrap_or_default();
+fn say(line: &str) {
     let mut out = io::stdout();
-    _ = writeln!(out, "{text}").and_then(|()| out.flush());
+    _ = writeln!(out, "{line}").and_then(|()| out.flush());
+}
+fn hand_over(session: Option<&Session>) {
+    say(&session.and_then(|s| serde_json::to_string(s).ok()).unwrap_or_default());
 }
 
 /// Pages the window may open: the sign-in never leaves Google and YouTube.
@@ -203,6 +205,18 @@ pub fn run() {
     #[cfg(windows)]
     if watch_for_binding(&view, steps.clone()).is_err() {
         steps.note("the answers can't be watched");
+    }
+    // A crashed page would leave the window looking stuck. WebKit crashes on sound without GStreamer's `autoaudiosink`.
+    #[cfg(target_os = "linux")]
+    {
+        use webkit2gtk::WebViewExt;
+        use wry::WebViewExtUnix;
+        let steps = steps.clone();
+        view.webview().connect_web_process_terminated(move |_, why| {
+            steps.note(&format!("the page ended: {why:?}"));
+            say(super::session::CRASHED);
+            std::process::exit(1);
+        });
     }
     // "Reject all" to YouTube's cookie question, which would otherwise come up in the middle.
     let mut cookies = vec!["SOCS=CAI"];

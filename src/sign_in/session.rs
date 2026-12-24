@@ -9,3 +9,7 @@ pub struct Session {
     /// Empty if YouTube had not confirmed the session yet.
     pub channels: Vec<Channel>,
 }
+
+/// What the window says in place of a session when its page has crashed.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub const CRASHED: &str = "crashed";

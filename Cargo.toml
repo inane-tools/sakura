@@ -57,6 +57,8 @@ wry = "0.58"
 # Asks the desktop whether movement is wanted. The same version GPUI's keyring uses.
 futures-lite = "2"
 zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy"] }
+# To hear when the sign-in window's page has crashed. The same version wry uses.
+webkit2gtk = "3"
 
 [target.'cfg(windows)'.dependencies]
 # To see what the sign-in window is answered. The same version wry uses.

@@ -66,7 +66,8 @@ On Linux, first install the libraries it is built with. `packaging/linux/build-p
 sudo apt install $(cat packaging/linux/build-packages.txt)
 ```
 
-It runs on Wayland and X11 and needs a graphics driver with Vulkan. The sign-in window needs WebKitGTK 4.1 (`webkit2gtk-4.1` on Arch), and staying
+It runs on Wayland and X11 and needs a graphics driver with Vulkan. The sign-in window needs WebKitGTK 4.1 and GStreamer's good plugins (`webkit2gtk-4.1` and
+`gst-plugins-good` on Arch), and staying
 signed in needs a keyring, such as GNOME's or KDE's. `packaging/linux/pack.sh` packs a release build.
 
 `SAKURA_SHOW` opens the app with a made-up library in a given state, for example
