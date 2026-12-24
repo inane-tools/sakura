@@ -31,16 +31,31 @@ fn command() -> io::Result<Command> {
     Ok(c)
 }
 
+/// What the window's line means. `code` is what the process ended with, if it said nothing.
+fn answer(line: &str, code: Option<i32>) -> Result<Option<Session>, String> {
+    if !line.is_empty() {
+        return Ok(serde_json::from_str(line).ok().filter(|s: &Session| s.account.signed_in()));
+    }
+    // How Linux ends a program whose libraries it can't find.
+    if cfg!(target_os = "linux") && code == Some(127) {
+        return Err("The sign-in window needs WebKitGTK 4.1. Install it with your system's package manager (webkit2gtk-4.1), then try again.".into());
+    }
+    Err("The sign-in window closed unexpectedly.".into())
+}
+
 impl Window {
-    /// `done` gets the session, or nothing if the window was closed first.
-    pub fn open(done: impl FnOnce(Option<Session>) + Send + 'static) -> io::Result<Window> {
+    /// `done` gets the session, nothing if the window was closed first, or why there was no window.
+    pub fn open(done: impl FnOnce(Result<Option<Session>, String>) + Send + 'static) -> io::Result<Window> {
         let mut child = command()?.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
         let out = child.stdout.take();
         let child = Arc::new(Mutex::new(child));
+        let ending = child.clone();
         std::thread::spawn(move || {
             let mut text = String::new();
             _ = out.map(|o| BufReader::new(o).read_line(&mut text));
-            done(serde_json::from_str(&text).ok().filter(|s: &Session| s.account.signed_in()));
+            // Even a closed window says so with an empty line. Without one it has ended before it could.
+            let code = if text.is_empty() { ending.lock().unwrap().wait().ok().and_then(|s| s.code()) } else { None };
+            done(answer(&text, code));
         });
         Ok(Window(child))
     }
@@ -53,5 +68,20 @@ impl Drop for Window {
             let mut child = child.lock().unwrap();
             _ = child.kill().and_then(|()| child.wait());
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_that_never_opened_is_told_from_a_closed_one() {
+        assert!(matches!(answer("\n", None), Ok(None)), "closed by the user");
+        assert!(answer("", Some(1)).is_err());
+        #[cfg(target_os = "linux")]
+        assert!(answer("", Some(127)).is_err_and(|e| e.contains("WebKitGTK")));
+        let line = r#"{"account":{"cookie":"SAPISID=made-up; SID=made-up","index":0,"channel":"","since":0},"channels":[]}"#;
+        assert!(matches!(answer(line, None), Ok(Some(_))));
     }
 }
