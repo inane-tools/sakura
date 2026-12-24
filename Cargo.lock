@@ -6950,6 +6950,7 @@ dependencies = [
  "gpui_platform",
  "gpui_renderer_wgpu",
  "image",
+ "libc",
  "raw-window-handle",
  "rust-embed",
  "serde",

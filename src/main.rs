@@ -18,6 +18,8 @@ mod jump;
 mod link;
 mod live;
 mod log;
+#[cfg(target_os = "linux")]
+mod memory;
 mod mock;
 mod motion;
 mod os;
@@ -68,6 +70,8 @@ fn main() {
     if setup::run() {
         return;
     }
+    #[cfg(target_os = "linux")]
+    memory::give_back();
     // Pictures and tests run beside the real thing; with it there is one window at a time.
     let door = if show::live() == Some(false) {
         #[cfg(target_os = "linux")]

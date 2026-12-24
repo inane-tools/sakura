@@ -59,6 +59,8 @@ futures-lite = "2"
 zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy"] }
 # To hear when the sign-in window's page has crashed. The same version wry uses.
 webkit2gtk = "3"
+# To give memory back: see src/memory.rs.
+libc = "0.2"
 # To unpack updates.
 flate2 = "1"
 tar = { version = "0.4", default-features = false }

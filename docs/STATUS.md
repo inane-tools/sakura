@@ -123,6 +123,9 @@ Measured on Windows 11 in a 1600x1063 window, the middle of three runs, next to 
 | 1080p music video | 482 | 194 |
 | Paused afterwards | 345 | 115 |
 
+On Linux it reached 560 MB after eight minutes of use (2026-12-24, KDE, Radeon): 380 MB of it was freed memory that glibc kept in
+15 pools, held by the few pieces that stay from each answer. `src/memory.rs` now gives it back; not measured there again yet.
+
 The program file is about 78 MB, with the fonts and the Japanese dictionary (only the parts that are read) as the largest parts.
 
 ## Differences from Cherry
