@@ -29,9 +29,16 @@ const FILES: &str = "https://github.com/inane-tools/sakura/releases/download/";
 /// No installer is anywhere near this large.
 const MOST: u64 = 400 << 20;
 
+/// What this system's file in a release is called: Windows' installer, or what `packaging/linux/pack.sh` makes.
+fn file_name(version: &str) -> String {
+    if cfg!(windows) { format!("Sakura-{version}-setup.exe") } else { format!("Sakura-{version}-{}-{}.tar.gz", std::env::consts::OS, std::env::consts::ARCH) }
+}
+/// What it is kept as.
+const WHOLE: &str = if cfg!(windows) { "setup.exe" } else { "setup.tar.gz" };
+
 /// The installer among a release's files. One without a checksum is left alone.
 fn setup(raw: &Value, version: &str) -> Option<Setup> {
-    let want = format!("Sakura-{version}-setup.exe");
+    let want = file_name(version);
     let file = raw.get("assets")?.as_array()?.iter().find(|a| a.get("name").and_then(Value::as_str) == Some(&want))?;
     let text = |k: &str| file.get(k).and_then(Value::as_str).unwrap_or_default();
     let sha256 = text("digest").strip_prefix("sha256:").filter(|d| d.len() == 64)?.to_ascii_lowercase();
@@ -66,7 +73,7 @@ fn newer(raw: &Value, than: &str) -> Option<Release> {
     if parts(&version)? <= parts(than)? {
         return None;
     }
-    let setup = setup(raw, &version).filter(|_| cfg!(windows));
+    let setup = setup(raw, &version).filter(|_| cfg!(any(windows, target_os = "linux")));
     Some(Release { setup, page: format!("https://github.com/inane-tools/sakura/releases/tag/v{version}"), notes: text("body").replace("\r\n", "\n"), version })
 }
 
@@ -116,14 +123,14 @@ fn keep(setup: &Setup, from: &mut impl Read, folder: &Path, done: &AtomicU32) ->
         _ = std::fs::remove_file(&part);
         return Err("The download was damaged on its way. Try again.".into());
     }
-    let whole = folder.join("setup.exe");
+    let whole = folder.join(WHOLE);
     std::fs::rename(&part, &whole).map_err(lost)?;
     Ok(whole)
 }
 
 /// Deletes what an update left behind: the installer is as large as the program itself.
 pub fn tidy(folder: &Path) {
-    for name in ["setup.exe", "setup.part"] {
+    for name in [WHOLE, "setup.part"] {
         // While it still runs it can't be deleted. The next check for updates tries again.
         _ = std::fs::remove_file(folder.join(name));
     }
@@ -160,7 +167,8 @@ mod tests {
     #[test]
     fn installers_come_from_the_release_with_a_checksum() {
         let file = |name: &str, url: &str, digest: &str| json!({"assets": [{"name": name, "browser_download_url": url, "digest": digest, "size": 5}]});
-        let (name, sum) = ("Sakura-3.0.1-setup.exe", format!("sha256:{}", "a".repeat(64)));
+        let (name, sum) = (file_name("3.0.1"), format!("sha256:{}", "a".repeat(64)));
+        let name = name.as_str();
         let url = format!("{FILES}v3.0.1/{name}");
         assert!(setup(&file(name, &url, &sum), "3.0.1").is_some());
         assert!(setup(&file(name, &url, ""), "3.0.1").is_none());

@@ -94,7 +94,11 @@ and handed over made-up cookies.
 - Font weights were all regular until 2026-12-24: GPUI ignores the weights of variable fonts there (`vendor/README.md`).
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
-- Missing: updating from inside the app, and a proper package.
+- With window buttons on the left, the title bar runs on over the sidebar there, as it does over the queue on the right.
+- Updating from inside the app (`src/setup_linux.rs`): only a copy unpacked from the release's `.tar.gz`, such as into `~/.local`,
+  replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; no release has that
+  file yet, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
+- Missing: a proper package.
 - On Wayland, a second start hands its activation token to the open window, which then comes to the front (`src/front.rs`;
   seen in KWin 5.27, where it stayed behind without one). Raising it from the tray or the media panel has no token yet, so
   the desktop may only mark it as wanting attention.
@@ -151,7 +155,7 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 1. Try everything in the second list with an account.
 2. Releases: the Windows build on GitHub only makes the installer; putting it under Releases is done by hand. Never
    publish one built on your own computer, because the program file then contains your folder names.
-3. Linux: updating from inside the app, then a package.
+3. Linux: a package.
 4. Importing from Cherry 2.x, then macOS.
 
 ## Sign-ins that expire

@@ -264,8 +264,6 @@ impl Sakura {
             .bg(th.chrome())
             .when(full, |d| d.rounded(u(16.)).border_1().border_color(th.chrome_edge()))
             .when(!full, |d| d.shadow(vec![hairline]))
-            // The window's buttons, where the desktop has them on the left.
-            .when(!full && !right && self.captions_w(true) > 0., |d| d.child(self.movable_by(div().flex_none().w_full().h(u(BAR_H)), cx)))
             .child(
                 col()
                     .relative()
@@ -279,7 +277,7 @@ impl Sakura {
             return div().size_full().child(panel).into_any_element();
         }
         // Window buttons on the sidebar's side keep it under the title bar.
-        let top = if right && self.captions_w(false) > 0. { BAR_H } else { 0. };
+        let top = if self.captions_w(!right) > 0. { BAR_H } else { 0. };
         let resize = div()
             .id("side-resize")
             .absolute()

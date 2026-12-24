@@ -26,6 +26,9 @@ mod release;
 mod reorder;
 #[cfg(windows)]
 mod setup;
+#[cfg(target_os = "linux")]
+#[path = "setup_linux.rs"]
+mod setup;
 mod shell;
 mod show;
 mod sign_in;
@@ -67,6 +70,9 @@ fn main() {
     }
     // Pictures and tests run beside the real thing; with it there is one window at a time.
     let door = if show::live() == Some(false) {
+        #[cfg(target_os = "linux")]
+        let door = setup::claim();
+        #[cfg(not(target_os = "linux"))]
         let door = instance::claim();
         if door.is_none() && instance::knock(&instance::call(&instance::wish(std::env::args()))) {
             return;

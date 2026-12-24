@@ -54,10 +54,14 @@ impl Sakura {
         }
     }
 
-    /// How wide the bar is. With the window buttons in it, it runs on over the pinned queue.
+    /// Where the bar begins: with window buttons on the left, it runs on over the sidebar there.
+    fn bar_left(&self) -> f32 {
+        if self.captions_w(true) > 0. { 0. } else { self.lay.left }
+    }
+    /// How wide the bar is. With window buttons on the right, it runs on over the pinned queue.
     fn bar_width(&self, controls: bool) -> f32 {
         let l = self.lay;
-        l.w - l.left - if controls { 0. } else { l.right + l.queue }
+        l.w - self.bar_left() - if controls { 0. } else { l.right + l.queue }
     }
     /// The open page's `kind:id`, if the bar has room for its buttons. They depend on the whole bar rather than
     /// on what is left beside them, so hiding them can't make room for them again.
@@ -75,18 +79,20 @@ impl Sakura {
 
         let mut bar = row().absolute().top_0().h(u(BAR_H)).gap(u(8.));
         let full = gated || over;
-        bar = bar.left(u(if full { 0. } else { l.left })).right(u(if full || controls { 0. } else { l.right + l.queue }));
+        bar = bar.left(u(if full { 0. } else { self.bar_left() })).right(u(if full || controls { 0. } else { l.right + l.queue }));
         bar = bar.child(
             div()
                 .absolute()
                 .inset_0()
                 .window_control_area(WindowControlArea::Drag)
                 .when(cfg!(target_os = "linux"), |d| self.movable_by(d, cx))
+                // Nothing scrolled behind the bar can be pressed or lights up. The wheel still goes to the page.
+                .block_mouse_except_scroll()
                 .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 
-        // Buttons on the left that the sidebar has no room for.
-        let under = (self.captions_w(true) - if full { 0. } else { l.left }).max(0.);
+        // The buttons on the left.
+        let under = self.captions_w(true);
         let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. + under }));
         if !gated {
             if l.narrow && !over {

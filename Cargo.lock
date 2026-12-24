@@ -6942,6 +6942,7 @@ name = "sakura"
 version = "3.0.0-rc8"
 dependencies = [
  "engine",
+ "flate2",
  "futures-channel",
  "futures-lite",
  "futures-util",
@@ -6956,6 +6957,7 @@ dependencies = [
  "smallvec",
  "souvlaki",
  "tao",
+ "tar",
  "tray-icon",
  "unicode-segmentation",
  "wayland-backend",

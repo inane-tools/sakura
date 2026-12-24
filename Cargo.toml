@@ -59,6 +59,9 @@ futures-lite = "2"
 zbus = { version = "6.7", default-features = false, features = ["default-rt", "proxy"] }
 # To hear when the sign-in window's page has crashed. The same version wry uses.
 webkit2gtk = "3"
+# To unpack updates.
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
 # To cut the window's corners.
 gpui_renderer_wgpu = "=0.3.0"
 # To bring the window to the front for a second start. The same versions GPUI uses.

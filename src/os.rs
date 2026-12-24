@@ -559,9 +559,9 @@ impl Sakura {
 
     /// Whether this copy was put here by the installer, and can be replaced by the next one.
     pub fn installed() -> bool {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         return crate::setup::installed();
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         return false;
     }
     /// Every licence text, in the user's own text editor.
@@ -592,7 +592,17 @@ impl Sakura {
             },
         );
     }
+    /// Puts the new version in this one's place and starts it. It waits for this copy to end.
+    #[cfg(target_os = "linux")]
+    pub fn install_update(&mut self, cx: &mut Cx) {
+        let Update::Ready(_, file) = &self.update else { return };
+        match crate::setup::update(file) {
+            Ok(()) => cx.quit(),
+            Err(e) => self.fail("update", e),
+        }
+    }
     /// Starts the installer, which waits for this copy to end and starts the new one.
+    #[cfg(not(target_os = "linux"))]
     pub fn install_update(&mut self, cx: &mut Cx) {
         let Update::Ready(_, file) = &self.update else { return };
         match std::process::Command::new(file).spawn() {

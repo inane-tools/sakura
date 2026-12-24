@@ -977,6 +977,26 @@ mod tests {
     }
 
     #[gpui::test]
+    fn what_is_behind_the_title_bar_is_left_alone(cx: &mut TestAppContext) {
+        let (app, cx) = open(cx);
+        let find = |cx: &mut VisualTestContext| {
+            let chips = (1..12).filter_map(|i| cx.debug_bounds(format!("chip-{i}").leak()));
+            // In the empty middle of the bar, clear of its buttons.
+            chips.map(|b| b.center()).find(|c| (700.0..900.).contains(&f32::from(c.x))).expect("a chip is there")
+        };
+        let chip = find(cx);
+        app.update(cx, |s, cx| {
+            s.scroll("main").set_offset(gpui::point(px(0.), px(24.) - chip.y));
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let behind = find(cx);
+        assert!((f32::from(behind.y) - 24.).abs() < 2., "{behind:?}");
+        cx.simulate_click(behind, Default::default());
+        app.read_with(cx, |s, _| assert_eq!(s.home_filter, None));
+    }
+
+    #[gpui::test]
     fn the_bar_over_a_playlist_narrows_it_down(cx: &mut TestAppContext) {
         let (app, cx) = open(cx);
         app.update(cx, |s, cx| {
