@@ -316,9 +316,9 @@ impl Sakura {
             was != playing || (position - expected).abs() > 1.5 || (playing && at.elapsed() > MEDIA_EVERY)
         });
         if let Some(media) = &mut os.media {
-            // A refused update is not worth a message: the next one comes soon.
+            // A refused update is not worth a message: it is tried again soon.
             if shelf != os.shelf {
-                _ = media.set_metadata(MediaMetadata {
+                let taken = media.set_metadata(MediaMetadata {
                     title: Some(&shelf.title),
                     artist: Some(&shelf.artist),
                     album: Some(&shelf.album),
@@ -326,7 +326,10 @@ impl Sakura {
                     duration: Some(Duration::from_secs(shelf.seconds)),
                 });
                 os.told = None;
-                os.shelf = shelf.clone();
+                // Only then is it not sent again. Sent each time, they pile up on Linux and closing waits for them all.
+                if taken.is_ok() {
+                    os.shelf = shelf.clone();
+                }
             }
             let progress = Some(MediaPosition(Duration::from_secs_f32(position.max(0.))));
             if !shown {
