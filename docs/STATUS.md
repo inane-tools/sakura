@@ -98,7 +98,10 @@ and handed over made-up cookies.
 - Updating from inside the app (`src/setup_linux.rs`): only a copy unpacked from the release's `.tar.gz`, such as into `~/.local`,
   replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; no release has that
   file yet, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
-- Missing: a proper package.
+- `packaging/linux/flatpak.sh` packs a Flatpak for GNOME's runtime 51, which has WebKit, GStreamer and the decoders. Tried in Weston:
+  it opens, follows KDE's settings, a second start finds the first, and the media panel sees it. Not tried in it: sign-in, sound,
+  the tray and Discord. It is a file to install by hand; updates open the release's page.
+- Missing: an AppImage, if one is still wanted. It would have to use the system's WebKit and GStreamer.
 - On Wayland, a second start hands its activation token to the open window, which then comes to the front (`src/front.rs`;
   seen in KWin 5.27, where it stayed behind without one). Raising it from the tray or the media panel has no token yet, so
   the desktop may only mark it as wanting attention.
@@ -158,7 +161,7 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 1. Try everything in the second list with an account.
 2. Releases: the Windows build on GitHub only makes the installer; putting it under Releases is done by hand. Never
    publish one built on your own computer, because the program file then contains your folder names.
-3. Linux: a package.
+3. Linux: try the Flatpak with an account.
 4. Importing from Cherry 2.x, then macOS.
 
 ## Sign-ins that expire

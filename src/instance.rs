@@ -139,6 +139,8 @@ mod socket {
     /// In the folder the system keeps for this user's running programs, which others can't open.
     fn path(end: &str) -> PathBuf {
         let folder = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(PathBuf::from);
+        // In Flatpak each start sees one of its own, and shares only this folder in it with the others.
+        let folder = folder.map(|f| std::env::var_os("FLATPAK_ID").map_or_else(|| f.clone(), |id| f.join("app").join(id)));
         folder.unwrap_or_else(|| engine::store::folder(true)).join(format!("{}.{end}", super::name()))
     }
     /// The door, or none if another copy has it.

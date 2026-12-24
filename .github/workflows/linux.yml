@@ -27,8 +27,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $(cat packaging/linux/build-packages.txt)
       - run: cargo build --release --locked
       - run: packaging/linux/pack.sh
+      - run: |
+          sudo apt-get install -y --no-install-recommends flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//51
+          packaging/linux/flatpak.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux
-          path: Sakura-*-linux-x86_64.tar.gz
+          path: |
+            Sakura-*-linux-x86_64.tar.gz
+            Sakura-*-x86_64.flatpak
           if-no-files-found: error
