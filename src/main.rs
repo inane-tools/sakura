@@ -5,6 +5,8 @@ mod app;
 mod carry;
 mod chrome;
 mod covers;
+#[cfg(target_os = "linux")]
+mod desktop;
 mod glyphs;
 mod input;
 mod instance;
@@ -52,6 +54,7 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    #[cfg(not(target_os = "linux"))]
     if std::env::args().nth(1).as_deref() == Some(sign_in::FLAG) {
         return sign_in::run();
     }
@@ -60,7 +63,6 @@ fn main() {
         return;
     }
     // Pictures and tests run beside the real thing; with it there is one window at a time.
-    #[cfg(windows)]
     let door = if show::live() == Some(false) {
         let door = instance::claim();
         if door.is_none() && instance::knock(&instance::wish(std::env::args())) {
@@ -92,15 +94,14 @@ fn main() {
             window_min_size: Some(size(px(460.), px(540.))),
             titlebar: Some(TitlebarOptions { title: Some(app::APP_NAME.into()), appears_transparent: true, traffic_light_position: None }),
             app_id: Some(app::APP_ID.into()),
+            // The title bar is ours. Only asked on Linux, where a desktop may still insist on its own.
+            window_decorations: Some(gpui::WindowDecorations::Client),
             ..Default::default()
         };
         let opening = cx.open_window(options, move |window, cx| {
             cx.new(|cx| {
                 let app = app::Sakura::new(window, cx);
-                app.take_wishes(
-                    #[cfg(windows)]
-                    door,
-                );
+                app.take_wishes(door);
                 app
             })
         });

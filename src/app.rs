@@ -174,6 +174,10 @@ pub struct Sakura {
     pub channel: usize,
 
     pub drag: Option<Drag>,
+    /// The title bar is held, and the window moves with the mouse from its next step.
+    pub bar_held: bool,
+    /// The desktop draws a frame with a title bar around the window.
+    pub framed: bool,
     /// Where a dragged row would land: a list name and an index.
     pub row_drag: Option<RowDrag>,
     /// Something carried out of its place, and what would take it where the pointer is now.
@@ -323,6 +327,8 @@ impl Sakura {
             picked: Panel::Art,
             channel: 0,
             drag: None,
+            bar_held: false,
+            framed: false,
             row_drag: None,
             carry: None,
             goal: None,

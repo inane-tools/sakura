@@ -62,11 +62,29 @@ Choosing and switching channels, the profile page, and creating, editing, deleti
 
 - Left out on purpose: the experimental settings (visualizer, developer tools) and importing from Cherry 1.x
 - Importing from Cherry 2.x: planned for later
-- Linux and macOS: untried, and without music videos. The sign-in is only remembered on Windows; Linux has no sign-in window.
+- Linux: see below. macOS: untried, without music videos, and the sign-in is not remembered.
 
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and
 Sakura does not imitate one. Measured 2026-12-20: signed in, 28 of 28 songs were served whole. Signed out, or with a
 sign-in Google no longer takes (YouTube does not say so), one file per song was: itag 18 from the Music app.
+
+## Linux
+
+Begun 2026-12-24. Until then no window could open there, because `gpui_platform` leaves Wayland and X11 out unless asked.
+
+Tried on Ubuntu 24.04 with drawing in software, in Weston (Wayland) and Openbox (X11), with the made-up library: the look
+and the bundled fonts, moving, resizing and maximizing the window, one window at a time, a saved sign-in surviving a
+restart with GNOME's keyring, and quitting through the media panel's interface (MPRIS). The sign-in window opened Google's form
+and handed over made-up cookies.
+
+- Not tried yet: a real desktop and graphics card, sound, YouTube itself, a real sign-in, KDE's keyring, the tray
+  icon's menu, and settings that turn off animations.
+- The desktop's own title bar is used where it insists on one (`framed`); ours has the buttons otherwise, always on the right.
+- The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
+- The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
+- Missing: music videos, "HE" AAC sound (both use Windows' decoders), updating from inside the app, and a proper package.
+- On Wayland, a second start may only mark the open window as wanting attention, as bringing it to the front takes a token
+  that is not passed on yet.
 
 ## Timed lyrics from YouTube
 
@@ -120,7 +138,8 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 1. Try everything in the second list with an account.
 2. Releases: the Windows build on GitHub only makes the installer; putting it under Releases is done by hand. Never
    publish one built on your own computer, because the program file then contains your folder names.
-3. Importing from Cherry 2.x, then Linux and macOS.
+3. Linux: try it on real desktops, then music videos and "HE" AAC sound, then a package.
+4. Importing from Cherry 2.x, then macOS.
 
 ## Sign-ins that expire
 

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Sakura
+Comment=Unofficial YouTube Music client
+Exec=sakura
+Icon=tools.inane.sakura
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=tools.inane.sakura

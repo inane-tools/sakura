@@ -63,7 +63,7 @@ impl Sakura {
     pub fn titlebar(&self, over: bool, cx: &Cx) -> Div {
         let (th, l) = (t(), self.lay);
         let gated = self.gate.is_some();
-        let controls = self.settings.window_controls && cfg!(not(target_os = "macos"));
+        let controls = self.has_buttons() && cfg!(not(target_os = "macos"));
         let (fill, fill_hover) = if over { (th.glass(), th.glass_hover()) } else { (th.control(), th.control_hover()) };
         let white = th.white(1.);
 
@@ -75,6 +75,7 @@ impl Sakura {
                 .absolute()
                 .inset_0()
                 .window_control_area(WindowControlArea::Drag)
+                .when(cfg!(target_os = "linux"), |d| self.movable_by(d, cx))
                 .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 
@@ -270,10 +271,37 @@ impl Sakura {
             .child(tab("Lyrics", Panel::Lyrics))
     }
 
+    /// Whether the window's buttons are ours to draw. Some Linux desktops put their own frame around every window.
+    pub fn has_buttons(&self) -> bool {
+        self.settings.window_controls && !self.framed
+    }
+
+    /// What Windows does by itself for the empty part of a title bar: dragging it moves the window, a double click
+    /// maximizes it, and the right button opens the window's menu.
+    fn movable_by(&self, bar: Div, cx: &Cx) -> Div {
+        bar.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, e: &MouseDownEvent, window, _| {
+                this.bar_held = e.click_count == 1;
+                if e.click_count == 2 {
+                    window.zoom_window();
+                }
+            }),
+        )
+        // Only once it moves: the desktop takes the mouse over from there, and a double click would never come.
+        .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, _| {
+            if std::mem::take(&mut this.bar_held) && e.pressed_button == Some(MouseButton::Left) {
+                window.start_window_move();
+            }
+        }))
+        .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| this.bar_held = false))
+        .on_mouse_down(MouseButton::Right, |e, window, _| window.show_window_menu(e.position))
+    }
+
     /// The window's buttons, drawn once above both title bars, so they stay put while the player slides.
     /// `up` is how far that is open.
     pub fn captions(&self, up: f32, window: &Window, cx: &Cx) -> Option<Div> {
-        if !self.settings.window_controls || cfg!(target_os = "macos") {
+        if !self.has_buttons() || cfg!(target_os = "macos") {
             return None;
         }
         // Over a video they step aside with the other controls.
@@ -282,7 +310,11 @@ impl Sakura {
         let over_video = self.video && self.lay.h * (1. - up) < BAR_H / 2.;
         let ink = if t().light && !over_video { black() } else { white() };
         let maximized = window.is_maximized();
-        let button = |id: &'static str, name: &'static str, icon: char, area: WindowControlArea, close: bool| {
+        // Windows' own signs are in a font that only it has.
+        let sign = |own: char, icon: &str| {
+            if cfg!(windows) { div().font_family("Segoe Fluent Icons").text_size(u(10.)).child(own.to_string()) } else { ph(icon, 14.) }
+        };
+        let button = |id: &'static str, name: &'static str, icon: Div, area: WindowControlArea, close: bool| {
             centre()
                 .id(id)
                 .w(u(CAPTIONS_W / 3.))
@@ -290,11 +322,9 @@ impl Sakura {
                 .occlude()
                 .window_control_area(area)
                 .tooltip(tip(name))
-                .font_family("Segoe Fluent Icons")
-                .text_size(u(10.))
                 .text_color(ink)
                 .glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) })
-                .child(icon.to_string())
+                .child(icon)
         };
         // Windows acts on the caption areas itself; the clicks are for Linux.
         let buttons = row()
@@ -303,12 +333,18 @@ impl Sakura {
             .right_0()
             .h(u(BAR_H))
             .opacity(shown)
-            .child(button("min", "Minimize", '\u{E921}', WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
+            .child(button("min", "Minimize", sign('\u{E921}', "minus"), WindowControlArea::Min, false).on_click(act(cx, |_, w, _| w.minimize_window())))
             .child(
-                button("max", if maximized { "Restore" } else { "Maximize" }, if maximized { '\u{E923}' } else { '\u{E922}' }, WindowControlArea::Max, false)
-                    .on_click(act(cx, |_, w, _| w.zoom_window())),
+                button(
+                    "max",
+                    if maximized { "Restore" } else { "Maximize" },
+                    if maximized { sign('\u{E923}', "copy") } else { sign('\u{E922}', "square") },
+                    WindowControlArea::Max,
+                    false,
+                )
+                .on_click(act(cx, |_, w, _| w.zoom_window())),
             )
-            .child(button("close", "Close", '\u{E8BB}', WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())));
+            .child(button("close", "Close", sign('\u{E8BB}', "x"), WindowControlArea::Close, true).on_click(act(cx, |_, w, _| w.remove_window())));
         Some(buttons)
     }
 

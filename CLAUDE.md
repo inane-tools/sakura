@@ -21,10 +21,13 @@ Read `docs/STATUS.md` first.
   plays. Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
 - Try the sign-in helper only unseen: `SAKURA_FAKE_SIGN_IN=page|bad|good sakura --sign-in` (debug builds)
   never shows its window. A visible one invites a real login into a test.
+- On Linux the sign-in helper is the program `sakura-sign-in` (`src/sign_in/main.rs`), so that Sakura never links WebKit.
+  `window.rs` there is the window on every system. `src/desktop.rs` asks the desktop about animations.
 - Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.
 - Long pages are built only near the screen (`lazy`, `rows_near`), and web pictures come from
   `covers.rs`, which keeps a bounded amount. Don't load pictures through GPUI's own URL loader.
 
+- Building on Linux needs the packages in `packaging/linux/build-packages.txt`.
 - `cargo build`, `cargo test`, `cargo clippy`, `cargo fmt`. Rust is pinned in `rust-toolchain.toml`.
 - One view, `Sakura` (`src/app.rs`: state, playback clock, navigation, keys). `shell.rs` lays out the
   window; `chrome/`, `views/` and `overlays/` are `impl Sakura` blocks that return elements.

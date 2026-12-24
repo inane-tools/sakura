@@ -271,7 +271,7 @@ impl Sakura {
             return div().size_full().child(panel).into_any_element();
         }
         // Window buttons on the sidebar's side keep it under the title bar.
-        let top = if right && self.settings.window_controls { BAR_H } else { 0. };
+        let top = if right && self.has_buttons() { BAR_H } else { 0. };
         let resize = div()
             .id("side-resize")
             .absolute()

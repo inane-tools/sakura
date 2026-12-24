@@ -284,6 +284,7 @@ impl Sakura {
         self.rem = px(16. * scale);
         window.set_rem_size(self.rem);
         self.dots = window.scale_factor();
+        self.framed = cfg!(all(target_os = "linux", not(test))) && matches!(window.window_decorations(), Decorations::Server);
         let size = window.viewport_size();
         let (w, h) = (f32::from(size.width) / scale, f32::from(size.height) / scale);
         let s = &self.settings;
@@ -396,6 +397,36 @@ impl Sakura {
     }
 }
 
+/// What resizes the window along its edges, where the desktop leaves its frame to the app: that is on Linux.
+fn edges(window: &Window) -> Vec<Div> {
+    let Decorations::Client { tiling } = window.window_decorations() else { return vec![] };
+    if window.is_maximized() || window.is_fullscreen() {
+        return vec![];
+    }
+    // Thin, so that scrollbars beside them can still be caught.
+    let (thin, corner) = (px(4.), px(12.));
+    let strip = |edge: ResizeEdge, cursor: CursorStyle| {
+        div().absolute().occlude().cursor(cursor).on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            window.start_window_resize(edge);
+        })
+    };
+    let (up, across) = (CursorStyle::ResizeUpDown, CursorStyle::ResizeLeftRight);
+    let (falling, rising) = (CursorStyle::ResizeUpLeftDownRight, CursorStyle::ResizeUpRightDownLeft);
+    let (t, b, l, r) = (!tiling.top, !tiling.bottom, !tiling.left, !tiling.right);
+    let all = [
+        (t, strip(ResizeEdge::Top, up).top_0().left_0().right_0().h(thin)),
+        (b, strip(ResizeEdge::Bottom, up).bottom_0().left_0().right_0().h(thin)),
+        (l, strip(ResizeEdge::Left, across).left_0().top_0().bottom_0().w(thin)),
+        (r, strip(ResizeEdge::Right, across).right_0().top_0().bottom_0().w(thin)),
+        (t && l, strip(ResizeEdge::TopLeft, falling).top_0().left_0().size(corner)),
+        (b && r, strip(ResizeEdge::BottomRight, falling).bottom_0().right_0().size(corner)),
+        (t && r, strip(ResizeEdge::TopRight, rising).top_0().right_0().size(corner)),
+        (b && l, strip(ResizeEdge::BottomLeft, rising).bottom_0().left_0().size(corner)),
+    ];
+    all.into_iter().filter_map(|(free, strip)| free.then_some(strip)).collect()
+}
+
 impl Render for Sakura {
     fn render(&mut self, window: &mut Window, cx: &mut Cx) -> impl IntoElement {
         let start = Instant::now();
@@ -447,7 +478,7 @@ impl Sakura {
             .child(Self::drag_tracker(cx));
 
         if self.gate.is_some() {
-            return root.child(self.gate_view(cx)).child(self.titlebar(false, cx)).children(self.captions(0., window, cx)).children(self.toast_view());
+            return root.child(self.gate_view(cx)).child(self.titlebar(false, cx)).children(self.captions(0., window, cx)).children(self.toast_view()).children(edges(window));
         }
         root = root.child(div().absolute().top_0().left_0().right_0().h(u(crate::theme::WASH)).bg(th.shell_wash()));
         // The expanded player slides over everything else, which stays where it is.
@@ -490,6 +521,7 @@ impl Sakura {
             .children(self.drag_sheet(cx))
             .children(self.floating_row())
             .children(self.carried_card())
+            .children(edges(window))
     }
 }
 

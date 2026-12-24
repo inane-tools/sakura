@@ -26,7 +26,9 @@ pub fn wants_still() -> bool {
     let asked = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
     asked.is_ok() && !on.as_bool()
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use crate::desktop::wants_still;
+#[cfg(target_os = "macos")]
 pub fn wants_still() -> bool {
     false
 }
@@ -48,8 +50,6 @@ pub const SHORTEST: [f32; 4] = [0., 30., 45., 60.];
 /// A playlist in the taskbar button's list.
 #[cfg(windows)]
 pub use crate::jump::Shortcut;
-#[cfg(not(windows))]
-pub type Shortcut = ();
 
 /// What the user did outside the window.
 pub enum Command {
@@ -125,7 +125,7 @@ impl Sakura {
         })
         .detach();
 
-        let config = PlatformConfig { display_name: APP_NAME, dbus_name: "cherry", hwnd: hwnd(window) };
+        let config = PlatformConfig { display_name: APP_NAME, dbus_name: "sakura", hwnd: hwnd(window) };
         // On Windows a missing window handle is a panic there, not an error.
         let media = (!cfg!(windows) || config.hwnd.is_some()).then(|| MediaControls::new(config).ok()).flatten();
         let media = media.and_then(|mut m| {
@@ -173,14 +173,13 @@ impl Sakura {
     }
 
     /// Does what this start was asked to do, and what later ones pass on.
-    pub fn take_wishes(&self, #[cfg(windows)] door: Option<crate::instance::Door>) {
+    pub fn take_wishes(&self, door: Option<crate::instance::Door>) {
         use crate::instance::{SHOW, wish};
         let Some(os) = &self.os else { return };
         let mine = wish(std::env::args());
         if mine != SHOW {
             _ = os.wishes.unbounded_send(Command::Do(mine));
         }
-        #[cfg(windows)]
         if let Some(door) = door {
             let send = os.wishes.clone();
             door.listen(move |w| send.unbounded_send(Command::Do(w)).is_ok());

@@ -121,6 +121,7 @@ pub struct Live {
     pub cache: PathBuf,
     /// Covers the user just set, with what was there before. YouTube shows the old one for a while.
     new_covers: HashMap<String, (String, String)>,
+    #[cfg(windows)]
     pub jump: Option<[Vec<crate::os::Shortcut>; 2]>,
     /// Bytes in the app's folders, as of the last count.
     stored: u64,
@@ -450,6 +451,7 @@ impl Sakura {
             cache,
             clear_armed: None,
             told_lapsed: false,
+            #[cfg(windows)]
             jump: None,
             new_covers: HashMap::new(),
         };
