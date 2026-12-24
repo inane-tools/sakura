@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn a_window_that_never_opened_is_told_from_a_closed_one() {
         assert!(matches!(answer("\n", None), Ok(None)), "closed by the user");
-        assert!(answer("", Some(1)).is_err());
+        assert_eq!(answer("", Some(1)).is_err(), cfg!(target_os = "linux"), "elsewhere it counts as closed");
         assert!(answer(&format!("{}\n", session::CRASHED), None).is_err_and(|e| e.contains("crashed")));
         #[cfg(target_os = "linux")]
         assert!(answer("", Some(127)).is_err_and(|e| e.contains("WebKitGTK")));

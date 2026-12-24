@@ -266,7 +266,7 @@ mod tests {
         let found = signs("mine", std::slice::from_ref(&root));
         let none = signs("other", std::slice::from_ref(&root));
         std::fs::remove_dir_all(&root).unwrap();
-        assert!(found.unwrap()[1].ends_with("base/a/16/window-minimize-symbolic.svg"), "all four from one theme, in the right size");
+        assert!(std::path::Path::new(&*found.unwrap()[1]).ends_with("base/a/16/window-minimize-symbolic.svg"), "all four from one theme, in the right size");
         assert!(none.is_none());
     }
     #[test]
