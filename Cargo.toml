@@ -61,6 +61,11 @@ zbus = { version = "6.7", default-features = false, features = ["default-rt", "p
 webkit2gtk = "3"
 # To cut the window's corners.
 gpui_renderer_wgpu = "=0.3.0"
+# To bring the window to the front for a second start. The same versions GPUI uses.
+raw-window-handle = "0.6"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 
 [target.'cfg(windows)'.dependencies]
 # To see what the sign-in window is answered. The same version wry uses.

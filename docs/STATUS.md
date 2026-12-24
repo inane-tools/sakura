@@ -95,8 +95,9 @@ and handed over made-up cookies.
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
 - Missing: updating from inside the app, and a proper package.
-- On Wayland, a second start may only mark the open window as wanting attention, as bringing it to the front takes a token
-  that is not passed on yet.
+- On Wayland, a second start hands its activation token to the open window, which then comes to the front (`src/front.rs`;
+  seen in KWin 5.27, where it stayed behind without one). Raising it from the tray or the media panel has no token yet, so
+  the desktop may only mark it as wanting attention.
 
 ## Timed lyrics from YouTube
 

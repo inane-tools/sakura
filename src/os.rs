@@ -57,6 +57,8 @@ pub enum Command {
     /// A tray menu row or taskbar button, by name.
     Do(String),
     Show,
+    /// What lets the window come to the front on Wayland.
+    Front(String),
 }
 
 /// What the media panel shows.
@@ -182,13 +184,18 @@ impl Sakura {
         }
         if let Some(door) = door {
             let send = os.wishes.clone();
-            door.listen(move |w| send.unbounded_send(Command::Do(w)).is_ok());
+            door.listen(move |call| {
+                let (wish, token) = crate::instance::parts(&call);
+                let front = token.is_none_or(|t| send.unbounded_send(Command::Front(t.to_owned())).is_ok());
+                front && send.unbounded_send(Command::Do(wish.to_owned())).is_ok()
+            });
         }
     }
 
     fn obey(&mut self, command: Command, cx: &mut Cx) {
         match command {
             Command::Show => return self.raise(cx),
+            Command::Front(token) => return self.bring_to_front(token, cx),
             Command::Do(name) => match name.as_str() {
                 "show" => return self.raise(cx),
                 "quit" => return cx.quit(),
@@ -231,6 +238,18 @@ impl Sakura {
         }
         self.touched(cx);
         cx.notify();
+    }
+    /// Uses what a second start was given to come to the front with.
+    fn bring_to_front(&self, token: String, cx: &mut Cx) {
+        let Some(window) = self.os.as_ref().map(|o| o.window).filter(|_| cfg!(target_os = "linux")) else { return };
+        cx.defer(move |cx| {
+            _ = window.update(cx, |_, window, _| {
+                #[cfg(target_os = "linux")]
+                crate::front::bring(window, token);
+                #[cfg(not(target_os = "linux"))]
+                let _ = (window, token);
+            });
+        });
     }
     fn raise(&self, cx: &mut Cx) {
         let Some(window) = self.os.as_ref().map(|o| o.window) else { return };

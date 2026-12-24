@@ -13,9 +13,26 @@ pub fn wish(args: impl Iterator<Item = String>) -> String {
     let list = args.filter_map(|a| a.strip_prefix(OPEN).map(str::to_owned)).find(|id| is_id(id));
     list.map_or_else(|| SHOW.to_owned(), |id| format!("open:{id}"))
 }
-/// The same, from another copy: nothing else is taken.
-fn heard(text: &str) -> Option<String> {
-    (text == SHOW || text == QUIT || text.strip_prefix("open:").is_some_and(is_id)).then(|| text.to_owned())
+/// What a second start says at the door: its wish, and on Wayland what lets the first copy's window come to the front,
+/// which only a program the user just started is given.
+pub fn call(wish: &str) -> String {
+    let token = if cfg!(target_os = "linux") { std::env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default() } else { String::new() };
+    if is_token(&token) { format!("{wish}\n{token}") } else { wish.to_owned() }
+}
+/// A call's wish and token.
+pub fn parts(call: &str) -> (&str, Option<&str>) {
+    call.split_once('\n').map_or((call, None), |(wish, token)| (wish, Some(token)))
+}
+fn is_token(text: &str) -> bool {
+    (1..=256).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_graphic())
+}
+/// A call from another copy: nothing else is taken.
+fn heard(call: &str) -> Option<String> {
+    let (text, token) = parts(call);
+    if token.is_some_and(|t| !is_token(t)) {
+        return None;
+    }
+    (text == SHOW || text == QUIT || text.strip_prefix("open:").is_some_and(is_id)).then(|| call.to_owned())
 }
 
 #[cfg(windows)]
@@ -180,7 +197,10 @@ mod tests {
         assert_eq!(heard("open:VLPL1").as_deref(), Some("open:VLPL1"));
         assert_eq!(heard("show").as_deref(), Some("show"));
         assert_eq!(heard("quit").as_deref(), Some("quit"));
-        for bad in ["", "exit", "open:", "open:a b", "song:x"] {
+        assert_eq!(heard("show\nkwin-5").as_deref(), Some("show\nkwin-5"));
+        assert_eq!(parts("open:VLPL1\nkwin-5"), ("open:VLPL1", Some("kwin-5")));
+        assert_eq!(parts("show"), ("show", None));
+        for bad in ["", "exit", "open:", "open:a b", "song:x", "show\n", "show\na b", "show\na\nb", "exit\nkwin-5"] {
             assert_eq!(heard(bad), None, "{bad}");
         }
     }

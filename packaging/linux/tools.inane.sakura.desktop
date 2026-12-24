@@ -5,4 +5,5 @@ Comment=Unofficial YouTube Music client
 Exec=sakura
 Icon=tools.inane.sakura
 Categories=AudioVideo;Audio;Player;
+StartupNotify=true
 StartupWMClass=tools.inane.sakura
