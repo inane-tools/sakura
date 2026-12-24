@@ -466,6 +466,7 @@ impl Sakura {
         self.greeting = self.make_greeting();
         cx.on_app_quit(|this, _| {
             // There is no later: the app ends when this returns.
+            this.leave_media();
             if let Some(save) = this.state_to_save()
                 && let Err(e) = save()
             {

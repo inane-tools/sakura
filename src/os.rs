@@ -174,6 +174,13 @@ impl Sakura {
         });
     }
 
+    /// Dropping the media panel waits for its thread, so that happens beside the closing window.
+    pub fn leave_media(&mut self) {
+        if let Some(media) = self.os.as_mut().and_then(|os| os.media.take()) {
+            std::thread::spawn(move || drop(media));
+        }
+    }
+
     /// Does what this start was asked to do, and what later ones pass on.
     pub fn take_wishes(&self, door: Option<crate::instance::Door>) {
         use crate::instance::{SHOW, wish};
@@ -319,6 +326,7 @@ impl Sakura {
                     duration: Some(Duration::from_secs(shelf.seconds)),
                 });
                 os.told = None;
+                os.shelf = shelf.clone();
             }
             let progress = Some(MediaPosition(Duration::from_secs_f32(position.max(0.))));
             if !shown {
