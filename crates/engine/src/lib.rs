@@ -1,6 +1,8 @@
 //! YouTube Music, audio and storage for Sakura, without any interface.
 pub mod audio;
 pub mod client;
+#[cfg(target_os = "linux")]
+mod decode_linux;
 pub mod discord;
 pub mod download;
 pub mod json;
@@ -18,7 +20,7 @@ pub mod store;
 pub mod streams;
 pub mod updates;
 // Elsewhere nothing decodes the pictures yet.
-#[cfg_attr(not(windows), allow(dead_code, unused_imports))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code, unused_imports))]
 pub mod video;
 #[cfg(windows)]
 mod video_windows;

@@ -20,11 +20,26 @@ fn still(key: &str, value: &Variant) -> Option<bool> {
     }
 }
 
+fn name(value: &Variant) -> Option<String> {
+    match value {
+        Variant::Variant(inner) => name(inner),
+        Variant::Str(text) => Some(text.to_string()),
+        _ => None,
+    }
+}
+
 #[zbus::proxy(interface = "org.freedesktop.portal.Settings", default_service = "org.freedesktop.portal.Desktop", default_path = "/org/freedesktop/portal/desktop")]
 trait Settings {
     fn read(&self, namespace: &str, key: &str) -> zbus::Result<OwnedVariant>;
     #[zbus(signal)]
     fn setting_changed(&self, namespace: &str, key: &str, value: Variant<'_>) -> zbus::Result<()>;
+}
+
+static ICONS: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+/// The name of the icon theme, as far as it is known by now.
+pub fn icon_theme() -> String {
+    wants_still();
+    ICONS.lock().unwrap().clone()
 }
 
 static STILL: AtomicBool = AtomicBool::new(false);
@@ -48,8 +63,17 @@ async fn watch() -> zbus::Result<()> {
         *s = settings.read(space, key).await.ok().and_then(|v| still(key, &v)).unwrap_or(false);
     }
     STILL.store(said.contains(&true), Ordering::Relaxed);
+    let icons = ("org.gnome.desktop.interface", "icon-theme");
+    if let Some(name) = settings.read(icons.0, icons.1).await.ok().and_then(|v| name(&v)) {
+        *ICONS.lock().unwrap() = name;
+    }
     while let Some(change) = changes.next().await {
         let Ok(c) = change.args() else { continue };
+        if (c.namespace, c.key) == icons
+            && let Some(name) = name(&c.value)
+        {
+            *ICONS.lock().unwrap() = name;
+        }
         if let Some(i) = ASKED.iter().position(|a| *a == (c.namespace, c.key))
             && let Some(now) = still(c.key, &c.value)
         {

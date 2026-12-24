@@ -11,7 +11,7 @@ Read `docs/STATUS.md` first.
 - `src/os.rs` is everything around the window: media panel, tray, taskbar buttons (`taskbar.rs`), Discord,
   Last.fm and update checks. `sync_os` compares what each was last told with what is playing now.
 - Music videos: the sound player keeps the time and plays the video's own sound file. `engine::video::Screen`
-  fetches the picture (`mp4`, `download`), decodes it with Windows' Media Foundation (`video_windows`) and
+  fetches the picture (`mp4`, `download`), decodes it with Windows' Media Foundation (`video_windows`) or Linux' GStreamer (`decode_linux`) and
   follows that clock. `src/video.rs` picks song or video (`media_of`), and draws the picture, captions and controls.
 - `src/frame.rs` is the window's frame on Linux (KDE's buttons, corners, shadow). GPUI's window has room for the shadow around
   ours there, `frame::room()`: put what goes by measured bounds or the mouse in `beside` (`shell.rs`).

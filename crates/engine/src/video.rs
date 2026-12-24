@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// Whether this system can show videos.
-pub const SUPPORTED: bool = cfg!(windows);
+pub const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
 /// Seconds of video kept ready, compressed.
 const AHEAD: f64 = 10.;
@@ -133,12 +133,12 @@ impl Drop for Screen {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn run(_: &Arc<Shared>, _: &Arc<Client>, _: &Streams, _: &str, _: u32, _: bool, _: &Clock) -> Result<(), String> {
-    Err("Music videos only work on Windows for now.".into())
+    Err("Music videos don't work on this system yet.".into())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn run(shared: &Arc<Shared>, client: &Arc<Client>, streams: &Streams, video: &str, limit: u32, rejected: bool, clock: &Clock) -> Result<(), String> {
     let found = streams.find_picture(video, limit, rejected).map_err(|e| e.to_string())?;
     let wanted = || !shared.stopped();
@@ -181,8 +181,17 @@ fn run(shared: &Arc<Shared>, client: &Arc<Client>, streams: &Streams, video: &st
     })
 }
 
+/// The size to scale a picture to, so that it covers `room`. Never up, and always even.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn cover(size: (u32, u32), room: (u32, u32)) -> (u32, u32) {
+    let (w, h) = (size.0.max(1), size.1.max(1));
+    let k = (f64::from(room.0.max(1)) / f64::from(w)).max(f64::from(room.1.max(1)) / f64::from(h)).min(1.);
+    let even = |n: u32| ((f64::from(n) * k / 2.).round() as u32 * 2).max(2);
+    (even(w), even(h))
+}
+
 /// Keeps the next few parts ready.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn download(shared: &Shared, client: &Client, stream: &crate::streams::Stream, movie: &Movie, over: &std::sync::atomic::AtomicBool) -> Result<(), String> {
     let stop = |d: &Desk| d.stopped || over.load(std::sync::atomic::Ordering::Relaxed);
     loop {
@@ -225,8 +234,11 @@ fn download(shared: &Shared, client: &Client, stream: &crate::streams::Stream, m
 }
 
 /// Decodes, and hands out each picture when the sound reaches it.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn show(shared: &Shared, movie: &Movie, clock: &Clock, broken: &dyn Fn() -> bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    use crate::decode_linux::{Decoder, Picture};
+    #[cfg(windows)]
     use crate::video_windows::{Decoder, Picture};
     let mut decoder = Decoder::new(movie)?;
     // The part being decoded, its pictures, and how many of them the decoder has.

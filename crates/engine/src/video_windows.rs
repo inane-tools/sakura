@@ -149,10 +149,7 @@ impl Decoder {
 
     /// Scales a picture to cover `room` (but never up) and copies it out.
     pub fn render(&mut self, picture: &Picture, room: (u32, u32)) -> std::result::Result<Frame, String> {
-        let (w, h) = (self.size.0.max(1), self.size.1.max(1));
-        let k = (f64::from(room.0.max(1)) / f64::from(w)).max(f64::from(room.1.max(1)) / f64::from(h)).min(1.);
-        let even = |n: u32| ((f64::from(n) * k / 2.).round() as u32 * 2).max(2);
-        self.draw(&picture.sample, (even(w), even(h))).map_err(|e| e.message())
+        self.draw(&picture.sample, crate::video::cover(self.size, room)).map_err(|e| e.message())
     }
     fn draw(&mut self, sample: &IMFSample, to: (u32, u32)) -> Result<Frame> {
         // SAFETY: as in `build`; the locked memory holds `to.1` rows `pitch` bytes apart.

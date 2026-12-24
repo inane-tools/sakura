@@ -292,10 +292,15 @@ pub struct Piece {
     pub channels: usize,
     pub sound: Vec<f32>,
 }
+#[cfg(target_os = "linux")]
+use crate::decode_linux::SoundDecoder as SystemDecoder;
+#[cfg(windows)]
+use crate::sound_windows::Decoder as SystemDecoder;
+
 enum Decoder {
     Own(Box<dyn AudioDecoder>),
-    #[cfg(windows)]
-    System(crate::sound_windows::Decoder),
+    #[cfg(any(windows, target_os = "linux"))]
+    System(SystemDecoder),
 }
 impl Decoder {
     fn new(codec: &AudioCodecParameters) -> Result<Decoder, String> {
@@ -303,10 +308,10 @@ impl Decoder {
             Ok(d) => return Ok(Decoder::Own(d)),
             Err(e) => e.to_string(),
         };
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         if let Some(config) = &codec.extra_data {
             let channels = codec.channels.as_ref().map_or(2, |c| c.count() as u32);
-            return crate::sound_windows::Decoder::new(config, codec.sample_rate.unwrap_or(44100), channels).map(Decoder::System);
+            return SystemDecoder::new(config, codec.sample_rate.unwrap_or(44100), channels).map(Decoder::System);
         }
         Err(why)
     }
@@ -323,7 +328,7 @@ impl Decoder {
                 Err(symphonia::core::errors::Error::DecodeError(_)) => Ok(vec![]),
                 Err(e) => Err(e.to_string()),
             },
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Decoder::System(d) => d.decode(&packet.data, begins),
         }
     }
@@ -331,14 +336,14 @@ impl Decoder {
     fn finish(&mut self) -> Vec<Piece> {
         match self {
             Decoder::Own(_) => vec![],
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Decoder::System(d) => d.finish(),
         }
     }
     fn reset(&mut self) {
         match self {
             Decoder::Own(d) => d.reset(),
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             Decoder::System(d) => d.flush(),
         }
     }
@@ -544,7 +549,7 @@ mod tests {
     #[test]
     fn damaged_he_sound_ends() {
         // HE-AAC, 22050 Hz doubled, stereo.
-        let mut d = crate::sound_windows::Decoder::new(&[0x2b, 0x92, 0x08, 0x00], 22050, 2).unwrap();
+        let mut d = SystemDecoder::new(&[0x2b, 0x92, 0x08, 0x00], 22050, 2).unwrap();
         for i in 0..200_u32 {
             let junk: Vec<u8> = (0..900_u32).map(|j| (i * 31 + j * j * 7) as u8).collect();
             if d.decode(&junk, f64::from(i)).is_err() {

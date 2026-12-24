@@ -265,7 +265,7 @@ impl Sakura {
             .when(full, |d| d.rounded(u(16.)).border_1().border_color(th.chrome_edge()))
             .when(!full, |d| d.shadow(vec![hairline]))
             // The window's buttons, where the desktop has them on the left.
-            .when(!full && !right && self.captions_w(true) > 0., |d| d.child(self.movable_by(div().flex_none().w_full().h(u(self.captions_h())), cx)))
+            .when(!full && !right && self.captions_w(true) > 0., |d| d.child(self.movable_by(div().flex_none().w_full().h(u(BAR_H)), cx)))
             .child(
                 col()
                     .relative()

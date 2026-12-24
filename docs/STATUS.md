@@ -85,13 +85,16 @@ and handed over made-up cookies.
 - Not tried yet: KDE's keyring, the tray
   icon's menu, and settings that turn off animations.
 - The desktop's own title bar is used where it insists on one (`framed`). Otherwise `src/frame.rs` has the window's buttons,
-  outline, corners and shadow. On KDE they follow its settings: which buttons, on which side, their signs and the colours.
-  A compiled decoration can't be asked what it looks like, so only Breeze and Ribbon have signs and corners of their own,
-  and others get Breeze's. On X11 there are no round corners. Tried in Weston with made-up KDE settings.
+  outline, corners and shadow. Which buttons, their sides and their signs (from the icon theme) are the desktop's, and on
+  KDE the outline's colour too. They are round and centred in the bar on every desktop, as the user asked: a decoration
+  can't be asked for its shapes. On X11 the window has no round corners. Tried in Weston with made-up KDE settings.
+  Breeze 5's icon for Close is a filled disc, which looks odd in a circle; Breeze 6's is a plain cross.
+- Music videos and "HE" AAC sound go through GStreamer (`crates/engine/src/decode_linux.rs`), with whatever decoders it has.
+  Tried with a made-up file each, not yet with YouTube's.
 - Font weights were all regular until 2026-12-24: GPUI ignores the weights of variable fonts there (`vendor/README.md`).
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
-- Missing: music videos, "HE" AAC sound (both use Windows' decoders), updating from inside the app, and a proper package.
+- Missing: updating from inside the app, and a proper package.
 - On Wayland, a second start may only mark the open window as wanting attention, as bringing it to the front takes a token
   that is not passed on yet.
 
@@ -147,7 +150,7 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
 1. Try everything in the second list with an account.
 2. Releases: the Windows build on GitHub only makes the installer; putting it under Releases is done by hand. Never
    publish one built on your own computer, because the program file then contains your folder names.
-3. Linux: try it on real desktops, then music videos and "HE" AAC sound, then a package.
+3. Linux: updating from inside the app, then a package.
 4. Importing from Cherry 2.x, then macOS.
 
 ## Sign-ins that expire

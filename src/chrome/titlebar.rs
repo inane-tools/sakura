@@ -1,6 +1,6 @@
 //! The title bar: navigation and the page pill, page actions, account and window buttons.
 use crate::app::*;
-use crate::frame::Look;
+use crate::frame::SIGNS;
 use crate::mock::split;
 use crate::motion::*;
 use crate::shell::BAR_H;
@@ -12,10 +12,11 @@ use gpui::*;
 
 /// One of the window's buttons.
 const CAPTION_W: f32 = 46.;
-/// One of KDE's round buttons with the space beside it, a gap between two, and how high its bar is.
-const DOT_W: f32 = 24.;
-const GAP_W: f32 = 10.;
-const DOT_BAR_H: f32 = 29.;
+/// Off Windows they are circles this large, with this between them, and as far from the window's sides as from its top.
+const ROUND: bool = cfg!(not(windows));
+const DOT: f32 = 22.;
+const DOT_GAP: f32 = 8.;
+const DOT_PAD: f32 = (BAR_H - DOT) / 2.;
 
 /// What the pill says about the current page.
 struct Heading {
@@ -317,16 +318,11 @@ impl Sakura {
         let on = self.buttons_on(left);
         let gaps = on.iter().filter(|b| b.is_none()).count() as f32;
         let count = on.len() as f32 - gaps;
-        match self.frame.look {
-            _ if count == 0. => 0.,
-            Look::Plain => count * CAPTION_W,
-            // The desktop's own sizes, whatever the zoom.
-            Look::Breeze | Look::Ribbon => (count * DOT_W + gaps * GAP_W + 4.) * 16. / f32::from(self.rem),
+        match count {
+            0. => 0.,
+            _ if ROUND => count * DOT + (count - 1. + gaps) * DOT_GAP + 2. * DOT_PAD,
+            _ => count * CAPTION_W,
         }
-    }
-    /// How far down they reach. Ribbon has them in its corner, as high as in the bars of other windows.
-    pub fn captions_h(&self) -> f32 {
-        if self.frame.look == Look::Ribbon { DOT_BAR_H * 16. / f32::from(self.rem) } else { BAR_H }
     }
 
     /// The window's buttons, drawn once above both title bars, so they stay put while the player slides.
@@ -339,21 +335,14 @@ impl Sakura {
         let ink = if t().light && !over_video { black() } else { white() };
         let side = |left: bool| {
             let on = self.buttons_on(left);
-            let look = self.frame.look;
             let outer = if left { on.iter().position(Option::is_some) } else { on.iter().rposition(Option::is_some) }?;
-            let place = row().absolute().top_0().h(u(self.captions_h())).opacity(shown);
-            Some(
-                match (look, left) {
-                    (Look::Plain, true) => place.left_0(),
-                    (Look::Plain, false) => place.right_0(),
-                    (_, true) => place.left_0().pr(px(2.)),
-                    (_, false) => place.right_0().pl(px(2.)),
-                }
-                .children(on.iter().enumerate().map(|(i, b)| match b {
-                    Some(b) => self.caption(*b, ink, (i == outer).then_some(left), window, cx).into_any_element(),
-                    None => div().w(px(GAP_W)).into_any_element(),
-                })),
-            )
+            let place = row().absolute().top_0().h(u(BAR_H)).opacity(shown);
+            // The other half of each gap is around the circles.
+            let place = if ROUND { place.px(u(DOT_PAD - DOT_GAP / 2.)) } else { place };
+            Some(if left { place.left_0() } else { place.right_0() }.children(on.iter().enumerate().map(|(i, b)| match b {
+                Some(b) => self.caption(*b, ink, (i == outer).then_some(left), window, cx).into_any_element(),
+                None => div().w(u(DOT_GAP)).into_any_element(),
+            })))
         };
         [true, false].into_iter().filter_map(side).collect()
     }
@@ -374,51 +363,41 @@ impl Sakura {
             WindowButton::Close => w.remove_window(),
         });
         let button = centre().id(which.id()).group(which.id()).h_full().occlude().window_control_area(area).tooltip(tip(name)).text_color(ink).on_click(click);
-        let drawn = |file: &str, size: f32| svg().path(format!("frame/{file}-{sign}.svg")).size(px(size)).flex_none();
-        let dot = || centre().id("dot").size(px(20.)).flex_none().rounded_full();
-        // The space between two circles belongs to both.
-        let spaced = |b: Stateful<Div>| {
-            let b = b.px(px(2.));
-            match corner {
-                Some(true) => b.pl(px(4.)),
-                Some(false) => b.pr(px(4.)),
-                None => b,
-            }
-        };
-        match self.frame.look {
-            Look::Plain => {
-                // Windows' own signs are in a font that only it has.
-                let (own, icon) = match sign {
-                    "minimize" => ('\u{E921}', "minus"),
-                    "restore" => ('\u{E923}', "copy"),
-                    "maximize" => ('\u{E922}', "square"),
-                    _ => ('\u{E8BB}', "x"),
-                };
-                let icon = if cfg!(windows) { div().font_family("Segoe Fluent Icons").text_size(u(10.)).child(own.to_string()) } else { ph(icon, 14.) };
-                button.w(u(CAPTION_W)).glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) }).child(icon)
-            }
-            Look::Ribbon => {
-                let [over, held] = if close { self.frame.close_fill() } else { [ink.opacity(0.2), ink.opacity(0.32)] };
-                let sign_ink = if close { white() } else { ink };
-                spaced(button).items_start().pt(px(5.)).child(
-                    dot()
-                        .bg(ink.opacity(0.1))
-                        .group_hover(which.id(), move |s| s.bg(over))
-                        .group_active(which.id(), move |s| s.bg(held))
-                        .child(drawn("ribbon", 20.).text_color(ink).group_hover(which.id(), move |s| s.text_color(sign_ink))),
-                )
-            }
-            Look::Breeze => {
-                let fill = if close { self.frame.warning.solid() } else { ink };
-                let sign_ink = if close { white() } else { t().chrome().alpha(1.) };
-                spaced(button).child(
-                    dot()
-                        .group_hover(which.id(), move |s| s.bg(fill))
-                        .group_active(which.id(), move |s| s.bg(fill.opacity(0.7)))
-                        .child(drawn("breeze", 20.).text_color(ink).group_hover(which.id(), move |s| s.text_color(sign_ink))),
-                )
-            }
+        if !ROUND {
+            // Windows' own signs, in a font that only it has.
+            let own = match sign {
+                "minimize" => "\u{E921}",
+                "restore" => "\u{E923}",
+                "maximize" => "\u{E922}",
+                _ => "\u{E8BB}",
+            };
+            let icon = div().font_family("Segoe Fluent Icons").text_size(u(10.)).child(own);
+            return button.w(u(CAPTION_W)).glow(move |s| if close { s.bg(hex(0xc42b1c).solid()).text_color(white()) } else { s.bg(ink.opacity(0.1)) }).child(icon);
         }
+        let [over, held] = if close { self.frame.close_fill() } else { [ink.opacity(0.2), ink.opacity(0.32)] };
+        let over_ink = if close { white() } else { ink };
+        let drawn = match &self.frame.signs {
+            Some(files) => svg().external_path(files[SIGNS.iter().position(|s| *s == sign).unwrap_or(0)].clone()).size(u(14.5)),
+            None => svg().path(format!("frame/{sign}.svg")).size(u(DOT)),
+        };
+        let dot = centre()
+            .id("dot")
+            .flex_none()
+            .size(u(DOT))
+            .rounded_full()
+            .bg(ink.opacity(0.1))
+            .group_hover(which.id(), move |s| s.bg(over))
+            .group_active(which.id(), move |s| s.bg(held))
+            .child(drawn.flex_none().text_color(ink).group_hover(which.id(), move |s| s.text_color(over_ink)));
+        // What can be hit goes on past the circle: halfway to the next one, and up to the window's edge.
+        let (half, edge) = (DOT_GAP / 2., DOT_PAD - DOT_GAP / 2.);
+        let button = button.px(u(half));
+        match corner {
+            Some(true) => button.ml(u(-edge)).pl(u(edge + half)),
+            Some(false) => button.mr(u(-edge)).pr(u(edge + half)),
+            None => button,
+        }
+        .child(dot)
     }
 
     fn account_button(&self, cx: &Cx) -> Div {

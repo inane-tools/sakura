@@ -51,6 +51,9 @@ oo7 = { version = "0.7", default-features = false, features = ["async-std", "nat
 futures-lite = "2"
 chacha20poly1305 = "0.10"
 getrandom = "0.4"
+# The desktop's own decoders. Newer versions want another glib than the sign-in window's.
+gstreamer = "0.21"
+gstreamer-app = "0.21"
 
 [build-dependencies]
 lindera-dictionary = { version = "7.4", default-features = false, features = ["build_rs"] }
