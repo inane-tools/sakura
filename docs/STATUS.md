@@ -77,7 +77,8 @@ and the bundled fonts, moving, resizing and maximizing the window, one window at
 restart with GNOME's keyring, and quitting through the media panel's interface (MPRIS). The sign-in window opened Google's form
 and handed over made-up cookies.
 
-- Not tried yet: a real desktop and graphics card, sound, YouTube itself, a real sign-in, KDE's keyring, the tray
+- First run on a real desktop on 2026-12-24 (CachyOS, KDE on Wayland, Radeon): it opens. Sign-in needed `webkit2gtk-4.1` installed.
+- Not tried yet: sound, YouTube itself, a real sign-in, KDE's keyring, the tray
   icon's menu, and settings that turn off animations.
 - The desktop's own title bar is used where it insists on one (`framed`); ours has the buttons otherwise, always on the right.
 - The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.

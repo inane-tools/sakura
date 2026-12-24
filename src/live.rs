@@ -1537,20 +1537,23 @@ impl Sakura {
         }
         self.gate = Some(Gate::Waiting);
         cx.spawn(async move |this, cx| {
-            let session = answer.await.ok().flatten();
+            let session = answer.await.unwrap_or(Ok(None));
             this.update(cx, |this, cx| {
                 // Cancelled in the meantime.
                 if this.gate != Some(Gate::Waiting) {
                     return;
                 }
                 match session {
-                    Some(s) => this.signed_in_as(s, cx),
-                    None => {
+                    Ok(Some(s)) => this.signed_in_as(s, cx),
+                    other => {
                         if let Some(live) = &mut this.live {
                             live.sign_in = None;
                         }
                         this.gate = Some(Gate::SignIn);
-                        this.notice("Sign-in was not finished.");
+                        match other {
+                            Err(why) => this.fail("sign-in", why),
+                            _ => this.notice("Sign-in was not finished."),
+                        }
                     }
                 }
                 cx.notify();
