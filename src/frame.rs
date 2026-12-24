@@ -71,6 +71,9 @@ impl Frame {
         self.radius = if decoration("library") == Some("ribbon") { 11. } else { 5. };
         self.left = decoration("ButtonsOnLeft").map_or(vec![], buttons);
         self.right = buttons(decoration("ButtonsOnRight").unwrap_or("IAX"));
+        // Gaps towards the middle are left out: what follows there keeps its own distance.
+        self.left.truncate(self.left.iter().rposition(Option::is_some).map_or(0, |i| i + 1));
+        self.right.drain(..self.right.iter().position(Option::is_some).unwrap_or(0));
         let color = |group: &str, key: &str| setting(globals, group, key).and_then(rgb);
         let front = [color("WM", "activeBackground").unwrap_or(hex(0x31363b)), color("WM", "activeForeground").unwrap_or(hex(0xfcfcfc))];
         let back = [color("WM", "inactiveBackground").unwrap_or(front[0]), color("WM", "inactiveForeground").unwrap_or(hex(0xa1a9b1))];
@@ -143,7 +146,9 @@ fn home() -> PathBuf {
 fn icon_folders() -> Vec<PathBuf> {
     let own = std::env::var_os("XDG_DATA_HOME").map_or_else(|| home().join(".local/share"), PathBuf::from);
     let shared = std::env::var("XDG_DATA_DIRS").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    [home().join(".icons"), own.join("icons")].into_iter().chain(shared.split(':').map(|d| PathBuf::from(d).join("icons"))).collect()
+    // Where Flatpak shows an app the system's themes and the user's.
+    let host = ["/run/host/user-share/icons", "/run/host/share/icons"].map(PathBuf::from);
+    [home().join(".icons"), own.join("icons")].into_iter().chain(host).chain(shared.split(':').map(|d| PathBuf::from(d).join("icons"))).collect()
 }
 /// The files of all four signs, from the first theme that has them: `theme`, or one it builds on.
 fn signs(theme: &str, folders: &[PathBuf]) -> Option<[SharedString; 4]> {
@@ -178,7 +183,10 @@ fn signs(theme: &str, folders: &[PathBuf]) -> Option<[SharedString; 4]> {
 /// One of KDE's settings files, and under it what its look brings along.
 fn kde_settings(name: &str) -> String {
     let home = home();
-    let folder = std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), Into::into);
+    // In Flatpak, XDG_CONFIG_HOME is the app's own folder.
+    let folder = std::env::var_os("HOST_XDG_CONFIG_HOME")
+        .or_else(|| std::env::var_os("XDG_CONFIG_HOME").filter(|_| std::env::var_os("FLATPAK_ID").is_none()))
+        .map_or_else(|| home.join(".config"), Into::into);
     [folder.join(name), folder.join("kdedefaults").join(name)].iter().filter_map(|p| std::fs::read_to_string(p).ok()).collect::<Vec<_>>().join("\n")
 }
 /// The first value of a key in such a file.
@@ -222,7 +230,7 @@ mod tests {
         let mut f = Frame::default();
         f.follow_kde(&format!("{own}\n{look}"), colors);
         assert_eq!((f.radius, f.right.len()), (11., 0));
-        assert_eq!(f.left, [Some(WindowButton::Close), Some(WindowButton::Minimize), None], "the user's own setting comes first");
+        assert_eq!(f.left, [Some(WindowButton::Close), Some(WindowButton::Minimize)], "the user's own setting comes first");
         assert_eq!(f.line[0], Rgb { r: 44., g: 22., b: 0. });
         assert_eq!(f.warning, hex(0xcc879c));
     }

@@ -91,9 +91,15 @@ impl Sakura {
                 .when(!gated && !over && !(self.drawer && self.lay.narrow), |d| d.bg(th.chrome()).border_b_1().border_color(th.chrome_edge())),
         );
 
-        // The buttons on the left.
+        // The buttons on the left, with as much room after them as before them.
         let under = self.captions_w(true);
-        let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") { 80. } else { 8. + under }));
+        let mut left = row().relative().flex_1().min_w_0().gap(u(6.)).pl(u(if cfg!(target_os = "macos") {
+            80.
+        } else if under > 0. {
+            under
+        } else {
+            8.
+        }));
         if !gated {
             if l.narrow && !over {
                 left = left.child(
@@ -243,7 +249,8 @@ impl Sakura {
             right = right.child(self.account_button(cx));
         }
         if controls {
-            right = right.child(div().flex_none().w(u(self.captions_w(false))));
+            // Round ones have as much room before them as after them, which the row's own gap is part of.
+            right = right.child(div().flex_none().w(u(self.captions_w(false) - if ROUND { 8. } else { 0. })));
         }
         bar = bar.child(right);
         if over && tabs_below {
@@ -324,9 +331,11 @@ impl Sakura {
         let on = self.buttons_on(left);
         let gaps = on.iter().filter(|b| b.is_none()).count() as f32;
         let count = on.len() as f32 - gaps;
+        // As the pieces are drawn, or the room on both sides of them would differ by what each was rounded.
+        let drawn = |n: f32| self.drawn(n) * 16. / f32::from(self.rem);
         match count {
             0. => 0.,
-            _ if ROUND => count * DOT + (count - 1. + gaps) * DOT_GAP + 2. * DOT_PAD,
+            _ if ROUND => count * drawn(DOT) + (count - 1.) * 2. * drawn(DOT_GAP / 2.) + gaps * drawn(DOT_GAP) + 2. * drawn(DOT_PAD),
             _ => count * CAPTION_W,
         }
     }
@@ -343,8 +352,6 @@ impl Sakura {
             let on = self.buttons_on(left);
             let outer = if left { on.iter().position(Option::is_some) } else { on.iter().rposition(Option::is_some) }?;
             let place = row().absolute().top_0().h(u(BAR_H)).opacity(shown);
-            // The other half of each gap is around the circles.
-            let place = if ROUND { place.px(u(DOT_PAD - DOT_GAP / 2.)) } else { place };
             Some(if left { place.left_0() } else { place.right_0() }.children(on.iter().enumerate().map(|(i, b)| match b {
                 Some(b) => self.caption(*b, ink, (i == outer).then_some(left), window, cx).into_any_element(),
                 None => div().w(u(DOT_GAP)).into_any_element(),
@@ -396,12 +403,11 @@ impl Sakura {
             .group_active(which.id(), move |s| s.bg(held))
             .child(drawn.flex_none().text_color(ink).group_hover(which.id(), move |s| s.text_color(over_ink)));
         // What can be hit goes on past the circle: halfway to the next one, and up to the window's edge.
-        let (half, edge) = (DOT_GAP / 2., DOT_PAD - DOT_GAP / 2.);
-        let button = button.px(u(half));
+        let half = u(DOT_GAP / 2.);
         match corner {
-            Some(true) => button.ml(u(-edge)).pl(u(edge + half)),
-            Some(false) => button.mr(u(-edge)).pr(u(edge + half)),
-            None => button,
+            Some(true) => button.pl(u(DOT_PAD)).pr(half),
+            Some(false) => button.pl(half).pr(u(DOT_PAD)),
+            None => button.px(half),
         }
         .child(dot)
     }
