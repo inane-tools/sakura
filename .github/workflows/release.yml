@@ -1,0 +1,43 @@
+name: Prepare release
+
+# Started by hand, with the version's tag, once that tag's Windows and Linux builds have passed. It puts their
+# files in a draft with the notes from docs/releases. Nobody else sees a draft until someone publishes it.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version's tag, such as v3.0-rc9
+        required: true
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - run: |
+          version=${TAG#v}
+          commit=$(git rev-parse HEAD)
+          for system in windows linux; do
+            run=$(gh run list --workflow "$system.yml" --branch "$TAG" --commit "$commit" --status success --limit 1 --json databaseId --jq '.[].databaseId')
+            [ -n "$run" ] || { echo "No finished $system build of $TAG" >&2; exit 1; }
+            gh run download "$run" --dir files
+          done
+          # Updates inside the app look for exactly these names.
+          files=()
+          for name in "Sakura-$version-setup.exe" "Sakura-$version-linux-x86_64.tar.gz" "Sakura-$version-x86_64.flatpak"; do
+            files+=("$(find files -name "$name" | grep .)")
+          done
+          sha256sum "${files[@]}"
+          early=(); case $version in *-*) early=(--prerelease) ;; esac
+          gh release create "$TAG" --draft --verify-tag "${early[@]}" --title "Sakura $version" \
+            --notes-file "docs/releases/$version.md" "${files[@]}"
