@@ -252,6 +252,13 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                     _ => Update::Found(found),
                 };
             }
+            // Installs a packed version, as the button in the settings does.
+            #[cfg(target_os = "linux")]
+            "install" => {
+                let found = engine::updates::Release { version: "3.0.1".into(), notes: String::new(), page: String::new(), setup: None };
+                app.update = Update::Ready(found, v.into());
+                app.install_update(cx);
+            }
             "problem" => app.fail("player", v),
             // Songs timed word by word are rare, so this times the made-up lyrics evenly.
             "words" => {
@@ -266,6 +273,8 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
                 }
             }
             "enqueue" => app.enqueue(&v, cx),
+            // Exactly these songs, by their ids. Only ones the library has met show up.
+            "songs" => app.play(v.split(',').map(String::from).collect(), 0, None),
             "vol" => app.set_volume(v.parse().unwrap_or(0.)),
             "pos" => app.seek(v.parse().unwrap_or(0.)),
             "tab" => {

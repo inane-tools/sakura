@@ -108,6 +108,19 @@ pub struct Lastfm {
     pub error: String,
 }
 
+/// Ends the program soon even if something it closes never answers. By then all is saved.
+#[cfg(target_os = "linux")]
+fn end_soon() {
+    if cfg!(test) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(2));
+        // SAFETY: ends the program without waiting for anything in it, which is the point.
+        unsafe { libc::_exit(0) }
+    });
+}
+
 fn hwnd(window: &Window) -> Option<*mut std::ffi::c_void> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get() as *mut _),
@@ -126,6 +139,14 @@ impl Sakura {
             }
         })
         .detach();
+
+        // Closing by the desktop, and in any other way.
+        let this = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            _ = this.update(cx, |this, _| this.leave());
+            true
+        });
+        cx.on_release(|this, _| this.leave()).detach();
 
         let config = PlatformConfig { display_name: APP_NAME, dbus_name: "sakura", hwnd: hwnd(window) };
         // On Windows a missing window handle is a panic there, not an error.
@@ -174,10 +195,18 @@ impl Sakura {
         });
     }
 
-    /// Dropping the media panel waits for its thread, so that happens beside the closing window.
-    pub fn leave_media(&mut self) {
-        if let Some(media) = self.os.as_mut().and_then(|os| os.media.take()) {
-            std::thread::spawn(move || drop(media));
+    /// What closing calls for, once and before anything of the window goes: the view is gone by the time GPUI quits.
+    pub fn leave(&mut self) {
+        if std::mem::replace(&mut self.left, true) {
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        end_soon();
+        self.save_now();
+        // Dropping these waits for threads of theirs. The desktop takes both away by itself when the program ends.
+        #[cfg(target_os = "linux")]
+        if let Some(os) = &mut self.os {
+            std::mem::forget((os.media.take(), os.tray.take()));
         }
     }
 
@@ -603,14 +632,14 @@ impl Sakura {
             },
         );
     }
-    /// Puts the new version in this one's place and starts it. It waits for this copy to end.
+    /// Puts the new version in this one's place and goes on as that. Returns only if it can't.
     #[cfg(target_os = "linux")]
     pub fn install_update(&mut self, cx: &mut Cx) {
         let Update::Ready(_, file) = &self.update else { return };
-        match crate::setup::update(file) {
-            Ok(()) => cx.quit(),
-            Err(e) => self.fail("update", e),
-        }
+        let file = file.clone();
+        let Err(e) = crate::setup::update(&file, || self.save_now());
+        self.fail("update", e);
+        cx.notify();
     }
     /// Starts the installer, which waits for this copy to end and starts the new one.
     #[cfg(not(target_os = "linux"))]

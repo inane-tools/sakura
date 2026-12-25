@@ -466,12 +466,7 @@ impl Sakura {
         self.greeting = self.make_greeting();
         cx.on_app_quit(|this, _| {
             // There is no later: the app ends when this returns.
-            this.leave_media();
-            if let Some(save) = this.state_to_save()
-                && let Err(e) = save()
-            {
-                eprintln!("{e}");
-            }
+            this.leave();
             async {}
         })
         .detach();
@@ -524,6 +519,14 @@ impl Sakura {
             }
         })
         .detach();
+    }
+    /// Saves at once, for when there is no later.
+    pub fn save_now(&mut self) {
+        if let Some(save) = self.state_to_save()
+            && let Err(e) = save()
+        {
+            eprintln!("{e}");
+        }
     }
     /// A copy of what is worth keeping, and the job of writing it.
     fn state_to_save(&mut self) -> Option<impl FnOnce() -> std::result::Result<(), String> + Send + use<>> {

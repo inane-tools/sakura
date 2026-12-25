@@ -496,7 +496,14 @@ impl CosmicTextSystemState {
             // and emoji fonts often have no Latin glyphs, and they are exactly
             // what cosmic-text falls back to when the primary font lacks a
             // glyph.
+            // Sakura: the app's own fonts are taken as they are. Those for other scripts have no Latin.
+            let bundled = self
+                .font_system
+                .db()
+                .face(database_id)
+                .is_some_and(|face| matches!(face.source, cosmic_text::fontdb::Source::Binary(_)));
             if font.as_swash().charmap().map('m') == 0
+                && !bundled
                 && !allowed_bad_font_names.contains(&postscript_name.as_str())
             {
                 continue;
@@ -508,13 +515,15 @@ impl CosmicTextSystemState {
                 .db()
                 .face(database_id)
                 .map_or(Weight::NORMAL, |face| face.weight);
+            // Sakura: a variable font isn't drawn in its own weight without being told.
+            let variable = weight_of_variable(&font, weight.0.into());
             loaded_font_ids.push(font_id);
             self.loaded_fonts.push(LoadedFont {
                 font,
                 features: cosmic_features.clone(),
                 has_color_glyphs: has_color_glyphs(self.font_system.db(), database_id),
-                weight,
-                varied: false,
+                weight: variable.unwrap_or(weight),
+                varied: variable.is_some(),
                 user_fallback_chain: Arc::clone(&user_fallback_chain),
             });
             self.loaded_font_ids_by_key.insert(key, font_id);

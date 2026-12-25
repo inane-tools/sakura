@@ -319,6 +319,8 @@ impl Sakura {
             .right(u(l.right))
             .w(u(l.queue))
             .occlude()
+            // Without the window's buttons above it, it reaches the window's top.
+            .when(cfg!(target_os = "linux") && self.captions_w(false) == 0., |d| d.on_mouse_down(MouseButton::Left, Self::press_top(cx)))
             .child(col().size_full().bg(th.chrome()).shadow(vec![inset_line(1., 0., 0., th.chrome_edge())]).child(self.queue_header(&tabs, self.queue_tab, false, cx)).child(body))
             .child(resize)
             .into_any_element()

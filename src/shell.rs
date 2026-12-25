@@ -223,7 +223,7 @@ impl Sakura {
             Some(Drag::Window { .. }) | None => {}
         }
     }
-    /// Lets the top of the sidebar move the window as the title bar beside it does. What is there can still be clicked,
+    /// Lets the top of a side panel move the window as the title bar beside it does. What is there can still be clicked,
     /// as a small wobble is no drag; rows scrolled up there are reordered from further down.
     pub fn press_top(cx: &Cx) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         cx.listener(|this, e: &MouseDownEvent, _, _| {
@@ -232,6 +232,10 @@ impl Sakura {
                 this.drag = Some(Drag::Window { press: e.position });
             }
         })
+    }
+    /// The same for all of an element, such as the window's buttons.
+    pub fn hold_window(cx: &Cx) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, e: &MouseDownEvent, _, _| this.drag = Some(Drag::Window { press: e.position }))
     }
     /// Hands the window to the desktop once it is really dragged.
     fn drag_window(&mut self, at: Point<Pixels>, window: &Window, cx: &mut Cx) {
@@ -746,6 +750,72 @@ mod tests {
         app.update(cx, |s, _| s.popup = None);
         drag(cx, point(px(60.), px(200.)), point(px(60.), px(200.)));
         assert!(!held(cx));
+    }
+    /// So does the queue's, where the window's buttons are on the other side.
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn the_queues_top_moves_the_window(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            (s.frame.left, s.frame.right) = (vec![Some(gpui::WindowButton::Close)], vec![]);
+            s.settings.queue_hidden = false;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        assert!(app.read_with(cx, |s, _| s.lay.queue > 0.), "the queue is not shown");
+        let held = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| matches!(s.drag, Some(Drag::Window { .. })));
+        for x in [1200., 1310.] {
+            let at = point(px(x), px(20.));
+            drag(cx, at, at);
+            assert!(held(cx), "the press at {x} was not taken");
+            cx.simulate_mouse_move(at + point(px(30.), px(5.)), MouseButton::Left, Modifiers::default());
+            cx.run_until_parked();
+            assert!(!held(cx), "the window did not move");
+        }
+        let low = point(px(1200.), px(300.));
+        drag(cx, low, low);
+        assert!(!held(cx));
+    }
+    /// A window button lights up on its circle only, not in the room around it.
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn window_buttons_light_up_on_their_circle(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            (s.frame.left, s.frame.right) = (vec![Some(gpui::WindowButton::Close)], vec![]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        // The last is in the corner of the circle's square.
+        for (x, y, lit) in [(24., 24., true), (24., 6., false), (24., 32., true), (4., 24., false), (24., 24., true), (15., 15., false), (24., 24., true), (700., 400., false)] {
+            cx.simulate_mouse_move(point(px(x), px(y)), None, Modifiers::default());
+            cx.run_until_parked();
+            assert_eq!(app.read_with(cx, |s, _| s.dot_over.is_some()), lit, "at {x}, {y}");
+        }
+    }
+    /// With the window's buttons above the sidebar, that place moves the window as well.
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn the_windows_buttons_move_it(cx: &mut TestAppContext) {
+        let (app, cx) = cx.add_window_view(Sakura::new);
+        cx.simulate_resize(size(px(1400.), px(900.)));
+        app.update(cx, |s, cx| {
+            (s.frame.left, s.frame.right) = (vec![Some(gpui::WindowButton::Close), Some(gpui::WindowButton::Minimize)], vec![]);
+            cx.notify();
+        });
+        cx.run_until_parked();
+        let held = |cx: &mut VisualTestContext| app.read_with(cx, |s, _| matches!(s.drag, Some(Drag::Window { .. })));
+        let at = point(px(24.), px(24.));
+        drag(cx, at, at + point(px(2.), px(0.)));
+        assert!(held(cx), "the press was not taken");
+        cx.simulate_mouse_move(at + point(px(20.), px(4.)), MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!held(cx), "the window did not move");
+        cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!app.read_with(cx, |s, _| s.left), "moving the window closed it");
     }
     #[gpui::test]
     fn sidebar_resizes_over_itself(cx: &mut TestAppContext) {

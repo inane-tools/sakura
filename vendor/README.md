@@ -10,6 +10,8 @@
 `Sakura:`.
 
 - `src/cosmic_text_system.rs`: variable fonts are drawn in the weight asked for. Without this all of Onest is regular.
+  Regular text in a variable font is drawn in regular, not in the font's default weight, which can be thinner.
+  Bundled fonts without Latin letters are accepted. Without this Cherry's Chinese, Japanese and Korean fonts are ignored.
 - `src/window_frame.rs` is new: it cuts the window's rounded corners and draws its outline and shadow (`src/frame.rs`).
 
 When upgrading GPUI, check whether these are still needed and apply them to the new version.

@@ -307,6 +307,40 @@ pub fn fly_in(e: Div, id: impl Into<ElementId>, y: f32, ms: u64) -> AnimationEle
 
 #[cfg(test)]
 mod tests {
+    /// The renderer once refused fonts without Latin letters, and others stood in for them.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn fonts_for_other_scripts_are_taken() {
+        use gpui::{FontFallbacks, FontWeight, PlatformTextSystem};
+        let system = gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts("Onest");
+        let fonts = ["Onest", "MPLUS2", "SakuraHangul", "NotoSansSC"].map(|f| crate::Assets::get(&format!("fonts/{f}.ttf")).unwrap().data);
+        system.add_fonts(fonts.into()).unwrap();
+        for (name, letter) in super::OTHER_FONTS.into_iter().zip(['\u{30a2}', '\u{d55c}', '\u{4f60}']) {
+            let id = system.font_id(&gpui::font(name)).unwrap_or_else(|e| panic!("{name} is refused: {e}"));
+            assert!(system.glyph_for_char(id, letter).is_some(), "{name} lacks {letter}");
+            // Regular text once came out in the font's thinnest weight.
+            let ink = |weight| {
+                let mut font = gpui::font("Onest");
+                (font.weight, font.fallbacks) = (weight, Some(FontFallbacks::from_fonts(vec![name.to_owned()])));
+                let text = letter.to_string();
+                let line = system.layout_line(&text, gpui::px(200.), &[gpui::FontRun { len: text.len(), font_id: system.font_id(&font).unwrap() }]);
+                let glyph = gpui::RenderGlyphParams {
+                    font_id: line.runs[0].font_id,
+                    glyph_id: line.runs[0].glyphs.iter().next().unwrap().id,
+                    font_size: gpui::px(200.),
+                    subpixel_variant: Default::default(),
+                    scale_factor: 1.,
+                    is_emoji: false,
+                    subpixel_rendering: false,
+                    dilation: 0,
+                };
+                let bounds = system.glyph_raster_bounds(&glyph).unwrap();
+                system.rasterize_glyph(&glyph, bounds).unwrap().1.iter().map(|p| u64::from(*p)).sum::<u64>()
+            };
+            let [thin, regular, bold] = [FontWeight::THIN, FontWeight::NORMAL, FontWeight::BOLD].map(ink);
+            assert!(thin * 5 < regular * 4 && regular < bold, "{name} is drawn in the wrong weight: {thin}, {regular}, {bold}");
+        }
+    }
     use super::{art, art_fill, blurred_art, wide_art};
     use crate::ui::u;
     use gpui::prelude::*;

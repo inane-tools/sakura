@@ -1,8 +1,9 @@
 //! Updating a copy that was unpacked into a folder of the user's, such as `~/.local` (Linux). Others are left to what put
 //! them there: a package manager, Flatpak, or the user.
 use flate2::read::GzDecoder;
+use std::convert::Infallible;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::{fs::OpenOptionsExt, process::CommandExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -26,12 +27,15 @@ fn ours(exe: &Path) -> bool {
     exe.ends_with("sakura") && PROGRAMS.iter().all(|p| bin.join(p).is_file()) && entry.is_file() && writable()
 }
 
-/// Puts the packed version in this one's place and starts it.
-pub fn update(packed: &Path) -> Result<(), String> {
+/// Puts the packed version in this one's place, and has this process go on as that. `last` is done just before.
+/// A new process would end with this one: desktops start programs as systemd services, which end as a whole.
+pub fn update(packed: &Path, last: impl FnOnce()) -> Result<Infallible, String> {
     // Asked for first: once replaced, the system gives this copy's file another name.
     let exe = std::env::current_exe().map_err(|e| format!("The update could not be installed. ({e})"))?;
     replace(packed, exe.parent().unwrap_or(Path::new("/")))?;
-    std::process::Command::new(&exe).arg(UPDATED).spawn().map(drop).map_err(|e| format!("The new version could not be started. ({e})"))
+    last();
+    let e = std::process::Command::new(&exe).arg(UPDATED).exec();
+    Err(format!("The new version is installed, but could not be started. ({e})"))
 }
 fn replace(packed: &Path, bin: &Path) -> Result<(), String> {
     let cant = |e: std::io::Error| format!("The update could not be installed. ({e})");

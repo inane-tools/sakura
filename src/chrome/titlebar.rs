@@ -9,6 +9,8 @@ use crate::theme::{hex, t};
 use crate::ui::*;
 use gpui::prelude::*;
 use gpui::*;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// One of the window's buttons.
 const CAPTION_W: f32 = 46.;
@@ -370,12 +372,17 @@ impl Sakura {
             WindowButton::Maximize => ("Maximize", "maximize", WindowControlArea::Max),
             WindowButton::Close => ("Close", "close", WindowControlArea::Close),
         };
-        let click = act(cx, move |_, w, _| match which {
+        let click = act(cx, move |s, w, _| match which {
             WindowButton::Minimize => w.minimize_window(),
             WindowButton::Maximize => w.zoom_window(),
-            WindowButton::Close => w.remove_window(),
+            WindowButton::Close => {
+                s.leave();
+                w.remove_window();
+            }
         });
         let button = centre().id(which.id()).group(which.id()).h_full().occlude().window_control_area(area).tooltip(tip(name)).text_color(ink).on_click(click);
+        // They can fill the bar above the sidebar, so the window moves by them too.
+        let button = button.when(cfg!(target_os = "linux"), |d| d.on_mouse_down(MouseButton::Left, Self::hold_window(cx)));
         if !ROUND {
             // Windows' own signs, in a font that only it has.
             let own = match sign {
@@ -393,15 +400,36 @@ impl Sakura {
             Some(files) => svg().external_path(files[SIGNS.iter().position(|s| *s == sign).unwrap_or(0)].clone()).size(u(14.5)),
             None => svg().path(format!("frame/{sign}.svg")).size(u(DOT)),
         };
+        let lit = self.dot_over == Some(which);
+        let place = Rc::new(Cell::new(Bounds::default()));
+        let drawn_at = place.clone();
         let dot = centre()
             .id("dot")
+            .relative()
             .flex_none()
             .size(u(DOT))
             .rounded_full()
             .bg(ink.opacity(0.1))
-            .group_hover(which.id(), move |s| s.bg(over))
-            .group_active(which.id(), move |s| s.bg(held))
-            .child(drawn.flex_none().text_color(ink).group_hover(which.id(), move |s| s.text_color(over_ink)));
+            .when(lit, |d| d.group_hover(which.id(), move |s| s.bg(over)).group_active(which.id(), move |s| s.bg(held)))
+            .child(canvas(move |b, _, _| drawn_at.set(b), |_, _, _, _| {}).absolute().inset_0())
+            .child(drawn.flex_none().text_color(ink).when(lit, |d| d.group_hover(which.id(), move |s| s.text_color(over_ink))));
+        // It lights up only with the pointer on the circle.
+        let light = move |this: &mut Self, on: bool, cx: &mut Cx| {
+            if on != (this.dot_over == Some(which)) {
+                this.dot_over = on.then_some(which);
+                cx.notify();
+            }
+        };
+        let button = button
+            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let circle = place.get();
+                light(this, (e.position - circle.center()).magnitude() <= f64::from(circle.size.width) / 2., cx);
+            }))
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                if !over {
+                    light(this, false, cx);
+                }
+            }));
         // What can be hit goes on past the circle: halfway to the next one, and up to the window's edge.
         let half = u(DOT_GAP / 2.);
         match corner {

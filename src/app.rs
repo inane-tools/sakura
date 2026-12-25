@@ -189,6 +189,10 @@ pub struct Sakura {
     pub goals: Goals,
     /// The current press became a row drag, so its release is not a click.
     pub row_dragged: bool,
+    /// Closing has begun: all is saved.
+    pub left: bool,
+    /// The window button whose circle the pointer is on.
+    pub dot_over: Option<WindowButton>,
     pub rows: Rc<RefCell<Rows>>,
     pub search_input: Entity<TextInput>,
     /// The bar over a playlist's songs, and what it last found: for which songs and words, and their places.
@@ -347,6 +351,8 @@ impl Sakura {
             goal: None,
             goals: Rc::default(),
             row_dragged: false,
+            left: false,
+            dot_over: None,
             rows: Default::default(),
             search_input,
             sift_input,

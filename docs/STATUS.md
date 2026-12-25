@@ -83,8 +83,10 @@ and handed over made-up cookies.
   settings does not prevent it. The app now says so instead of leaving a dead window. A package must require both.
 - On that desktop a real sign-in and songs work.
 - Closing hung there with a song loaded, until 3.0-rc10: the media panel was told of the song several times a second, and
-  souvlaki passes on about one update a second before it ends. Closing by the title bar, KWin, the media panel and the tray's Quit
-  is tried, signed out.
+  souvlaki passes on about one update a second before it ends. In rc10 it could still hang, seen once for minutes with a song playing: the
+  close button ends the view before GPUI quits, so nothing prepared for that was done. What it waited for then is not known.
+  Since then `leave` (`os.rs`) saves first, waits for neither the media panel nor the tray, and ends the program after 2 seconds at most.
+  Windows saves first as well; the rest is only for Linux.
 - Not tried yet: KDE's keyring, the rest of the tray
   icon's menu, and settings that turn off animations.
 - The desktop's own title bar is used where it insists on one (`framed`). Otherwise `src/frame.rs` has the window's buttons,
@@ -99,9 +101,12 @@ and handed over made-up cookies.
 - The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
 - With window buttons on the left, the title bar runs on over the sidebar there, as it does over the queue on the right.
   Otherwise the sidebar reaches the window's top, and a press there that moves on moves the window (`press_top` in `shell.rs`).
+  The pinned queue does the same where no window buttons are above it.
+  The window's buttons move it as well (`hold_window`), as they can fill all of the bar above a compact sidebar.
   Tested only with GPUI's test window, which can't really move.
 - Updating from inside the app (`src/setup_linux.rs`): only a copy installed from the release's `.tar.gz` (`packaging/linux/install.sh`),
-  replaces its own two programs and starts again. Unpacking and taking over from the closing copy are tried; 3.0-rc9 is the first
+  replaces its own two programs and goes on as the new one, in the same process: up to 3.0-rc10 it started a new one, which
+  systemd ended together with the old. Unpacking and taking over from the closing copy are tried; 3.0-rc9 is the first
   release with that file, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
 - `packaging/linux/flatpak.sh` packs a Flatpak for GNOME's runtime 51, which has WebKit, GStreamer and the decoders. Tried in Weston:
   it opens, follows KDE's settings, a second start finds the first, and the media panel sees it. Not tried in it: sign-in, sound,
