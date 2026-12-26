@@ -1,6 +1,9 @@
-# Sakura: notes for Claude
+# Cherry 3: notes for Claude
 
-Cherry (the Electron app, usually checked out at `../cherry`) rebuilt in native Rust with GPUI.
+Cherry 2 (the Electron app, usually checked out at `../cherry`) rebuilt in native Rust with GPUI. It was called Sakura until
+3.0.0: the repository, the view `Sakura`, the `SAKURA_…` variables for testing and the font "Sakura Hangul" still are.
+Everything a user or the system sees says Cherry (`dev.muimi.cherry`) and muimi (muimi.dev). The accounts on GitHub and X are
+still called inane.
 Read `docs/STATUS.md` first.
 
 - `crates/engine` has no interface code: YouTube Music client and parsers (`client`, `parse`), the
@@ -15,16 +18,19 @@ Read `docs/STATUS.md` first.
   follows that clock. `src/video.rs` picks song or video (`media_of`), and draws the picture, captions and controls.
 - `src/frame.rs` is the window's frame on Linux (KDE's buttons, corners, shadow). GPUI's window has room for the shadow around
   ours there, `frame::room()`: put what goes by measured bounds or the mouse in `beside` (`shell.rs`).
-- `src/setup.rs` installs and updates on Windows, `src/setup_linux.rs` updates on Linux.
+- `src/setup.rs` installs and updates on Windows, `src/setup_linux.rs` updates on Linux. A release build is also the installer and shows
+  its icon (`packaging/setup.ico`); installing takes that icon out of the copy. It must never install to `Programs\Cherry`: Cherry 2 is there.
+- `src/bring_over.rs` imports from Cherry 2, whose files `engine::electron` reads. `SAKURA_ELECTRON` points it at another profile.
+  Files of a release candidate (folder `sakura`) are moved at the first start (`store::take_over`).
 - `src/release.rs` has Cherry's version codenames and city photos. The codename follows from the version in
   `Cargo.toml`, so a release only changes that number. It must match Cherry's own table.
 - Debug builds take `SAKURA_DISCORD` (a pipe path), so tests don't reach your own Discord.
 - With `SAKURA_SHOW` set, and in tests, the app shows made-up data unless it has `live=1` or `live=guest`
   (no sign-in). A step such as `8s:expanded=art` waits first, and `log=NOTE` prints what
   plays. Point `SAKURA_DATA` elsewhere when testing, so your own session is left alone, and add `vol=0`.
-- Try the sign-in helper only unseen: `SAKURA_FAKE_SIGN_IN=page|bad|good sakura --sign-in` (debug builds)
+- Try the sign-in helper only unseen: `SAKURA_FAKE_SIGN_IN=page|bad|good cherry --sign-in` (debug builds)
   never shows its window. A visible one invites a real login into a test.
-- On Linux the sign-in helper is the program `sakura-sign-in` (`src/sign_in/main.rs`), so that Sakura never links WebKit.
+- On Linux the sign-in helper is the program `cherry-sign-in` (`src/sign_in/main.rs`), so that Cherry never links WebKit.
   `window.rs` there is the window on every system. `src/desktop.rs` asks the desktop about animations.
 - Never log the cookie, never write it unencrypted, and never forge YouTube's proof-of-origin tokens.
 - Long pages are built only near the screen (`lazy`, `rows_near`), and web pictures come from

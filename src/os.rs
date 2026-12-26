@@ -148,7 +148,7 @@ impl Sakura {
         });
         cx.on_release(|this, _| this.leave()).detach();
 
-        let config = PlatformConfig { display_name: APP_NAME, dbus_name: "sakura", hwnd: hwnd(window) };
+        let config = PlatformConfig { display_name: APP_NAME, dbus_name: "cherry", hwnd: hwnd(window) };
         // On Windows a missing window handle is a panic there, not an error.
         let media = (!cfg!(windows) || config.hwnd.is_some()).then(|| MediaControls::new(config).ok()).flatten();
         let media = media.and_then(|mut m| {
@@ -543,6 +543,14 @@ impl Sakura {
             },
         );
     }
+    /// Takes over a connection made in the Electron app, unless there is one already.
+    pub fn take_lastfm(&mut self, login: lastfm::Login, on: bool) {
+        if self.live.is_some() && self.lastfm.login.session.is_empty() {
+            store::save_secret(&store::folder(false), LOGIN, &login);
+            self.lastfm = Lastfm { login, ..Default::default() };
+            self.settings.lastfm = on;
+        }
+    }
     pub fn disconnect_lastfm(&mut self) {
         self.settings.lastfm = false;
         if self.live.is_some() {
@@ -691,7 +699,7 @@ fn tray_menu(playing: bool, some: bool, shuffle: bool, repeat: Repeat, pins: &[(
             menu.append(&item(key, &title.replace('&', "&&"), true))?;
         }
     }
-    menu.append_items(&[&PredefinedMenuItem::separator(), &item("show", "Show Sakura", true), &item("quit", "Quit", true)])?;
+    menu.append_items(&[&PredefinedMenuItem::separator(), &item("show", "Show Cherry", true), &item("quit", "Quit", true)])?;
     Ok(menu)
 }
 
@@ -705,7 +713,7 @@ mod tests {
         let pins = [("playlist:a".to_owned(), "Rock & Roll".to_owned())];
         let menu = tray_menu(true, true, true, Repeat::One, &pins).unwrap();
         let rows: Vec<String> = menu.items().iter().filter_map(|i| Some(i.as_menuitem()?.text())).collect();
-        assert_eq!(rows, ["Pause", "Previous", "Next", "Rock && Roll", "Show Sakura", "Quit"]);
+        assert_eq!(rows, ["Pause", "Previous", "Next", "Rock && Roll", "Show Cherry", "Quit"]);
         assert!(menu.items().iter().any(|i| i.as_check_menuitem().is_some_and(|c| c.text() == "Shuffle" && c.is_checked())));
         let repeat = menu.items().into_iter().find_map(|i| i.as_submenu().cloned()).unwrap();
         let on: Vec<String> = repeat.items().iter().filter_map(|i| i.as_check_menuitem().filter(|c| c.is_checked()).map(|c| c.text())).collect();

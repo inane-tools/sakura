@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Sakura
+Name=Cherry
 Comment=Unofficial YouTube Music client
-Exec=sakura
-Icon=tools.inane.sakura
+Exec=cherry
+Icon=dev.muimi.cherry
 Categories=AudioVideo;Audio;Player;
 StartupNotify=true
-StartupWMClass=tools.inane.sakura
+StartupWMClass=dev.muimi.cherry

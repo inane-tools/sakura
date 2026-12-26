@@ -12,7 +12,7 @@ pub type Buttons = Vec<Option<WindowButton>>;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
-    /// The desktop's own signs, in the order of `SIGNS`. Without them Sakura has some.
+    /// The desktop's own signs, in the order of `SIGNS`. Without them Cherry has some.
     pub signs: Option<[SharedString; 4]>,
     radius: f32,
     pub left: Buttons,
@@ -205,7 +205,7 @@ fn rgb(text: &str) -> Option<Rgb> {
     let mut parts = text.split(',').map(|n| n.trim().parse::<u8>().ok().map(f32::from));
     Some(Rgb { r: parts.next()??, g: parts.next()??, b: parts.next()?? })
 }
-/// KDE writes its buttons as letters. Those for what Sakura has no button for are left out.
+/// KDE writes its buttons as letters. Those for what Cherry has no button for are left out.
 fn buttons(letters: &str) -> Buttons {
     let known = letters.chars().filter_map(|c| match c {
         'X' => Some(Some(WindowButton::Close)),
@@ -275,6 +275,6 @@ mod tests {
         f.follow_kde("", "");
         assert_eq!((f.radius, f.left.len()), (5., 0));
         assert_eq!(f.right, Frame::default().right);
-        assert_eq!(buttons("MS"), [], "no buttons Sakura does not have");
+        assert_eq!(buttons("MS"), [], "no buttons Cherry does not have");
     }
 }

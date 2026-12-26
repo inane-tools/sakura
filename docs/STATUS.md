@@ -1,6 +1,10 @@
 # Status
 
-3.0.0 release candidates, in progress: Cherry's interface on a native Rust engine, with no browser running.
+3.0.0, written 2026-12-26 and not released yet: Cherry's interface on a native Rust engine, with no browser running. The release
+candidates were called Sakura.
+
+It will be released in `inane-tools/cherry`, before Cherry 2.5.0 and not marked as the latest release: Cherry 2's updater needs that mark
+on one of its own.
 
 ## Works, checked against the real service without an account
 
@@ -16,7 +20,8 @@ window title, the taskbar button's list of pinned and recent playlists, and the 
 hands over to the window that is open.
 
 Links to songs and playlists pasted into the search. A default playlist for "Add to playlist". An error log
-(account menu, or the warning in the title bar), kept in memory only, with a switch in Settings → Data.
+(account menu, or the warning in the title bar), kept in memory only. Settings → Experimental → Error logging turns it on, along with
+`session.log` and `sign-in.log`. It is off for new users; release candidates had it on, and their setting is kept.
 
 "HE" AAC sound, through Windows' own decoder (`sound_windows.rs`). About half of the well-known music videos
 offer guests nothing else.
@@ -24,8 +29,8 @@ offer guests nothing else.
 Installing (`src/setup.rs`): the program file installs itself when its name contains "setup", for this user
 only, and is removed under Installed apps. `SAKURA_INSTALL=<folder>` tries it without touching anything real.
 
-Called Sakura until it replaces Cherry; the proper rebrand comes then. The name is `APP_NAME`, `build.rs` and the
-texts that say it; the program file and its data folder are `sakura`.
+The program is `cherry`, its data folder too, and its id `dev.muimi.cherry`. It installs to `Programs\muimi\Cherry`, as Cherry 2 is in
+`Programs\cherry`. Its installer removes an installed release candidate. Where a `Cherry.lnk` opens another program, its own shortcut is `Cherry Sakura.lnk`.
 Pictures are shrunk to the exact pixels they cover (`src/covers.rs`), as GPUI has no mipmaps.
 Cherry's fonts for Japanese, Korean and Chinese, through a patched Windows crate (`vendor/README.md`).
 Movement with Cherry's timings (`src/motion.rs`): hovers, menus, dialogs, folders, switches and both players.
@@ -37,6 +42,8 @@ only the sound plays.
 The sign-in window. It opens Google's form directly and closes as soon as YouTube accepts the session, on
 whatever page that happens. Its steps and their times (sites, never secrets) are in `sign-in.log` in the data
 folder.
+
+Importing from Cherry 2 (`src/bring_over.rs`): settings, pins, folders, recent playlists, and on Windows the YouTube and Last.fm sign-ins.
 
 Briefly tried with an account: signing in, the library in the sidebar, and opening a very long playlist.
 
@@ -51,21 +58,23 @@ pair supplied by hand.
 Playlist cover upload, tested only against a stand-in server. YouTube may take a while to show a new cover.
 
 Updating from inside the app: downloading and checking the file is tested. It looks
-for `Sakura-X.Y.Z-setup.exe` (Linux: see below) in the releases of `inane-tools/sakura`; without it, Download opens the page.
+for `Cherry-X.Y.Z-setup.exe` (Linux: see below) in the releases of `inane-tools/cherry`, asked for by the
+repository's number so that renaming the account is safe; without it, Download opens the page.
 Candidates are tagged like `v3.0-rc1`, are `3.0.0-rc1` in `Cargo.toml` and are marked as pre-releases. Only candidates
-are offered other candidates; finished versions are offered to everyone. Cherry's releases are kept apart, because its
-own updater reads those. Both must change when Sakura becomes Cherry.
+are offered other candidates; finished versions are offered to everyone. Cherry 2's releases are in
+the same place, and its updater needs one of them marked as the latest. Release candidates look in
+`inane-tools/sakura` for files called Sakura, so for them Download opens a release's page there.
 
 Choosing and switching channels, the profile page, and creating, editing, deleting, filling and saving playlists.
 
 ## Missing compared with Cherry
 
-- Left out on purpose: the experimental settings (visualizer, developer tools) and importing from Cherry 1.x
-- Importing from Cherry 2.x: planned for later
+- Left out on purpose: the visualizer, the developer tools and importing from Cherry 1.x
+- Importing sign-ins from Cherry 2 on Linux: its key is in the keyring under a name that depends on the desktop
 - Linux: see below. macOS: untried, without music videos, and the sign-in is not remembered.
 
 Some songs may stop early or fail: YouTube limits clients without its own playback token, and
-Sakura does not imitate one. Measured 2026-12-20: signed in, 28 of 28 songs were served whole. Signed out, or with a
+Cherry does not imitate one. Measured 2026-12-20: signed in, 28 of 28 songs were served whole. Signed out, or with a
 sign-in Google no longer takes (YouTube does not say so), one file per song was: itag 18 from the Music app.
 
 ## Linux
@@ -97,8 +106,8 @@ and handed over made-up cookies.
 - Music videos and "HE" AAC sound go through GStreamer (`crates/engine/src/decode_linux.rs`), with whatever decoders it has.
   Tried with a made-up file each, not yet with YouTube's.
 - Font weights were all regular until 2026-12-24: GPUI ignores the weights of variable fonts there (`vendor/README.md`).
-- The sign-in window is a program of its own, `sakura-sign-in`, so that Sakura never loads WebKit. Both must be in one folder.
-- The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Sakura is closed.
+- The sign-in window is a program of its own, `cherry-sign-in`, so that Cherry never loads WebKit. Both must be in one folder.
+- The saved sign-in is encrypted with a key in the desktop's keyring. Without a keyring it lasts until Cherry is closed.
 - With window buttons on the left, the title bar runs on over the sidebar there, as it does over the queue on the right.
   Otherwise the sidebar reaches the window's top, and a press there that moves on moves the window (`press_top` in `shell.rs`).
   The pinned queue does the same where no window buttons are above it.
@@ -107,7 +116,7 @@ and handed over made-up cookies.
 - Updating from inside the app (`src/setup_linux.rs`): only a copy installed from the release's `.tar.gz` (`packaging/linux/install.sh`),
   replaces its own two programs and goes on as the new one, in the same process: up to 3.0-rc10 it started a new one, which
   systemd ended together with the old. Unpacking and taking over from the closing copy are tried; 3.0-rc9 is the first
-  release with that file, so the whole way isn't. Each release needs `Sakura-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
+  release with that file, so the whole way isn't. Each release needs `Cherry-X.Y.Z-linux-x86_64.tar.gz` from the Linux build beside the installer.
 - `packaging/linux/flatpak.sh` packs a Flatpak for GNOME's runtime 51, which has WebKit, GStreamer and the decoders. Tried in Weston:
   it opens, follows KDE's settings, a second start finds the first, and the media panel sees it. Not tried in it: sign-in, sound,
   the tray and Discord. It is a file to install by hand; updates open the release's page.
@@ -121,13 +130,13 @@ and handed over made-up cookies.
 Measured 2026-12-22, signed out: the phone app's answer (`MusicAndroid`) has a time for each line of some songs for
 everybody, but of most songs only for some visitors. The visitor id decides, and always the same way: of 12 ids from the
 front page none got them, of 40 made with a request without an id one did, and that one got them for all 7 songs tried.
-Sakura sends the id it has and does not look for a luckier one; LRCLIB fills in.
+Cherry sends the id it has and does not look for a luckier one; LRCLIB fills in.
 
 ## Memory
 
 Measured on Windows 11 in a 1600x1063 window, the middle of three runs, next to Cherry 2.4.2 (private memory, MB):
 
-| | Cherry | Sakura |
+| | Cherry 2 | Cherry 3 |
 | --- | --- | --- |
 | Home | 201 | 69 |
 | Large playlist | 203 | 75 |
@@ -174,7 +183,7 @@ Not followed: Windows' "Transparency effects" setting, which makes Cherry's expa
    sessions can't push tags; publishing a release on GitHub's page makes one. Never
    publish one built on your own computer, because the program file then contains your folder names.
 3. Linux: try the Flatpak with an account.
-4. Importing from Cherry 2.x, then macOS.
+4. macOS.
 
 ## Sign-ins that expire
 
@@ -192,7 +201,7 @@ and nothing outside that browser can renew it.
 - That sign-in began on 2026-12-21 at 23:40 (UTC+2) and still worked 41 h 13 min later, on 2026-12-23, longer than
   either before it. Strong evidence that this was the cause, but one sign-in, and not yet known to last for weeks.
   Updating doesn't restart the count; signing out does.
-- To follow it: read `session.log`. Once an hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
+- To follow it: turn on Error logging and read `session.log`. Once an hour of use it notes "the sign-in works, 5 h 12 min after signing in", and the same age when it stops working. It
   also names the cookies a sign-in began with.
 - The price: a copy of the cookies would work on another computer, as it does with Cherry. They are still only saved
   encrypted for the Windows user.

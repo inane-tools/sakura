@@ -1,10 +1,11 @@
-//! YouTube Music, audio and storage for Sakura, without any interface.
+//! YouTube Music, audio and storage for Cherry, without any interface.
 pub mod audio;
 pub mod client;
 #[cfg(target_os = "linux")]
 mod decode_linux;
 pub mod discord;
 pub mod download;
+pub mod electron;
 pub mod json;
 pub mod lastfm;
 pub mod lyrics;

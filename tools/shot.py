@@ -1,4 +1,4 @@
-"""Screenshots of Sakura in given states (Windows): one window per state, a few at a time.
+"""Screenshots of Cherry in given states (Windows): one window per state, a few at a time.
 
     python tools/shot.py out/ home="page=home;theme=dark" album="page=album:a1"
 
@@ -39,7 +39,7 @@ def grab(h):
 
 def shot(job):
     name, show = job.split("=", 1)
-    exe = os.path.abspath(os.environ.get("SAKURA_EXE", "target/debug/sakura.exe"))
+    exe = os.path.abspath(os.environ.get("SAKURA_EXE", "target/debug/cherry.exe"))
     p = subprocess.Popen([exe], env={**os.environ, "SAKURA_SHOW": show, **({"SAKURA_DATA": os.path.join(out, "data-" + name)} if "live=" in show else {})}, stderr=subprocess.PIPE, text=True)
     try:
         end, h = time.time() + 15, None

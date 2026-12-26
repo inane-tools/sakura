@@ -143,6 +143,7 @@ pub struct Settings {
     pub video_playlists: bool,
     /// The playlist that songs are added to without asking.
     pub save_in: String,
+    /// Problems are written down, and what happens to the sign-in.
     pub error_log: bool,
 }
 
@@ -178,7 +179,7 @@ impl Default for Settings {
             lastfm_min: 1,
             video_playlists: false,
             save_in: String::new(),
-            error_log: true,
+            error_log: false,
         }
     }
 }

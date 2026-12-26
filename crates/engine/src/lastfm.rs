@@ -75,7 +75,7 @@ pub fn session(login: &Login, token: &str) -> Result<Login> {
     let body = call(login, "auth.getSession", vec![("token", token.to_owned())])?;
     let text = |k: &str| body.get("session").and_then(|s| s.get(k)).and_then(Value::as_str).unwrap_or_default().to_owned();
     if text("key").is_empty() {
-        return Err("Authorize Sakura in the browser first.".into());
+        return Err("Authorize Cherry in the browser first.".into());
     }
     Ok(Login { session: text("key"), user: text("name"), ..login.clone() })
 }

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ureq::Agent;
@@ -140,7 +140,7 @@ impl Account {
     }
 }
 
-/// The apps Sakura can speak as. They are offered different streams.
+/// The apps Cherry can speak as. They are offered different streams.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum App {
     Web,
@@ -241,6 +241,8 @@ pub struct Client {
     pages: Mutex<Vec<Kept>>,
     /// Where renewed sign-ins are saved, for the client that has one to keep.
     folder: OnceLock<PathBuf>,
+    /// Whether to note what happens to the sign-in.
+    logging: AtomicBool,
     /// When the sign-in was last seen to work although a request was refused.
     vouched: Mutex<Option<Instant>>,
     /// How many answers in a row treated the sign-in as none.
@@ -270,6 +272,7 @@ impl Client {
             site: Mutex::new(None),
             pages: Mutex::new(vec![]),
             folder: OnceLock::new(),
+            logging: AtomicBool::new(false),
             vouched: Mutex::new(None),
             ignored: AtomicU32::new(0),
             noted: Mutex::new(None),
@@ -283,9 +286,14 @@ impl Client {
     pub fn keep_in(&self, folder: &Path) {
         _ = self.folder.set(folder.to_owned());
     }
+    /// Whether `session.log` is written, beside the sign-in.
+    pub fn set_logging(&self, on: bool) {
+        self.logging.store(on, Ordering::Relaxed);
+    }
     /// Notes what happens to the sign-in: names and places, never a cookie's value.
     fn log(&self, text: &str) {
-        let Some(path) = self.folder.get().map(|f| f.join("session.log")) else { return };
+        let folder = self.folder.get().filter(|_| self.logging.load(Ordering::Relaxed));
+        let Some(path) = folder.map(|f| f.join("session.log")) else { return };
         let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 64 << 10);
         let file = std::fs::OpenOptions::new().create(true).write(true).append(!fresh).truncate(fresh).open(path);
         _ = file.and_then(|mut f| writeln!(f, "{} {text}", seconds()));
@@ -1000,6 +1008,7 @@ mod tests {
         let fresh = "200 OK\r\nSet-Cookie: __Secure-1PSIDTS=new; Domain=.youtube.com; Expires=Thu, 17-Jun-2099 13:12:44 GMT; Secure\r\nSet-Cookie: YSC=x";
         let (client, server) = pretend("SAPISID=a; __Secure-1PSIDTS=old; SID=b", &[fresh, "200 OK"]);
         client.keep_in(&folder);
+        client.set_logging(true);
         client.call(App::Music, "x", json!({})).unwrap();
         client.call(App::Music, "x", json!({})).unwrap();
         let want = "SAPISID=a; SID=b; __Secure-1PSIDTS=new";
@@ -1019,6 +1028,9 @@ mod tests {
         let (works, out) = ("200 OK|1", "200 OK|0");
         let (client, server) = pretend("", &[works, works, out, out]);
         client.keep_in(&folder);
+        // Nothing is noted until that is wanted.
+        client.log("unwanted");
+        client.set_logging(true);
         let site = client.site().unwrap();
         let account = |channel: &str| Account { cookie: "SAPISID=secret; SID=hidden".into(), channel: channel.into(), ..Default::default() };
         client.set_account(account(""));

@@ -1,6 +1,6 @@
 """Checks that the sign-in window does not let a site tie the session to its own browser.
 
-    python tools/bound_session.py [sakura.exe]
+    python tools/bound_session.py [cherry.exe]
 
 Such a session dies in the app after a while, as only that browser can renew it. A stand-in for Google
 and YouTube on this computer offers it, to the debug build's unseen sign-in window and to Edge, which
@@ -10,7 +10,7 @@ Needs Windows, a TPM, Edge and openssl.
 import base64, hashlib, http.server, os, shutil, ssl, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
-EXE = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/sakura.exe").resolve()
+EXE = Path(sys.argv[1] if len(sys.argv) > 1 else "target/debug/cherry.exe").resolve()
 EDGE = Path(os.environ["ProgramFiles(x86)"], "Microsoft/Edge/Application/msedge.exe")
 OFFER = '(ES256 RS256);path="/register";challenge="made-up"'
 WAIT = 15
@@ -71,13 +71,13 @@ def main():
     env = {**os.environ, "SAKURA_DATA": str(data), "SAKURA_CACHE": str(data / "cache"), "SAKURA_FAKE_SIGN_IN": "page", "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": extra}
     headless = [EDGE, "--headless=new", f"--user-data-dir={folder / 'edge'}", "--no-first-run", *switches(edge), "https://accounts.google.com/ServiceLogin"]
     quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    running = [subprocess.Popen([EXE, "--sign-in"], env=env, **quiet), subprocess.Popen(headless, **quiet)]
+    running = [subprocess.Popen([EXE, "--sign-in", "--log"], env=env, **quiet), subprocess.Popen(headless, **quiet)]
     time.sleep(WAIT)
     for p in running:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
     log = (data / "sign-in.log").read_text()
     print("Edge asked for:  ", *edge)
-    print("Sakura asked for:", *window)
+    print("Cherry asked for:", *window)
     print(log)
     time.sleep(1)
     shutil.rmtree(folder, ignore_errors=True)

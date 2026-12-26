@@ -354,7 +354,10 @@ fn set(app: &mut Sakura, pairs: Vec<(String, String)>, window: &mut Window, cx: 
             "noqueue" => app.settings.queue_hidden = on,
             "nowindow" => app.settings.window_controls = !on,
             "drawer" => app.drawer = on,
-            "open" => app.open_sections.extend(["integrations", "credits"]),
+            "open" => app.open_sections.extend(["integrations", "credits", "experimental"]),
+            "electron" => app.electron = on.then(Default::default),
+            // Presses "Import", with SAKURA_ELECTRON pointing at a made-up profile.
+            "import" => app.bring_over(cx),
             "toast" => app.notice(v),
             // Applied once the page has been laid out. `scroll=queue-list/900` moves another list than the page.
             "scroll" => {

@@ -27,11 +27,11 @@ jobs:
       - name: Name the installer
         shell: bash
         run: |
-          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "sakura") | .version')
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "cherry") | .version')
           version=${version/.0-rc/-rc}  # 3.0.0-rc1 is released as 3.0-rc1
-          mv target/release/sakura.exe "Sakura-$version-setup.exe"
+          mv target/release/cherry.exe "Cherry-$version-setup.exe"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: setup
-          path: Sakura-*-setup.exe
+          path: Cherry-*-setup.exe
           if-no-files-found: error

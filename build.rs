@@ -25,7 +25,11 @@ fn main() {
     {
         // What the taskbar, Task Manager and the volume mixer show.
         let mut about = winresource::WindowsResource::new();
-        about.set_icon("packaging/sakura.ico").set("FileDescription", "Sakura").set("ProductName", "Sakura");
+        about.set_icon("packaging/cherry.ico").set("FileDescription", "Cherry").set("ProductName", "Cherry").set("CompanyName", "muimi");
+        // A release build is also the installer, which has an icon of its own until it is installed: see `SETUP_ICON`.
+        if std::env::var("PROFILE").is_ok_and(|p| p == "release") {
+            about.set_icon_with_id("packaging/setup.ico", "SETUP");
+        }
         about.compile().expect("the icon could not be added");
     }
 }

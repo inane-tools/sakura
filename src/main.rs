@@ -1,7 +1,8 @@
-//! Sakura: Cherry rebuilt as a native Rust app.
+//! Cherry, as a native Rust app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod bring_over;
 mod carry;
 mod chrome;
 mod covers;
@@ -69,6 +70,13 @@ fn main() {
     #[cfg(windows)]
     if setup::run() {
         return;
+    }
+    // A release candidate, called Sakura, may have been used here. Test copies have folders of their own.
+    if show::live() == Some(false)
+        && let Some(old) = engine::store::before()
+    {
+        instance::close_before(&old);
+        engine::store::take_over();
     }
     #[cfg(target_os = "linux")]
     memory::give_back();

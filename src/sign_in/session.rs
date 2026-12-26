@@ -10,6 +10,9 @@ pub struct Session {
     pub channels: Vec<Channel>,
 }
 
+/// Asks the window to note its steps in `sign-in.log`.
+pub const LOG: &str = "--log";
+
 /// What the window says in place of a session when its page has crashed.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub const CRASHED: &str = "crashed";

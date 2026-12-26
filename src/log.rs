@@ -1,4 +1,4 @@
-//! The error log: what went wrong since the start, kept in memory only.
+//! The error log: what went wrong since the start, kept in memory only. Off unless turned on in Settings → Experimental.
 use crate::app::*;
 use crate::motion::*;
 use crate::theme::t;
@@ -81,6 +81,13 @@ impl Sakura {
     pub fn toggle_log(&mut self) {
         self.settings.error_log ^= true;
         self.log = Log::default();
+        self.follow_log();
+    }
+    /// Has the engine write its notes, or not, as the setting says.
+    pub fn follow_log(&self) {
+        if let Some(live) = &self.live {
+            live.client.set_logging(self.settings.error_log);
+        }
     }
     /// The newest problem, in the title bar until it has been looked at.
     pub fn log_pill(&self, cx: &Cx) -> Option<AnyElement> {

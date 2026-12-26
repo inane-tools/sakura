@@ -1,13 +1,23 @@
-//! Files Sakura keeps: plain settings, and the sign-in encrypted by the system.
+//! Files Cherry keeps: plain settings, and the sign-in encrypted by the system.
 use crate::client::Account;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The app's own folder, created if needed. `local` is for things that can be fetched again.
-pub fn folder(local: bool) -> PathBuf {
-    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+const NAME: &str = "cherry";
+/// What the release candidates of 3.0 were called.
+const BEFORE: &str = "sakura";
+
+fn var(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+/// Another folder given for trying things out.
+fn given(local: bool) -> Option<PathBuf> {
+    var(if local { "SAKURA_CACHE" } else { "SAKURA_DATA" })
+}
+/// Where the system wants the folders of all programs.
+fn base(local: bool) -> PathBuf {
     let home = || var("HOME").unwrap_or_default();
     let base = if cfg!(windows) {
         var(if local { "LOCALAPPDATA" } else { "APPDATA" })
@@ -16,9 +26,42 @@ pub fn folder(local: bool) -> PathBuf {
     } else {
         var(if local { "XDG_CACHE_HOME" } else { "XDG_CONFIG_HOME" }).or_else(|| Some(home().join(if local { ".cache" } else { ".config" })))
     };
-    let folder = var(if local { "SAKURA_CACHE" } else { "SAKURA_DATA" }).unwrap_or_else(|| base.unwrap_or_default().join("sakura"));
+    base.unwrap_or_default()
+}
+/// The app's own folder, created if needed. `local` is for things that can be fetched again.
+pub fn folder(local: bool) -> PathBuf {
+    let folder = given(local).unwrap_or_else(|| base(local).join(NAME));
     _ = std::fs::create_dir_all(&folder);
     folder
+}
+/// The folder of a release candidate that was used here, if its files are still to be taken over.
+pub fn before() -> Option<PathBuf> {
+    let old = base(false).join(BEFORE);
+    (given(false).is_none() && old.is_absolute() && old.is_dir() && !filled(&base(false).join(NAME))).then_some(old)
+}
+fn filled(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut files| files.next().is_some())
+}
+/// Moves a release candidate's folders to where they are now looked for. It must have been closed.
+pub fn take_over() {
+    for local in [false, true] {
+        if given(local).is_none() {
+            move_folder(&base(local).join(BEFORE), &base(local).join(NAME));
+        }
+    }
+}
+fn move_folder(old: &Path, new: &Path) {
+    if old.is_dir() && !filled(new) {
+        // Windows doesn't rename onto an empty folder.
+        _ = std::fs::remove_dir(new);
+        // Something may still have a file of it open for a moment. A new folder would be used from then on, so it's worth the wait.
+        for _ in 0..50 {
+            if std::fs::rename(old, new).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
 }
 
 /// Writes a whole file or leaves the old one, even if the computer stops halfway.
@@ -58,7 +101,7 @@ pub fn forget_account(folder: &Path) {
 
 /// Encrypts (or decrypts) for the signed-in Windows user, as browsers do with their cookies.
 #[cfg(windows)]
-fn seal(bytes: &[u8], lock: bool) -> Option<Vec<u8>> {
+pub(crate) fn seal(bytes: &[u8], lock: bool) -> Option<Vec<u8>> {
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
     let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(bytes.len()).ok()?, pbData: bytes.as_ptr().cast_mut() };
@@ -104,7 +147,7 @@ mod keyring {
     use std::sync::Mutex;
 
     type Key = [u8; 32];
-    const NAME: &str = "Sakura's key for its saved sign-ins";
+    const NAME: &str = "Cherry's key for its saved sign-ins";
 
     /// The key, asked for once. `make` adds one to the keyring if it has none.
     pub fn key(make: bool) -> Option<Key> {
@@ -121,20 +164,23 @@ mod keyring {
         *known
     }
     async fn ask(make: bool) -> oo7::Result<Option<Key>> {
-        let ours = [("application", "sakura"), ("use", "saved-sign-ins")];
+        let named = |name| [("application", name), ("use", "saved-sign-ins")];
         let ring = oo7::Keyring::new().await?;
         // The desktop may ask for the keyring's password here.
         ring.unlock().await?;
-        for item in ring.search_items(&ours).await? {
-            if let Ok(key) = Key::try_from(item.secret().await?.as_bytes()) {
-                return Ok(Some(key));
+        // Files taken over from a release candidate are encrypted with the key it made.
+        for name in [super::NAME, super::BEFORE] {
+            for item in ring.search_items(&named(name)).await? {
+                if let Ok(key) = Key::try_from(item.secret().await?.as_bytes()) {
+                    return Ok(Some(key));
+                }
             }
         }
         let mut key = Key::default();
         if !make || getrandom::fill(&mut key).is_err() {
             return Ok(None);
         }
-        ring.create_item(NAME, &ours, &key, true).await?;
+        ring.create_item(NAME, &named(super::NAME), &key, true).await?;
         Ok(Some(key))
     }
 }
@@ -147,6 +193,23 @@ fn seal(_: &[u8], _: bool) -> Option<Vec<u8>> {
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_candidates_folder_moves_once() {
+        let root = std::env::temp_dir().join(format!("cherry-move-{}", std::process::id()));
+        let (old, new) = (root.join("sakura"), root.join("cherry"));
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(old.join("state.json"), "1").unwrap();
+        move_folder(&old, &new);
+        assert!(!old.exists() && std::fs::read_to_string(new.join("state.json")).unwrap() == "1");
+        // What is there already is never replaced.
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("state.json"), "2").unwrap();
+        move_folder(&old, &new);
+        assert!(old.exists() && std::fs::read_to_string(new.join("state.json")).unwrap() == "1");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn the_sign_in_is_never_in_the_clear() {

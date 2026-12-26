@@ -38,6 +38,6 @@ jobs:
         with:
           name: linux
           path: |
-            Sakura-*-linux-x86_64.tar.gz
-            Sakura-*-x86_64.flatpak
+            Cherry-*-linux-x86_64.tar.gz
+            Cherry-*-x86_64.flatpak
           if-no-files-found: error

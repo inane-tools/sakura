@@ -1,0 +1,21 @@
+name: Notify FlatPark
+
+# Tells FlatPark that a finished version is out, so that its package follows within minutes instead of at its next
+# check, twice a day. It needs no secret: FlatPark looks the version up in this repository's public releases.
+# Release candidates are left out.
+on:
+  release:
+    types: [released]
+
+permissions: {}
+
+jobs:
+  flatpark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: flatpark/publish-action@b67fca1b80b095541bc011967e0a35292bed14d8 # v1
+        with:
+          app-id: dev.muimi.cherry
+          tag: ${{ github.event.release.tag_name }}

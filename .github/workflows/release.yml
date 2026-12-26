@@ -35,11 +35,11 @@ jobs:
           done
           # Updates inside the app look for exactly these names.
           files=()
-          for name in "Sakura-$version-setup.exe" "Sakura-$version-linux-x86_64.tar.gz" "Sakura-$version-x86_64.flatpak"; do
+          for name in "Cherry-$version-setup.exe" "Cherry-$version-linux-x86_64.tar.gz" "Cherry-$version-x86_64.flatpak"; do
             files+=("$(find files -name "$name" | grep .)")
           done
           sha256sum "${files[@]}"
-          notes=(--title "Sakura $version" --notes-file "docs/releases/$version.md")
+          notes=(--title "Cherry $version" --notes-file "docs/releases/$version.md")
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}"
             gh release edit "$TAG" "${notes[@]}"

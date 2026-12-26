@@ -107,7 +107,7 @@ impl Sakura {
         let th = t();
         let icon = |n: &str| ph(n, 20.).into_any_element();
         let me = &self.lib.channels[self.channel];
-        let rows: Vec<AnyElement> = match self.popup? {
+        let mut rows: Vec<AnyElement> = match self.popup? {
             Popup::Account => vec![
                 Self::app_row("menu-profile", art(&me.art, 20., 10.).into_any_element(), "Profile", None).on_click(act(cx, |s, _, _| s.go(Page::Profile))).into_any_element(),
                 Self::app_row("menu-switch", icon("user-switch"), "Switch account", Some(ph("caret-right", 18.).text_color(th.z(500))))
@@ -116,10 +116,9 @@ impl Sakura {
                 Self::app_line().into_any_element(),
                 Self::app_row("menu-settings", icon("gear-six"), "Settings", None).on_click(act(cx, |s, _, _| s.go(Page::Settings))).into_any_element(),
                 Self::app_row("menu-keys", icon("keyboard"), "Keyboard shortcuts", None).on_click(act(cx, |s, w, cx| s.open_dialog(Dialog::Shortcuts, w, cx))).into_any_element(),
-                Self::app_row("menu-log", icon("warning"), "Error log", None).on_click(act(cx, |s, w, cx| s.open_log(w, cx))).into_any_element(),
-                Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Sakura", None).on_click(act(cx, |s, _, _| s.go(Page::About))).into_any_element(),
+                Self::app_row("menu-about", crate::views::logo(20.).into_any_element(), "About Cherry", None).on_click(act(cx, |s, _, _| s.go(Page::About))).into_any_element(),
                 Self::app_line().into_any_element(),
-                Self::app_row("menu-quit", icon("sign-out"), "Quit Sakura", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
+                Self::app_row("menu-quit", icon("sign-out"), "Quit Cherry", None).on_click(act(cx, |_, _, cx| cx.quit())).into_any_element(),
             ],
             Popup::Channels => {
                 let back = Self::app_row("menu-back", icon("caret-left"), "Switch account", None)
@@ -142,6 +141,11 @@ impl Sakura {
             }
             _ => return None,
         };
+        if self.settings.error_log && self.popup == Some(Popup::Account) {
+            // Above "About Cherry", the line and "Quit Cherry".
+            let log = Self::app_row("menu-log", icon("warning"), "Error log", None).on_click(act(cx, |s, w, cx| s.open_log(w, cx)));
+            rows.insert(rows.len() - 3, log.into_any_element());
+        }
         Some(self.app_menu(rows, 38., true, cx))
     }
 

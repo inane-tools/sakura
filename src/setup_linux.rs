@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// Asks a start to wait for the copy it replaces.
 const UPDATED: &str = "--updated";
 /// Both are in one folder, and replaced together.
-const PROGRAMS: [&str; 2] = ["sakura-sign-in", "sakura"];
+const PROGRAMS: [&str; 2] = ["cherry-sign-in", "cherry"];
 /// How long the old copy gets to save and close.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -20,11 +20,11 @@ pub fn installed() -> bool {
 }
 fn ours(exe: &Path) -> bool {
     let Some(bin) = exe.parent().filter(|b| b.ends_with("bin")) else { return false };
-    let entry = bin.with_file_name("share").join("applications/tools.inane.sakura.desktop");
+    let entry = bin.with_file_name("share").join("applications/dev.muimi.cherry.desktop");
     // Only a new file tells for sure whether a folder can be written to.
-    let trial = bin.join(format!(".sakura-{}.try", std::process::id()));
+    let trial = bin.join(format!(".cherry-{}.try", std::process::id()));
     let writable = || std::fs::File::create(&trial).and_then(|_| std::fs::remove_file(&trial)).is_ok();
-    exe.ends_with("sakura") && PROGRAMS.iter().all(|p| bin.join(p).is_file()) && entry.is_file() && writable()
+    exe.ends_with("cherry") && PROGRAMS.iter().all(|p| bin.join(p).is_file()) && entry.is_file() && writable()
 }
 
 /// Puts the packed version in this one's place, and has this process go on as that. `last` is done just before.
@@ -94,7 +94,7 @@ mod tests {
             let mut head = tar::Header::new_gnu();
             head.set_size(text.len() as u64);
             head.set_mode(0o600);
-            pack.append_data(&mut head, format!("Sakura-3.0.1-linux-x86_64/{name}"), text.as_bytes()).unwrap();
+            pack.append_data(&mut head, format!("Cherry-3.0.1-linux-x86_64/{name}"), text.as_bytes()).unwrap();
         }
         pack.into_inner().unwrap().finish().unwrap();
     }
@@ -109,21 +109,21 @@ mod tests {
         for p in PROGRAMS {
             std::fs::write(bin.join(p), "old").unwrap();
         }
-        assert!(!ours(&bin.join("sakura")), "not unpacked from a release");
-        std::fs::write(root.join("share/applications/tools.inane.sakura.desktop"), "mine").unwrap();
-        assert!(ours(&bin.join("sakura")));
+        assert!(!ours(&bin.join("cherry")), "not unpacked from a release");
+        std::fs::write(root.join("share/applications/dev.muimi.cherry.desktop"), "mine").unwrap();
+        assert!(ours(&bin.join("cherry")));
 
-        pack(&packed, &[("bin/sakura", "new")]);
+        pack(&packed, &[("bin/cherry", "new")]);
         assert!(replace(&packed, &bin).is_err());
-        assert_eq!((read("sakura").as_str(), read("sakura-sign-in").as_str()), ("old", "old"));
+        assert_eq!((read("cherry").as_str(), read("cherry-sign-in").as_str()), ("old", "old"));
 
-        pack(&packed, &[("bin/sakura", "new"), ("bin/sakura-sign-in", "new too"), ("bin/other", "x"), ("share/applications/tools.inane.sakura.desktop", "theirs")]);
+        pack(&packed, &[("bin/cherry", "new"), ("bin/cherry-sign-in", "new too"), ("bin/other", "x"), ("share/applications/dev.muimi.cherry.desktop", "theirs")]);
         replace(&packed, &bin).unwrap();
-        assert_eq!((read("sakura").as_str(), read("sakura-sign-in").as_str()), ("new", "new too"));
-        assert_eq!(std::fs::metadata(bin.join("sakura")).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!((read("cherry").as_str(), read("cherry-sign-in").as_str()), ("new", "new too"));
+        assert_eq!(std::fs::metadata(bin.join("cherry")).unwrap().permissions().mode() & 0o777, 0o755);
         assert_eq!(std::fs::read_dir(&bin).unwrap().count(), 2, "nothing else is left there");
         // The menu entry may have been changed to say where the program is.
-        assert_eq!(std::fs::read_to_string(root.join("share/applications/tools.inane.sakura.desktop")).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(root.join("share/applications/dev.muimi.cherry.desktop")).unwrap(), "mine");
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -175,7 +175,7 @@ fn guest() -> Person {
 
 impl Library {
     /// An artist's id in the library. One YouTube gave no page gets its name behind a `~`.
-    fn know_artist(&mut self, link: &Link) -> String {
+    pub fn know_artist(&mut self, link: &Link) -> String {
         let id = link.id.clone().unwrap_or_else(|| format!("~{}", link.name));
         if self.artist(&id).is_none() {
             self.artists.put(mock::Artist { id: id.clone(), name: link.name.clone(), ..Default::default() });
@@ -461,7 +461,9 @@ impl Sakura {
             live.channels.clone_from(&s.channel_ids);
             self.restore(s);
         }
+        live.client.set_logging(self.settings.error_log);
         self.live = Some(live);
+        self.electron = engine::electron::folder();
         self.gate = (!signed_in).then_some(if self.gate_accepted { Gate::SignIn } else { Gate::Disclaimer });
         self.greeting = self.make_greeting();
         cx.on_app_quit(|this, _| {
@@ -1535,7 +1537,7 @@ impl Sakura {
     pub fn start_sign_in(&mut self, cx: &mut Cx) {
         let Some(live) = &mut self.live else { return };
         let (send, answer) = oneshot::channel();
-        match crate::sign_in::Window::open(move |session| _ = send.send(session)) {
+        match crate::sign_in::Window::open(self.settings.error_log, move |session| _ = send.send(session)) {
             Ok(w) => live.sign_in = Some(w),
             Err(e) => return self.fail("sign-in", format!("The sign-in window could not be opened: {e}")),
         }
@@ -1613,7 +1615,7 @@ impl Sakura {
         );
     }
     /// Talks to YouTube as this account from now on, with nothing left of the last one.
-    fn use_account(&mut self, account: Account) {
+    pub fn use_account(&mut self, account: Account) {
         let Some(live) = &mut self.live else { return };
         live.sign_in = None;
         live.epoch += 1;
@@ -1632,6 +1634,18 @@ impl Sakura {
         self.lib.pages.clear();
         self.lib.profile = None;
     }
+    /// Goes on as the channel the account names, or as the first in the list, and keeps the sign-in.
+    pub fn keep_account(&mut self, list: Vec<Channel>) {
+        let Some(live) = &self.live else { return };
+        let (client, folder) = (live.client.clone(), live.folder.clone());
+        let account = client.account();
+        let at = list.iter().position(|c| c.page_id == account.channel).unwrap_or(0);
+        client.set_account(Account { channel: list[at].page_id.clone(), ..account });
+        self.take_channels(list, at);
+        if !store::save_account(&folder, &client.account()) {
+            self.notice("This sign-in lasts until you quit: the system has no safe place to keep it.");
+        }
+    }
     /// Acts as another of the account's channels, each with its own library.
     pub fn choose_channel(&mut self, at: usize, cx: &mut Cx) {
         self.channel = at;
@@ -1643,9 +1657,12 @@ impl Sakura {
             self.notice("This sign-in lasts until you quit: the system has no safe place to keep it.");
         }
         self.lib.account = self.lib.channels[at].clone();
-        // The old channel's playlists are not this one's.
-        self.lib.sidebar.clear();
-        self.lib.folders.clear();
+        // The old channel's playlists are not this one's. Right after signing in there are only folders taken over from
+        // the Electron app, if any.
+        if self.gate.is_none() {
+            self.lib.sidebar.clear();
+            self.lib.folders.clear();
+        }
         self.greeting = self.make_greeting();
         self.load_library(cx);
     }
@@ -1748,6 +1765,7 @@ impl Sakura {
         self.clear_cache();
         self.clear_lastfm();
         self.settings = Settings::default();
+        self.follow_log();
         self.gate_accepted = false;
         self.sign_out(cx);
         self.gate = Some(Gate::Disclaimer);

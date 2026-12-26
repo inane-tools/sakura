@@ -4,14 +4,14 @@ use crate::motion::*;
 use crate::release;
 use crate::theme::t;
 use crate::ui::*;
-use crate::views::{DISCLAIMER, city_wash, inane_mark, logo};
+use crate::views::{DISCLAIMER, city_wash, logo, muimi_mark};
 use gpui::prelude::*;
 use gpui::*;
 use std::time::Duration;
 
 impl Sakura {
     /// Moves on after a pause, if the flow is still at `from`.
-    fn gate_later(from: Gate, to: Option<Gate>, ms: u64, cx: &mut Cx) {
+    pub fn gate_later(from: Gate, to: Option<Gate>, ms: u64, cx: &mut Cx) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_millis(ms)).await;
             this.update(cx, |this, cx| {
@@ -79,7 +79,7 @@ impl Sakura {
                 })))),
             Gate::SignIn => col()
                 .child(title("Sign in with YouTube"))
-                .child(text("Sakura will open YouTube Music’s sign-in in a separate window, sign in there and we’ll continue here."))
+                .child(text("Cherry will open YouTube Music’s sign-in in a separate window, sign in there and we’ll continue here."))
                 .child(
                     row()
                         .mt(u(24.))
@@ -92,7 +92,21 @@ impl Sakura {
                             s.gate = Some(Gate::Waiting);
                             Self::gate_later(Gate::Waiting, Some(Gate::Account), 2600, cx);
                         }))),
-                ),
+                )
+                .when(self.electron.is_some(), |d| {
+                    let label = if self.bringing { "Importing…" } else { "Import" };
+                    d.child(
+                        row()
+                            .mt(u(24.))
+                            .pt(u(16.))
+                            .gap(u(16.))
+                            .justify_between()
+                            .border_t_1()
+                            .border_color(th.white(0.06))
+                            .child(div().min_w_0().text_size(u(12.)).line_height(relative(1.5)).text_color(th.z(400)).child("Import data from Cherry 2.x (Electron)"))
+                            .child(pill_button("gate-import", label, Some("download-simple"), Tone::Plain).on_click(act(cx, |s, _, cx| s.bring_over(cx)))),
+                    )
+                }),
             Gate::Waiting => col()
                 .child(title("Signing in"))
                 .child(text(if reading { "You’re signed in. Finding your channels and playlists." } else { "Finish signing in, in the window that just opened." }))
@@ -136,7 +150,7 @@ impl Sakura {
                         Self::gate_later(Gate::Done, None, 1600, cx);
                     }))))
             }
-            Gate::Done => col().child(title("Done.")).child(text("Welcome to Sakura :3")),
+            Gate::Done => col().child(title("Done.")).child(text("Welcome to Cherry :3")),
         };
         let card = glass(col(), 16.)
             .w(u(448.))
@@ -163,7 +177,7 @@ impl Sakura {
                 release::codename(VERSION),
                 release::BUILD_DATE
             )))
-            .child(inane_mark().absolute().bottom(u(20.)).right(u(24.)).opacity(0.8))
+            .child(muimi_mark().absolute().bottom(u(20.)).right(u(24.)).opacity(0.8))
             .into_any_element()
     }
 }

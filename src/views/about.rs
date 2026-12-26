@@ -9,10 +9,10 @@ use gpui::prelude::*;
 use gpui::*;
 use std::sync::OnceLock;
 
-pub const DISCLAIMER: &str = "Sakura is an unofficial client and is not affiliated with, endorsed by, or associated with \
+pub const DISCLAIMER: &str = "Cherry is an unofficial client and is not affiliated with, endorsed by, or associated with \
 YouTube, Google or YouTube Music. All trademarks and content belong to their respective owners. \
-Sakura needs your own account and a valid Premium subscription to play music. You are responsible \
-for how you use Sakura and for any consequences, including any effect on your account. \
+Cherry needs your own account and a valid Premium subscription to play music. You are responsible \
+for how you use Cherry and for any consequences, including any effect on your account. \
 The software is provided as is, without warranty of any kind.";
 
 const TAGLINE: &str = "“fully automated selfish and hedonistic software development”";
@@ -101,7 +101,7 @@ pub fn brand(name: &str, size: f32) -> Svg {
 }
 
 impl Sakura {
-    fn inane_links(&self) -> Div {
+    fn muimi_links(&self) -> Div {
         let th = t();
         let link = |id: &'static str, icon: AnyElement, label: &'static str, to: &'static str| {
             centre()
@@ -120,9 +120,9 @@ impl Sakura {
         };
         row()
             .gap(u(8.))
-            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "@inanetools", "https://x.com/inanetools").tooltip(tip("inane.tools on X")))
-            .child(link("link-web", ph("globe", 16.).into_any_element(), "", "https://inane.tools").tooltip(tip("The inane.tools website")))
-            .child(link("link-github", brand("github", 16.).text_color(th.z(400)).into_any_element(), "", "https://github.com/inane-tools").tooltip(tip("inane.tools on GitHub")))
+            .child(link("link-x", brand("x", 14.).text_color(th.z(400)).into_any_element(), "", "https://x.com/inanetools").tooltip(tip("muimi on X")))
+            .child(link("link-web", ph("globe", 16.).into_any_element(), "", "https://muimi.dev").tooltip(tip("The muimi website")))
+            .child(link("link-github", brand("github", 16.).text_color(th.z(400)).into_any_element(), "", "https://github.com/inane-tools").tooltip(tip("muimi on GitHub")))
     }
 
     fn contributors(&self) -> Div {
@@ -238,7 +238,7 @@ impl Sakura {
                         .text_size(u(11.))
                         .line_height(relative(1.625))
                         .text_color(th.z(400))
-                        .child("Community-sourced lyrics & timing, for songs YouTube Music has no timed lyrics of. LRCLIB is in no way affiliated with Sakura."),
+                        .child("Community-sourced lyrics & timing, for songs YouTube Music has no timed lyrics of. LRCLIB is in no way affiliated with Cherry."),
                 ),
             );
         let footer = row()
@@ -250,8 +250,8 @@ impl Sakura {
             .py(u(16.))
             .rounded(u(12.))
             .bg(th.card.solid())
-            .child(row().min_w_0().gap(u(12.)).child(inane_mark()).child(div().text_size(u(13.)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(TAGLINE)))
-            .child(div().ml_auto().child(self.inane_links()));
+            .child(row().min_w_0().gap(u(12.)).child(muimi_mark()).child(div().text_size(u(13.)).font_weight(FontWeight::BOLD).text_color(th.white(1.)).child(TAGLINE)))
+            .child(div().ml_auto().child(self.muimi_links()));
         div().relative().child(div().absolute().top(u(-BAR_H)).left(u(-24.)).right(u(-24.)).h(u(wash_h)).child(city_wash(th.accent, self.rem))).child(
             col().relative().mx_auto().w_full().max_w(u(896.)).min_h(u(l.h - BAR_H - l.player_h - 40.)).child(hero).child(
                 col()
@@ -265,7 +265,7 @@ impl Sakura {
                     .child(self.fold_section(
                         "credits",
                         "Contributors & Open Source",
-                        "The people who helped, and the projects Sakura is built on.",
+                        "The people who helped, and the projects Cherry is built on.",
                         None,
                         || credits.into_any_element(),
                         cx,
@@ -276,6 +276,6 @@ impl Sakura {
     }
 }
 
-pub fn inane_mark() -> Img {
-    bundled("brand/inane-mark.webp", 30.4, 28.)
+pub fn muimi_mark() -> Img {
+    bundled("brand/muimi-mark.webp", 30.1, 28.)
 }

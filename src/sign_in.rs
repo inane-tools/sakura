@@ -1,4 +1,4 @@
-//! Signing in on YouTube's own page. It runs as a second, short-lived process (`sakura --sign-in`, or `sakura-sign-in`
+//! Signing in on YouTube's own page. It runs as a second, short-lived process (`cherry --sign-in`, or `cherry-sign-in`
 //! on Linux), so the memory a web view takes is gone once it is done. It hands the session over through a pipe: it is
 //! never written to disk or shown.
 use std::io::{self, BufRead, BufReader};
@@ -21,7 +21,7 @@ pub struct Window(Arc<Mutex<Child>>);
 fn command() -> io::Result<Command> {
     let me = std::env::current_exe()?;
     if cfg!(target_os = "linux") {
-        let mut c = Command::new(me.with_file_name("sakura-sign-in"));
+        let mut c = Command::new(me.with_file_name("cherry-sign-in"));
         // Its faster way of drawing leaves the window empty with some graphics drivers.
         c.env("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         return Ok(c);
@@ -52,8 +52,13 @@ fn answer(line: &str, code: Option<i32>) -> Result<Option<Session>, String> {
 
 impl Window {
     /// `done` gets the session, nothing if the window was closed first, or why there was no window.
-    pub fn open(done: impl FnOnce(Result<Option<Session>, String>) + Send + 'static) -> io::Result<Window> {
-        let mut child = command()?.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
+    /// `log` has the window note its steps.
+    pub fn open(log: bool, done: impl FnOnce(Result<Option<Session>, String>) + Send + 'static) -> io::Result<Window> {
+        let mut command = command()?;
+        if log {
+            command.arg(session::LOG);
+        }
+        let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).spawn()?;
         let out = child.stdout.take();
         let child = Arc::new(Mutex::new(child));
         let ending = child.clone();

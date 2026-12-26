@@ -1,4 +1,4 @@
-//! Looks for a newer version among Sakura's own releases. Cherry's are kept apart until the two become one.
+//! Looks for a newer version among the releases of Cherry's repository, where those of the Electron app are as well.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use ureq::Agent;
 
-const RELEASES: &str = "https://api.github.com/repos/inane-tools/sakura/releases?per_page=20";
+/// By the repository's number (`inane-tools/cherry` when this was written): it stays when the account or repository is renamed,
+/// and nobody else can get it by taking the old name.
+const RELEASES: &str = "https://api.github.com/repositories/1387739154/releases?per_page=20";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
@@ -24,14 +26,14 @@ pub struct Setup {
     size: u64,
     sha256: String,
 }
-/// Where releases are, and the only place an installer is taken from.
-const FILES: &str = "https://github.com/inane-tools/sakura/releases/download/";
+/// The only place an installer is taken from. Whose repository it is follows from `RELEASES`.
+const SITE: &str = "https://github.com/";
 /// No installer is anywhere near this large.
 const MOST: u64 = 400 << 20;
 
 /// What this system's file in a release is called: Windows' installer, or what `packaging/linux/pack.sh` makes.
 fn file_name(version: &str) -> String {
-    if cfg!(windows) { format!("Sakura-{version}-setup.exe") } else { format!("Sakura-{version}-{}-{}.tar.gz", std::env::consts::OS, std::env::consts::ARCH) }
+    if cfg!(windows) { format!("Cherry-{version}-setup.exe") } else { format!("Cherry-{version}-{}-{}.tar.gz", std::env::consts::OS, std::env::consts::ARCH) }
 }
 /// What it is kept as.
 const WHOLE: &str = if cfg!(windows) { "setup.exe" } else { "setup.tar.gz" };
@@ -44,7 +46,7 @@ fn setup(raw: &Value, version: &str) -> Option<Setup> {
     let sha256 = text("digest").strip_prefix("sha256:").filter(|d| d.len() == 64)?.to_ascii_lowercase();
     let size = file.get("size").and_then(Value::as_u64).filter(|s| *s > 0 && *s < MOST)?;
     let url = text("browser_download_url").to_owned();
-    url.starts_with(FILES).then_some(Setup { url, size, sha256 })
+    (url.starts_with(SITE) && url.ends_with(&format!("/releases/download/v{version}/{want}"))).then_some(Setup { url, size, sha256 })
 }
 
 /// A version to compare: `3.0.1`, or a release candidate such as `3.0-rc1`, which comes before `3.0.0`.
@@ -74,7 +76,8 @@ fn newer(raw: &Value, than: &str) -> Option<Release> {
         return None;
     }
     let setup = setup(raw, &version).filter(|_| cfg!(any(windows, target_os = "linux")));
-    Some(Release { setup, page: format!("https://github.com/inane-tools/sakura/releases/tag/v{version}"), notes: text("body").replace("\r\n", "\n"), version })
+    let page = Some(text("html_url")).filter(|p| p.starts_with(SITE)).unwrap_or("https://github.com/inane-tools/cherry/releases").to_owned();
+    Some(Release { setup, page, notes: text("body").replace("\r\n", "\n"), version })
 }
 
 /// The newest release, if it is newer than `than`.
@@ -169,7 +172,9 @@ mod tests {
         let file = |name: &str, url: &str, digest: &str| json!({"assets": [{"name": name, "browser_download_url": url, "digest": digest, "size": 5}]});
         let (name, sum) = (file_name("3.0.1"), format!("sha256:{}", "a".repeat(64)));
         let name = name.as_str();
-        let url = format!("{FILES}v3.0.1/{name}");
+        let url = format!("{SITE}inane-tools/cherry/releases/download/v3.0.1/{name}");
+        // The account may be renamed.
+        assert!(setup(&file(name, &url.replace("inane-tools", "renamed"), &sum), "3.0.1").is_some());
         assert!(setup(&file(name, &url, &sum), "3.0.1").is_some());
         assert!(setup(&file(name, &url, ""), "3.0.1").is_none());
         assert!(setup(&file("Cherry-Setup-3.0.1.exe", &url, &sum), "3.0.1").is_none());

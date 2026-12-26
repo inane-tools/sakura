@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-pub const APP_ID: &str = "tools.inane.sakura";
-pub const APP_NAME: &str = "Sakura";
+pub const APP_ID: &str = "dev.muimi.cherry";
+pub const APP_NAME: &str = "Cherry";
 pub use crate::release::VERSION;
 const THEME_EASE_MS: f32 = 300.;
 
@@ -163,6 +163,9 @@ pub struct Sakura {
     pub search_filter: usize,
     pub gate: Option<Gate>,
     pub gate_accepted: bool,
+    /// Where the Electron app kept its files, if it was used here, and whether they are being read.
+    pub electron: Option<std::path::PathBuf>,
+    pub bringing: bool,
     pub toast: Option<(SharedString, Instant)>,
 
     pub collapsed: HashSet<String>,
@@ -334,6 +337,8 @@ impl Sakura {
             search_filter: 0,
             gate: None,
             gate_accepted: false,
+            electron: None,
+            bringing: false,
             toast: None,
             collapsed: HashSet::from(["f2".to_owned()]),
             folder_open: None,

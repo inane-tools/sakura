@@ -159,7 +159,7 @@ pub fn browse_id(playlist: &str) -> String {
     if playlist.starts_with("VL") { playlist.to_owned() } else { format!("VL{playlist}") }
 }
 
-/// The `kind:id` a link opens, if it is a kind of page Sakura has.
+/// The `kind:id` a link opens, if it is a kind of page Cherry has.
 fn browse_key(browse: &Value) -> Option<String> {
     let id = browse.text("browseId");
     let kind = match page_type(browse) {

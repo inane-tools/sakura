@@ -39,15 +39,19 @@ fn place(url: &str) -> &str {
 }
 
 /// Notes the steps of the last sign-in and when they came: places, never addresses' secrets or cookies.
-struct Steps(std::path::PathBuf, Instant);
+/// Only when asked to.
+struct Steps(Option<std::path::PathBuf>, Instant);
 impl Steps {
     fn new() -> Steps {
-        let path = engine::store::folder(false).join("sign-in.log");
-        _ = std::fs::write(&path, "");
+        let path = std::env::args().any(|a| a == super::session::LOG).then(|| engine::store::folder(false).join("sign-in.log"));
+        if let Some(path) = &path {
+            _ = std::fs::write(path, "");
+        }
         Steps(path, Instant::now())
     }
     fn note(&self, text: &str) {
-        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(&self.0) {
+        let Some(path) = &self.0 else { return };
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
             _ = writeln!(f, "{:5.1}s {text}", self.1.elapsed().as_secs_f32());
         }
     }

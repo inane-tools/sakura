@@ -35,7 +35,7 @@ impl Sakura {
             Page::Explore => plain("Explore"),
             Page::Library => plain("Library"),
             Page::Settings => plain("Settings"),
-            Page::About => plain("About Sakura"),
+            Page::About => plain("About Cherry"),
             Page::Browse(title) => plain(self.browse_title(title)),
             Page::Profile => {
                 let c = &self.lib.channels[self.channel];

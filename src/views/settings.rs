@@ -257,7 +257,7 @@ impl Sakura {
             .child(
                 col()
                     .flex_1()
-                    .child(div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("About Sakura"))
+                    .child(div().text_size(u(14.)).font_weight(FontWeight::SEMIBOLD).text_color(th.white(1.)).child("About Cherry"))
                     .child(div().text_size(u(11.)).text_color(th.z(500)).child(format!("v{VERSION} {} · {}", release::codename(VERSION), release::BUILD_DATE))),
             )
             .child(ph("caret-right", 16.).text_color(th.z(500)))
@@ -270,6 +270,7 @@ impl Sakura {
                 .child(self.appearance_settings(cx))
                 .child(self.player_settings(cx))
                 .child(self.data_settings(cx))
+                .child(self.experimental_settings(cx))
                 .child(self.update_settings(cx))
                 .child(about),
         )
@@ -461,7 +462,7 @@ impl Sakura {
                 .child(lastfm)
                 .into_any_element()
         };
-        self.fold_section("integrations", "Integrations", "Connect Sakura to the services you use.", Some(badges), body, cx)
+        self.fold_section("integrations", "Integrations", "Connect Cherry to the services you use.", Some(badges), body, cx)
     }
 
     fn appearance_settings(&self, cx: &Cx) -> Div {
@@ -682,15 +683,18 @@ impl Sakura {
 
     fn data_settings(&self, cx: &Cx) -> Div {
         let th = t();
-        self.card_section("Data & Cache", "Everything Sakura keeps on this device.")
+        self.card_section("Data & Cache", "Everything Cherry keeps on this device.")
             .child(div().mt(u(16.)).child(line(
                 small("Local data: settings, sign-in, playlists and browser caches"),
                 div().flex_none().text_size(u(11.)).text_color(th.z(500)).child(format!("{:.1} MB", self.stored_mb())),
             )))
-            .child(div().mt(u(12.)).child(line(
-                row().gap(u(8.)).child(small("Error log")).child(small("(in the main menu, kept in memory only)").text_color(th.z(600))),
-                toggle("error-log", self.settings.error_log).on_click(act(cx, |s, _, _| s.toggle_log())),
-            )))
+            .when(self.electron.is_some(), |d| {
+                let label = if self.bringing { "Importing…" } else { "Import" };
+                d.child(div().mt(u(12.)).child(line(
+                    row().gap(u(8.)).child(small("Import from Cherry 2")).child(small("(settings, pins, folders and sign-ins)").text_color(th.z(600))),
+                    pill_button("bring-over", label, Some("download-simple"), Tone::Plain).on_click(act(cx, |s, _, cx| s.bring_over(cx))),
+                )))
+            })
             .child(
                 row()
                     .mt(u(12.))
@@ -698,6 +702,23 @@ impl Sakura {
                     .child(pill_button("clear-cache", "Clear cache", Some("arrow-counter-clockwise"), Tone::Plain).on_click(act(cx, |s, _, _| s.clear_cache())))
                     .child(pill_button("clear-all", "Clear everything", Some("trash"), Tone::Danger).on_click(act(cx, |s, _, cx| s.clear_everything(cx)))),
             )
+    }
+
+    fn experimental_settings(&self, cx: &Cx) -> Div {
+        let th = t();
+        let on = self.settings.error_log;
+        let body = || {
+            col()
+                .child(line(
+                    row().gap(u(8.)).child(ph("warning", 14.).text_color(th.z(500))).child(small("Error logging")),
+                    toggle("error-log", on).on_click(act(cx, |s, _, _| s.toggle_log())),
+                ))
+                .child(div().mt(u(4.)).text_size(u(11.)).line_height(relative(1.625)).text_color(th.z(500)).child(
+                    "Adds an error log to the main menu, kept in memory only. Notes about your sign-in go into session.log and sign-in.log in Cherry’s data folder, never with passwords or cookies.",
+                ))
+                .into_any_element()
+        };
+        self.fold_section("experimental", "Experimental", "Experimental options, never worn... [ developer options here too, things may be broken. ]", None, body, cx)
     }
 
     fn update_settings(&self, cx: &Cx) -> Div {
@@ -710,9 +731,12 @@ impl Sakura {
             Update::Checking => (None, "Checking for updates…".into(), ""),
             Update::Current => (None, "You’re up to date.".into(), ""),
             Update::Found(r) if here && r.setup.is_some() => (Some(r.version.as_str()), "A new version is available.".into(), r.notes.as_str()),
+            Update::Found(r) if std::env::var_os("FLATPAK_ID").is_some() => {
+                (Some(r.version.as_str()), "A new version is available. From FlatPark it comes with your other Flatpak updates.".into(), r.notes.as_str())
+            }
             Update::Found(r) => (Some(r.version.as_str()), "A new version is available. Download opens its page in your browser.".into(), r.notes.as_str()),
             Update::Fetching(r) => (Some(r.version.as_str()), format!("Downloading · {}%", (part * 100.).floor()), r.notes.as_str()),
-            Update::Ready(r, _) => (Some(r.version.as_str()), "Ready. Installing will close and restart Sakura.".into(), r.notes.as_str()),
+            Update::Ready(r, _) => (Some(r.version.as_str()), "Ready. Installing will close and restart Cherry.".into(), r.notes.as_str()),
             Update::Failed(e) => (None, e.clone(), ""),
         };
         let version = incoming.unwrap_or(VERSION).to_owned();
@@ -758,7 +782,7 @@ impl Sakura {
                     )
                 })
             });
-        self.card_section("Updates", "New versions of Sakura, checked at startup.")
+        self.card_section("Updates", "New versions of Cherry, checked at startup.")
             .child(
                 row()
                     .mt(u(16.))
@@ -774,7 +798,7 @@ impl Sakura {
                                     .text_size(u(14.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(th.white(1.))
-                                    .child(format!("Sakura {version}"))
+                                    .child(format!("Cherry {version}"))
                                     .child(div().font_weight(FontWeight::BOLD).text_color(th.accent2()).child(release::codename(&version))),
                             )
                             .child(div().text_size(u(11.)).line_height(relative(1.375)).text_color(th.z(400)).child(status.to_owned())),

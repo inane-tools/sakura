@@ -3,7 +3,7 @@ mod about;
 mod pages;
 mod settings;
 
-pub use about::{DISCLAIMER, brand, city_wash, inane_mark, logo};
+pub use about::{DISCLAIMER, brand, city_wash, logo, muimi_mark};
 
 use crate::app::*;
 use crate::mock::{Item, Section};

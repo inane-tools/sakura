@@ -4,11 +4,12 @@
 //! and an entry under Installed apps, and starts the copy. The same file updates an older copy.
 use crate::app::{APP_ID, APP_NAME};
 use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW};
@@ -17,11 +18,15 @@ use windows::core::{GUID, HSTRING, Interface};
 pub const REMOVE: &str = "--uninstall";
 /// After `REMOVE`: without asking.
 const QUIET: &str = "--quiet";
-const PROGRAM: &str = "sakura.exe";
+const PROGRAM: &str = "cherry.exe";
+/// The setup file's own icon in it, by name: Explorer shows named icons before numbered ones. The installed copy loses it.
+pub const SETUP_ICON: &str = "SETUP";
 /// Where Windows looks for installed apps.
 const LISTED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// How long an open copy gets to save and close.
 const PATIENCE: Duration = Duration::from_secs(30);
+
+const PUBLISHER: &str = "muimi";
 
 type Done<T = ()> = Result<T, String>;
 
@@ -39,17 +44,25 @@ impl Place {
             return Some(Place { folder: root.join(APP_NAME), menu: root.join("menu.lnk"), desktop: root.join("desktop.lnk"), key: format!(r"Software\{APP_ID}.try") });
         }
         let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute())?;
-        let link = format!("{APP_NAME}.lnk");
+        let folder = local.join("Programs").join(PUBLISHER).join(APP_NAME);
+        let program = folder.join(PROGRAM);
         Some(Place {
-            folder: local.join("Programs").join(APP_NAME),
-            menu: known(&FOLDERID_Programs)?.join(&link),
-            desktop: known(&FOLDERID_Desktop)?.join(&link),
+            // Not right in "Programs": the Electron app is in "cherry" there, which Windows takes for the same name.
+            folder,
+            menu: link_in(&known(&FOLDERID_Programs)?, &program),
+            desktop: link_in(&known(&FOLDERID_Desktop)?, &program),
             key: format!(r"{LISTED}\{APP_ID}"),
         })
     }
     fn program(&self) -> PathBuf {
         self.folder.join(PROGRAM)
     }
+}
+/// The shortcut to the program in a folder, made or still to be made. The Electron app's has the same name and stays.
+fn link_in(folder: &Path, program: &Path) -> PathBuf {
+    let (usual, other) = (folder.join(format!("{APP_NAME}.lnk")), folder.join(format!("{APP_NAME} Sakura.lnk")));
+    let same = |p: PathBuf| p.as_os_str().eq_ignore_ascii_case(program);
+    if other.exists() || usual.exists() && !target(&usual).is_ok_and(same) { other } else { usual }
 }
 fn known(id: &GUID) -> Option<PathBuf> {
     // SAFETY: the text is copied, then freed once, as the function asks.
@@ -88,6 +101,9 @@ pub fn run() -> bool {
     } else if name.contains("setup") {
         Place::real().ok_or("The programs folder was not found.".to_owned()).and_then(|p| {
             install(&p, &exe, close_open_copies)?;
+            if std::env::var_os("SAKURA_INSTALL").is_none() {
+                remove_before();
+            }
             std::process::Command::new(p.program()).spawn().map(drop).map_err(|e| format!("The installed copy could not be started. ({e})"))
         })
     } else {
@@ -104,6 +120,37 @@ fn say(text: &str, look: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
 }
 fn close_open_copies() {
     crate::instance::knock(crate::instance::QUIT);
+}
+
+/// Takes away an installed release candidate, which was called Sakura. Its settings are taken over at the first start.
+/// Whatever can't be removed stays, as the new one works all the same.
+fn remove_before() {
+    if let Some(old) = engine::store::before() {
+        crate::instance::close_before(&old);
+    }
+    let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) else { return };
+    let folder = local.join("Programs").join("Sakura");
+    if free(&folder.join("sakura.exe"), || {}, Duration::from_secs(10)).is_err() {
+        return;
+    }
+    _ = std::fs::remove_dir(&folder);
+    for place in [&FOLDERID_Programs, &FOLDERID_Desktop] {
+        _ = known(place).map(|p| std::fs::remove_file(p.join("Sakura.lnk")));
+    }
+    _ = windows_registry::CURRENT_USER.remove_tree(format!(r"{LISTED}\tools.inane.sakura"));
+}
+
+/// Takes the setup file's icon out of a copy of it, so that the program's own is shown.
+fn drop_setup_icon(file: &Path) -> windows::core::Result<()> {
+    use windows::Win32::System::LibraryLoader::{BeginUpdateResourceW, EndUpdateResourceW, UpdateResourceW};
+    use windows::Win32::UI::WindowsAndMessaging::RT_GROUP_ICON;
+    // SAFETY: plain calls with texts that outlive them. The update is ended once.
+    unsafe {
+        let update = BeginUpdateResourceW(&HSTRING::from(file), false)?;
+        let dropped = UpdateResourceW(update, RT_GROUP_ICON, &HSTRING::from(SETUP_ICON), 0x0409, None, 0);
+        EndUpdateResourceW(update, dropped.is_err())?;
+        dropped
+    }
 }
 
 /// Waits for a program file to be free, then deletes it. Windows keeps the files of running programs.
@@ -131,8 +178,12 @@ fn install(place: &Place, from: &Path, close: impl Fn()) -> Done {
     let update = program.exists();
     std::fs::create_dir_all(&place.folder).map_err(cant)?;
     // Copied in full before the old one goes, so a full disk doesn't leave the user without either.
-    let fresh = place.folder.join("sakura.new");
+    let fresh = place.folder.join("cherry.new");
     std::fs::copy(from, &fresh).map_err(cant)?;
+    if drop_setup_icon(&fresh).is_err() {
+        // Only looks: the program is the same with it. A failure may have left half a file, though.
+        std::fs::copy(from, &fresh).map_err(cant)?;
+    }
     if let Err(e) = free(&program, close, PATIENCE) {
         _ = std::fs::remove_file(&fresh);
         return Err(e);
@@ -152,7 +203,7 @@ fn list(place: &Place) -> windows::core::Result<()> {
     let key = windows_registry::CURRENT_USER.create(&place.key)?;
     key.set_string("DisplayName", APP_NAME)?;
     key.set_string("DisplayVersion", env!("CARGO_PKG_VERSION"))?;
-    key.set_string("Publisher", "inane")?;
+    key.set_string("Publisher", PUBLISHER)?;
     key.set_string("DisplayIcon", format!("{path},0"))?;
     key.set_string("InstallLocation", place.folder.display().to_string())?;
     key.set_string("UninstallString", format!("\"{path}\" {REMOVE}"))?;
@@ -160,6 +211,24 @@ fn list(place: &Place) -> windows::core::Result<()> {
     key.set_u32("EstimatedSize", std::fs::metadata(&program).map_or(0, |m| (m.len() >> 10) as u32))?;
     key.set_u32("NoModify", 1)?;
     key.set_u32("NoRepair", 1)
+}
+/// What a shortcut opens.
+fn target(file: &Path) -> windows::core::Result<PathBuf> {
+    // SAFETY: plain COM calls on this thread, between a matching start and end. The text is read up to its end.
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let read = || {
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.cast::<IPersistFile>()?.Load(&HSTRING::from(file), STGM_READ)?;
+            let mut text = [0; 1024];
+            link.GetPath(&mut text, std::ptr::null_mut(), 0)?;
+            let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+            Ok(PathBuf::from(OsString::from_wide(&text[..end])))
+        };
+        let done = read();
+        CoUninitialize();
+        done
+    }
 }
 fn shortcut(file: &Path, program: &Path) -> windows::core::Result<()> {
     // SAFETY: plain COM calls on this thread, between a matching start and end.
@@ -186,7 +255,7 @@ fn shortcut(file: &Path, program: &Path) -> windows::core::Result<()> {
 /// Takes away all but the program file, which can't delete itself while it runs.
 fn remove(place: &Place, close: impl Fn()) -> Done {
     close();
-    for file in [&place.menu, &place.desktop, &place.folder.join("sakura.new")] {
+    for file in [&place.menu, &place.desktop, &place.folder.join("cherry.new")] {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{} could not be removed. ({e})", file.display())),
             _ => {}
@@ -204,6 +273,9 @@ fn vanish(place: &Place) -> Done {
     line.push(place.program());
     line.push("\" 2>nul & ping -n 2 127.0.0.1 >nul)) & rmdir \"");
     line.push(&place.folder);
+    // The publisher's folder as well, if that was the last program in it.
+    line.push("\" & rmdir \"");
+    line.push(place.folder.parent().unwrap_or(&place.folder));
     line.push("\"\"");
     let mut shell = std::process::Command::new("cmd.exe");
     shell.raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW);
@@ -216,13 +288,13 @@ mod tests {
 
     /// Everything goes to a folder and a registry key of the test's own.
     fn try_place(name: &str) -> (PathBuf, Place) {
-        let root = std::env::temp_dir().join(format!("sakura setup {name} {}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("cherry setup {name} {}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let place = Place {
             folder: root.join("Programs").join("Try It"),
             menu: root.join("menu.lnk"),
             desktop: root.join("desktop.lnk"),
-            key: format!(r"Software\sakura-test-{name}-{}", std::process::id()),
+            key: format!(r"Software\cherry-test-{name}-{}", std::process::id()),
         };
         (root, place)
     }
@@ -243,7 +315,7 @@ mod tests {
         std::fs::remove_file(&place.desktop).unwrap();
         install(&place, &two, || {}).unwrap();
         assert_eq!(std::fs::read_to_string(place.program()).unwrap(), "two!");
-        assert!(!place.desktop.exists() && !place.folder.join("sakura.new").exists());
+        assert!(!place.desktop.exists() && !place.folder.join("cherry.new").exists());
 
         remove(&place, || {}).unwrap();
         assert!(!place.menu.exists() && windows_registry::CURRENT_USER.open(&place.key).is_err());
@@ -253,6 +325,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(!place.folder.exists(), "the program was left behind");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn another_programs_shortcut_is_left_alone() {
+        let (root, _) = try_place("links");
+        let (ours, theirs) = (root.join("ours.exe"), root.join("theirs.exe"));
+        std::fs::write(&ours, "").unwrap();
+        std::fs::write(&theirs, "").unwrap();
+        let (usual, other) = (root.join("Cherry.lnk"), root.join("Cherry Sakura.lnk"));
+        assert_eq!(link_in(&root, &ours), usual);
+        shortcut(&usual, &ours).unwrap();
+        assert_eq!(link_in(&root, &ours), usual);
+        shortcut(&usual, &theirs).unwrap();
+        assert_eq!(link_in(&root, &ours), other);
+        // Once made, it is the one to take away, whatever became of the other.
+        shortcut(&other, &ours).unwrap();
+        std::fs::remove_file(&usual).unwrap();
+        assert_eq!(link_in(&root, &ours), other);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -169,7 +169,7 @@ mod tests {
     #[test]
     fn windows_takes_the_list() {
         let exe = std::env::current_exe().unwrap();
-        let app = "tools.inane.sakura.test";
+        let app = "dev.muimi.cherry.test";
         let done = std::thread::spawn(move || {
             let full = with_com(|| write(app, &exe, [some(&["VLa"]), some(&["VLb", "VLc"])], |_| None));
             let empty = with_com(|| write(app, &exe, Default::default(), |_| None));

@@ -3,29 +3,29 @@ members = ["crates/engine"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "3.0.0-rc11"
+version = "3.0.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
 
 [package]
-name = "sakura"
+name = "cherry"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
-description = "Cherry's interface rebuilt natively in Rust with GPUI"
-default-run = "sakura"
+description = "Unofficial YouTube Music client"
+default-run = "cherry"
 
-# The sign-in window on Linux, apart so that Sakura itself never loads WebKit. Does nothing on other systems, where
+# The sign-in window on Linux, apart so that Cherry itself never loads WebKit. Does nothing on other systems, where
 # the program opens that window itself.
 [[bin]]
-name = "sakura-sign-in"
+name = "cherry-sign-in"
 path = "src/sign_in/main.rs"
 
 [[bin]]
-name = "sakura"
+name = "cherry"
 path = "src/main.rs"
 
 [features]
@@ -84,6 +84,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_IO",
+    "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
     "Win32_System_Variant",
     "Win32_UI_Controls",
