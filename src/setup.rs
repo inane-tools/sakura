@@ -61,7 +61,8 @@ impl Place {
 /// The shortcut to the program in a folder, made or still to be made. The Electron app's has the same name and stays.
 fn link_in(folder: &Path, program: &Path) -> PathBuf {
     let (usual, other) = (folder.join(format!("{APP_NAME}.lnk")), folder.join(format!("{APP_NAME} Sakura.lnk")));
-    let same = |p: PathBuf| p.as_os_str().eq_ignore_ascii_case(program);
+    // One file can have two paths: Windows also has short names, such as `RUNNER~1`.
+    let same = |p: PathBuf| p.as_os_str().eq_ignore_ascii_case(program) || p.canonicalize().is_ok_and(|p| program.canonicalize().is_ok_and(|q| p == q));
     if other.exists() || usual.exists() && !target(&usual).is_ok_and(same) { other } else { usual }
 }
 fn known(id: &GUID) -> Option<PathBuf> {
